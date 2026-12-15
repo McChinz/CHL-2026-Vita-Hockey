@@ -812,6 +812,9 @@ static void drawNet(int side) {
 static const double SCL = 1.6, GSCL = 1.72, GHEAD = GSCL / 1.3 * 1.18;   // (a goalie: bigger than a skater - 6'2" and up, plus his gear. Drawn to the scale of the net (8.2 ft x 5.3 ft here, a third bigger than life) so he fills it like a real goalie does; was 1.38)
 // GHEAD: a goalie's head, scaled with his body (the mask is about a third of his shoulders' width)
 struct Kit { Col jersey, stripe, trim, pants, helm, skin, sock, glove, num; };
+double g_idleT = -1;            // (Be a Pro's player screen: the idle's clock; < 0 off)
+static bool g_prevBody = false;  // (that screen's skater: his face's build as the creator shows it)
+extern uint32_t g_previewShape;
 static const Kit *g_kitOv = nullptr;   // a card portrait's kit
 // a kit's third colour: the club's real trim when it has one that shows against the jersey and stripe, else white, or grey or navy
 static Col kitTrim(Col jersey, Col stripe, const Col *pal) {
@@ -1328,7 +1331,11 @@ static void drawSkater3(Skater *p) {
   bool upright = p->block > 0 || p->stun > 0 || p->spin > 0 || p->wind > 0 || p->fakeA > 0 || cel > .3 || fa > .2;
   double lean = .36 + .4 * m + (p->dash > 0 ? .12 : 0); if (p->wind > 0 || p->fakeA > 0) lean = .3 + (p->wk ? -.06 : .1) * p->wind; lean += (.08 - lean) * cel;
   if (fa > 0) lean = .3 + .32 * fa;   // (leaning into the shot, weight onto the front foot)
+  // standing at ease for the camera (Be a Pro's player screen): he breathes, shifts his weight, looks around, taps his stick
+  const bool idle = g_portrait && g_idleT >= 0; const double iT = idle ? g_idleT : 0;
+  if (idle) lean += .03 * std::sin(iT * 1.6) + .04 * std::sin(iT * .31);
   M3 base = frameAt(p->x, p->y, 0, yaw); if (p->block <= 0 && p->stun <= 0 && p->spin <= 0) base = roll(base, -carve);
+  if (idle) base = roll(base, .035 * std::sin(iT * .52));
   objAt(p->x, p->y, 2);
   if (p->block > 0) base = roll(base, (std::cos(p->blkA) > 0 ? 1 : -1) * 1.35 * std::min(1.0, p->block / .25));
   else if (p->stun > 0 && p->kd) {   // a ragdoll: knocked over the way the hit sent him, a twist, flat on the ice, then back up
@@ -1338,6 +1345,7 @@ static void drawSkater3(Skater *p) {
   else if (p->stun > 0) base = roll(base, (p->team ? 1 : -1) * .45);
   double s = SCL; bool lh = p->sh != 'R'; double side = lh ? 1 : -1;   // a left shot carries the stick on his left
   double hipZ = (1.94 - .2 * m - (p->dash > 0 ? .06 : 0)) * s, hipX = -.12 * s * (1 + m);
+  if (idle) hipZ -= (.04 + .03 * std::sin(iT * 1.04 + 1)) * s;   // (his knees give a little as the weight goes across)
   const double LT = 1.0 * s, LS = 1.0 * s;   // thigh and shin
   const bool fine = g_lod > .62;              // close enough for the small things (bands, trim, face)
   g_gloss = .1f; g_limbTex = &TP_FABRIC;      // cloth
@@ -1380,7 +1388,8 @@ static void drawSkater3(Skater *p) {
   shCap(tor.ap({0, 0, .05 * s}), tor.ap({0, 0, 1.1 * s}), .42 * s, .5 * s);
   // head: on a neck, held up and looking at the play however far he leans
   { M3 hf = pitch(moveTo(tor, {.03 * s, 0, (s3 ? 1.41 : 1.5) * s}), -lean * .7); g_limbTex = nullptr;   // (the new skater: his head down on his shoulders, in the collar - no long bare neck)
-    g_hl.face = p->face; g_hl.hair = p->hair; g_hl.brow = p->brow; g_hl.build = p->build; g_hl.expr = p->expr; g_hl.eye = p->eye; g_hl.eyeC = p->eyeC; g_hl.hc = hairCol(p->hairC); g_hl.shape = (g_meLookOn && SK && p == SK->user) ? 0u : skHash(p->nm + "#shape") | 1u; drawHead(hf, tor.ap({0, 0, 1.36 * s}), K.skin, 0, K.helm, K.stripe, K.trim); g_hl = HeadLook(); }
+    if (idle) { double a = .3 * std::sin(iT * .37) + .08 * std::sin(iT * 1.13), c = std::cos(a), sn = std::sin(a); V3 X = hf.X, Y = hf.Y; hf.X = X * c + Y * sn; hf.Y = Y * c - X * sn; }   // (looking round)
+    g_hl.face = p->face; g_hl.hair = p->hair; g_hl.brow = p->brow; g_hl.build = p->build; g_hl.expr = p->expr; g_hl.eye = p->eye; g_hl.eyeC = p->eyeC; g_hl.hc = hairCol(p->hairC); g_hl.shape = g_prevBody ? g_previewShape : (g_meLookOn && SK && p == SK->user) ? 0u : skHash(p->nm + "#shape") | 1u; drawHead(hf, tor.ap({0, 0, 1.36 * s}), K.skin, 0, K.helm, K.stripe, K.trim); g_hl = HeadLook(); }
   g_gloss = .1f;
   // the stick: hands low on his stick side, the blade on the ice ahead (raised on a wind-up, out on a poke)
   // (a shot fake: the stick comes up and back like a real shot, then stops - fakeA runs .32 s)
@@ -1388,6 +1397,8 @@ static void drawSkater3(Skater *p) {
   V3 fwd = base.X, lat = base.Y * side;
   V3 top = tor.ap({.34 * s, side * .34 * s, .6 * s}), hand = tor.ap({.6 * s, side * .2 * s, .3 * s});
   V3 blade = V3{p->x, p->y, 0} + fwd * ((2.3 + poke * 1.4) * s) + lat * (.85 * s); blade.z = .1;
+  if (idle) { double ph = std::fmod(iT, 4.6), tap = ph < .7 ? std::max(0.0, std::sin(ph / .35 * PI)) * (ph < .35 ? 1 : .75) : 0;   // (two quick taps on the ice every few seconds)
+    blade = blade + fwd * (.18 * s * std::sin(iT * .8)) + lat * (.12 * s * std::sin(iT * .6)); blade.z += .5 * s * tap; }
   // the wind-up: a WRIST shot pulls the puck back along the ice beside his back foot, blade cupped over it; a SLAP shot
   // is a big backswing - the blade up past his shoulder; a BACKHAND draws it across to the other side
   bool bhd = p->shK == 2 && fu >= 0; double bs = bhd ? -1 : 1;
@@ -2164,13 +2175,16 @@ static uint32_t portShade(uint32_t c, float u, float v) {
   return 0xff000000u | q(b) << 16 | q(g) << 8 | q(r);
 }
 float g_portGround = 0;
+// a portrait's kit: the jersey and its stripe; pants, helmet and gloves as on the ice (the club's dark colour if it has one)
+static Kit portKit(Col jersey, Col stripe, Col skin) {
+  Kit K; double lj = lum(jersey); K.jersey = jersey; K.stripe = stripe; Col pal[4]; const bool hasPal = teamPalByCols(jersey, stripe, pal); K.trim = kitTrim(jersey, stripe, hasPal ? pal : nullptr);
+  Col dk = lj > .78 ? shade(stripe, -.3) : shade(jersey, -.1); if (hasPal) { double best = .2; for (int i = 0; i < 4; i++) { double l = lum(pal[i]); if (l < best) { best = l; dk = pal[i]; } } }
+  if (lum(dk) < .06) dk = hex("#15181f");
+  K.pants = dk; K.helm = shade(dk, .06); K.skin = skin; K.sock = jersey; K.glove = dk; K.num = lj > .6 ? hex("#16202e") : hex("#f8fafc"); return K;
+}
 void sk3Portrait(std::vector<PortTri> &out, Col jersey, Col stripe, Col skin, bool goalie, int pose, bool rightShot, const std::string &nm, float turn) {
   out.clear(); portTexInit();
-  Kit K; { double lj = lum(jersey); K.jersey = jersey; K.stripe = stripe; Col pal[4]; const bool hasPal = teamPalByCols(jersey, stripe, pal); K.trim = kitTrim(jersey, stripe, hasPal ? pal : nullptr);
-    // (pants, helmet and gloves as on the ice: the club's dark colour where it has one, else the jersey's own)
-    Col dk = lj > .78 ? shade(stripe, -.3) : shade(jersey, -.1); if (hasPal) { double best = .2; for (int i = 0; i < 4; i++) { double l = lum(pal[i]); if (l < best) { best = l; dk = pal[i]; } } }
-    if (lum(dk) < .06) dk = hex("#15181f");
-    K.pants = dk; K.helm = shade(dk, .06); K.skin = skin; K.sock = jersey; K.glove = dk; K.num = lj > .6 ? hex("#16202e") : hex("#f8fafc"); }
+  Kit K = portKit(jersey, stripe, skin);
   for (auto &b : GB) b.clear();
   double yaw = PI * .5 + turn;   // facing the camera, turned a little
   // the camera: in front of him, a little low (heroic), looking at his chest (culling and the near plane go by it)
@@ -2199,10 +2213,49 @@ void sk3Portrait(std::vector<PortTri> &out, Col jersey, Col stripe, Col skin, bo
   std::sort(out.begin(), out.end(), [](const PortTri &a, const PortTri &b) { return a.z > b.z; });
 }
 
+// Be a Pro's player screen: the whole skater, in full kit and his own look, standing at ease (t: the idle's clock,
+// seconds), turned yaw from facing the camera; hgt: how tall he stands on screen, his skates at (cx, by)
+void sk3SkaterPreview(double cx, double by, double hgt, const Look &L, Col jersey, Col stripe, int num, const std::string &nm, bool rightShot, float yaw, double t, const float *clip) {
+  texInit(); portTexInit();
+  auto C3s = C3; bool gg = g_gpu, gt = g_tex, pr = g_portrait, rf = g_refl; int bf = g_buf; double ld = g_lod;
+  const double D = 26, top = 6.9;   // (he stands about 6.6 ft in his skates and helmet)
+  V3 e = {(float)D, 0, 3.7f}, tg = {0, 0, 3.2f}, f = norm(tg - e), r = norm(cross({0, 0, 1}, f)), u = cross(f, r);
+  C3.e = e; C3.f = f; C3.r = r; C3.u = u; C3.F = hgt * D / top;
+  { V3 d0 = V3{0, 0, 0} - e; double cz = dot(d0, f); C3.sx = cx; C3.sy = by + dot(d0, u) / cz * C3.F; }   // (his skates on by)
+  bool gpu = plat_gpu3d(); g_gpu = true; g_tex = true; g_portrait = true; g_refl = false; g_buf = 3; g_lod = 1;
+  for (auto &b : GB) b.clear(); GA.clear(); GL_HEAD.clear(); GL_HEADO.clear();
+  Col skin = skinTone(L.skin); Kit K = portKit(jersey, stripe, skin); g_kitOv = &K;
+  Skater p; p.team = 0; p.x = 0; p.y = 0; p.ang = yaw; p.nm = nm; p.sh = rightShot ? 'R' : 'L'; p.skin = skin; p.num = num;
+  p.face = L.face; p.hair = L.hair; p.hairC = L.hairC; p.brow = L.brow; p.build = L.build; p.expr = L.expr; p.eye = L.eye; p.eyeC = L.eyeC;
+  double it0 = g_idleT; g_idleT = t; g_prevBody = true; drawSkater3(&p); g_prevBody = false; g_idleT = it0; g_kitOv = nullptr;
+  GB[5].clear();   // (no ice under him here)
+  if (gpu) { ctx.flush(); float M[16]; clipMatrix(M); int tp = 1 + g_plod; if (clip) plat_clip3d(clip[0], clip[1], clip[2], clip[3]);
+    for (int b : {0, 2}) if (!GB[b].empty()) plat_draw3d(M, GB[b].data(), (int)GB[b].size(), 0, 0);
+    if (!GB[3].empty()) plat_draw3d(M, GB[3].data(), (int)GB[3].size(), 0, tp);
+    if (!GL_HEAD.empty()) plat_draw3d(M, GL_HEAD.data(), (int)GL_HEAD.size(), 0, HEAD_TEX);
+    if (!GB[1].empty()) plat_draw3d(M, GB[1].data(), (int)GB[1].size(), 1, 0);
+    if (!GB[4].empty()) plat_draw3d(M, GB[4].data(), (int)GB[4].size(), 1, tp);
+    if (!GL_HEADO.empty()) plat_draw3d(M, GL_HEADO.data(), (int)GL_HEADO.size(), 1, HEAD_OVER);
+    if (!GA.empty()) { std::sort(GA.begin(), GA.end(), [](const ATri &a, const ATri &b) { return a.d > b.d; });
+      std::vector<V3c> v; for (auto &a : GA) for (int i = 0; i < 3; i++) v.push_back(a.v[i]); plat_draw3d(M, v.data(), (int)v.size(), 2, 0); }
+    for (int k = 0; k < 2; k++) if (!GL_LOGO[k].empty()) plat_draw3d(M, GL_LOGO[k].data(), (int)GL_LOGO[k].size(), 2, 4 + k);
+    if (clip) plat_clip3d(0, 0, 0, 0); }
+  else { struct PT { float x[3], y[3], z; uint32_t c[3]; }; std::vector<PT> out;
+    for (int src : {3, 4}) { const auto &G = GB[src];
+      for (size_t i = 0; i + 2 < G.size(); i += 3) { PT pt; float zs = 0; bool ok = true;
+        for (int k = 0; k < 3; k++) { const V3c &q = G[i + k]; V3 d = V3{q.x, q.y, q.z} - e; double cz = dot(d, f); if (cz < .5) { ok = false; break; }
+          pt.x[k] = (float)(C3.sx + dot(d, r) / cz * C3.F); pt.y[k] = (float)(C3.sy - dot(d, u) / cz * C3.F); zs += (float)cz; pt.c[k] = portShade(q.c, q.u, q.v); }
+        if (ok) { pt.z = zs / 3; out.push_back(pt); } } }
+    std::sort(out.begin(), out.end(), [](const PT &a, const PT &b) { return a.z > b.z; });
+    for (auto &q : out) ctx.rawTri3(q.x[0], q.y[0], q.c[0], q.x[1], q.y[1], q.c[1], q.x[2], q.y[2], q.c[2]); }
+  for (auto &b : GB) b.clear(); GA.clear(); GL_HEAD.clear(); GL_HEADO.clear(); for (int k = 0; k < 2; k++) { GL_LOGO[k].clear(); GL_ICELOGO[k].clear(); } GL_ADD.clear(); GL_POST.clear();
+  g_portrait = pr; g_refl = rf; g_buf = bf; g_lod = ld; C3 = C3s; g_gpu = gg; g_tex = gt;
+}
+
 // the Be a Pro creator's bust: his head (the full face picture, hair, no helmet unless asked) on a jersey's shoulders,
 // turning on a stand. Drawn straight to the GPU over the 2D under it (the vita build); elsewhere sorted and drawn in 2D
 uint32_t g_previewShape = 0;   // (tests: a player's build for the preview head; 0 the plain one)
-void sk3HeadPreview(double cx, double cy, double hgt, const Look &L, float yaw, bool helmet, Col jersey) {
+void sk3HeadPreview(double cx, double cy, double hgt, const Look &L, float yaw, bool helmet, Col jersey, const float *clip) {
   texInit(); portTexInit();
   auto C3s = C3; bool gg = g_gpu, gt = g_tex, pr = g_portrait; int bf = g_buf; double ld = g_lod;
   const double H = HEADH, D = 9; V3 e = {(float)D, 0, (float)(.4 * H)}, t = {0, 0, (float)(.22 * H)}, f = norm(t - e), r = norm(cross({0, 0, 1}, f)), u = cross(f, r);
@@ -2210,19 +2263,20 @@ void sk3HeadPreview(double cx, double cy, double hgt, const Look &L, float yaw, 
   bool gpu = plat_gpu3d(); g_gpu = true; g_tex = true; g_portrait = true; g_buf = 3; g_lod = 1;
   for (auto &b : GB) b.clear(); GA.clear(); GL_HEAD.clear(); GL_HEADO.clear();
   Col skin = skinTone(L.skin); M3 hf = frameAt(0, 0, 0, yaw);
-  { M3 tor = frameAt(0, 0, -1.25 * H, yaw); float g0 = g_gloss; g_gloss = .15f;   // the shoulders and the top of the chest, in his jersey
+  { M3 tor = frameAt(0, 0, -1.14 * H, yaw); float g0 = g_gloss; g_gloss = .15f;   // the shoulders and the top of the chest, in his jersey
     blob(tor, {-.05 * H, 0, .74 * H}, {.36 * H, .9 * H, .34 * H}, jersey, 6, 14, .7f);
     blob(tor, {.0, 0, 1.04 * H}, {.2 * H, .25 * H, .07 * H}, shade(jersey, -.3), 4, 10); g_gloss = g0; }
   g_hl = HeadLook(); g_hl.face = L.face; g_hl.hair = L.hair; g_hl.brow = L.brow; g_hl.build = L.build; g_hl.expr = L.expr; g_hl.eye = L.eye; g_hl.eyeC = L.eyeC; g_hl.hc = hairCol(L.hairC); g_hl.noHelm = !helmet; g_hl.hiq = true; g_hl.shape = g_previewShape;
   Col hc = lum(jersey) > .78 ? hex("#f1f4f8") : shade(jersey, -.12);
   drawHead(hf, hf.ap({-.06 * H, 0, -.3 * H}), skin, 0, hc, jersey, jersey);
   g_hl = HeadLook();
-  if (gpu) { ctx.flush(); float M[16]; clipMatrix(M);
+  if (gpu) { ctx.flush(); float M[16]; clipMatrix(M); if (clip) plat_clip3d(clip[0], clip[1], clip[2], clip[3]);
     if (!GB[3].empty()) plat_draw3d(M, GB[3].data(), (int)GB[3].size(), 0, 1);
     if (!GL_HEAD.empty()) plat_draw3d(M, GL_HEAD.data(), (int)GL_HEAD.size(), 0, HEAD_TEX);
     if (!GB[4].empty()) plat_draw3d(M, GB[4].data(), (int)GB[4].size(), 1, 1);
     if (!GL_HEADO.empty()) plat_draw3d(M, GL_HEADO.data(), (int)GL_HEADO.size(), 1, HEAD_OVER);
-    if (!GA.empty()) { std::vector<V3c> v; for (auto &a : GA) for (int i = 0; i < 3; i++) v.push_back(a.v[i]); plat_draw3d(M, v.data(), (int)v.size(), 2, -1); } }
+    if (!GA.empty()) { std::vector<V3c> v; for (auto &a : GA) for (int i = 0; i < 3; i++) v.push_back(a.v[i]); plat_draw3d(M, v.data(), (int)v.size(), 2, -1); }
+    if (clip) plat_clip3d(0, 0, 0, 0); }
   else { struct PT { float x[3], y[3], z; uint32_t c[3]; }; std::vector<PT> out;
     for (int src : {3, 4}) { const auto &G = GB[src];
       for (size_t i = 0; i + 2 < G.size(); i += 3) { PT pt; float zs = 0; bool ok = true;

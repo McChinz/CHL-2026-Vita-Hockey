@@ -56,61 +56,107 @@ static void drawSlots() {
   if (proHofCareers) T("HALL OF FAME: " + istr(proHofCareers) + (proHofCareers == 1 ? " CAREER" : " CAREERS") + " COMPLETE  |  MOST TITLES " + istr(proHofBest), W / 2, hy, .02, "#94a3b8", AL_CENTER, 700);
   back("nav:modes", hy + .025 * U);
 }
-static Look pendLook; static std::string pendLookFor = "\x01"; double g_creatorYaw = -99;   // (tests: hold the bust still)
+// ---- a new career, step 1: his look. The face as big as the screen allows on the left, turning (L / R turns him
+// round, or the arrows under him); every choice on the right; FINISH goes on to step 2
+static std::string trimS(const std::string &s) { size_t a = s.find_first_not_of(' '), b = s.find_last_not_of(' '); return a == std::string::npos ? "" : s.substr(a, b - a + 1); }
+static Look pendLook; double g_creatorYaw = -99;   // (tests: hold the bust still)
+static double cTurn = 0, cYaw = 0, cYawT = -1; static bool cHelm = false;
+static double creatorYaw() {   // (eased toward where he's been turned, with a little sway of his own)
+  double t = now() / 1000.0, dt = cYawT < 0 ? 0 : std::min(.1, t - cYawT); cYawT = t; cYaw += (cTurn - cYaw) * (1 - std::exp(-dt * 7));
+  return g_creatorYaw > -9 ? g_creatorYaw : cYaw + std::sin(t * .55) * .22; }
+void proCreateReset() {
+  pendLook = lookOf("ROOKIE " + istr((int)(std::fmod(now(), 100000.0))) + istr(rand() % 9973)); pendNum = 19; pendPos = 'C'; pendSh = 'L'; pendDiff = 1;
+  cTurn = cYaw = 0; cYawT = -1; cHelm = false; }
+static void stage(double x, double y, double w, double h, Col glow) {   // the backdrop behind him: a lit wall and a pool of light on the floor
+  panel(x, y, w, h, .5); topLine(x, y, w, glow);
+  softGlow(x + w / 2, y + h * .45, w * .48, h * .46, glow, .16);
+  ctx.fill(rgba(255, 255, 255, .05)); ctx.oval(x + w / 2, y + h * .93, w * .3, h * .035); }
 static void drawNew() {
-  { std::string nm = pname; while (!nm.empty() && nm.back() == ' ') nm.pop_back(); if (pendLookFor != nm) { pendLookFor = nm; pendLook = lookOf(nm.empty() ? "ROOKIE" : nm); } }
-  double m = .04 * U, y = safeTop + .02 * U;
-  TB("NEW CAREER", W / 2, y + .04 * U, .052, "#fff", AL_CENTER); T(upper(pname), W / 2, y + .088 * U, .028, "#ffd54a", AL_CENTER);
-  double top = y + .125 * U, lw = .5 * U, rx = m + lw + .03 * U, rw = W - rx - m;
-  // left: him, turning on a stand, and his look
-  { double ph = .29 * U; panel(m, top, lw, ph, .62); topLine(m, top, lw, hex("#38bdf8"));
-    softGlow(m + lw / 2, top + ph * .55, lw * .42, ph * .42, hex("#38bdf8"), .18);
-    ctx.fill(rgba(255, 255, 255, .06)); ctx.oval(m + lw / 2, top + ph * .93, lw * .3, ph * .035);
-    double yaw = g_creatorYaw > -9 ? g_creatorYaw : std::sin(now() / 1000.0 * .7) * .6;
-    sk3HeadPreview(m + lw / 2, top + ph * .56, ph * .86, pendLook, (float)yaw, false, hex("#c8102e"));
-    T("YOUR LOOK", m + .02 * U, top + .03 * U, .017, "#94a3b8", AL_LEFT, 800);
-    double ry = top + ph + .008 * U, rh = .043 * U;
-    auto row = [&](const char *lab, const std::string &key, const std::string &val, Col sw, bool swatch) {
-      glass(m, ry, lw, rh, .5); T(lab, m + .02 * U, ry + rh / 2, .019, "#fff", AL_LEFT, 800);
-      double bw = .05 * U, bx1 = m + lw - .015 * U - bw, bx0 = m + lw * .4;
-      ui("look:" + key + ":-1", bx0, ry + rh * .14, bw, rh * .72, "<", "#334155", true, .026);
-      ui("look:" + key + ":1", bx1, ry + rh * .14, bw, rh * .72, ">", "#334155", true, .026);
-      double mid = (bx0 + bw + bx1) / 2;
-      if (swatch) { ctx.fill(sw); ctx.disc(mid - .06 * U, ry + rh / 2, rh * .28); ctx.stroke(rgba(255, 255, 255, .6)); ctx.lineWidth(1.5); ctx.beginPath(); ctx.arc(mid - .06 * U, ry + rh / 2, rh * .28, 0, 7); ctx.strokePath(); T(val, mid - .03 * U, ry + rh / 2, .016, "#e2e8f0", AL_LEFT, 800); }
-      else T(val, mid, ry + rh / 2, .017, "#e2e8f0", AL_CENTER, 800);
-      ry += rh + .005 * U; };
-    row("SKIN", "skin", "TONE " + istr(pendLook.skin + 1), skinTone(pendLook.skin), true);
-    row("FACE", "face", faceName(pendLook.face), Col(0, 0, 0), false);
-    row("HAIR", "hair", hairName(pendLook.hair), Col(0, 0, 0), false);
-    row("HAIR COLOUR", "hairc", hairCName(pendLook.hairC), hairCol(pendLook.hairC), true);
-    row("BROWS", "brow", browName(pendLook.brow), Col(0, 0, 0), false);
-    row("STRUCTURE", "build", buildName(pendLook.build), Col(0, 0, 0), false);
-    row("EXPRESSION", "expr", exprName(pendLook.expr), Col(0, 0, 0), false);
-    row("EYES", "eye", eyeName(pendLook.eye), Col(0, 0, 0), false);
-    row("EYE COLOUR", "eyec", eyeCName(pendLook.eyeC), eyeCol(pendLook.eyeC), true); }
+  double m = .03 * U, y0 = safeTop + .015 * U;
+  TB("CREATE YOUR PLAYER", m, y0 + .04 * U, .05, "#fff"); T("STEP 1 OF 2  |  YOUR LOOK", m, y0 + .082 * U, .019, "#f26b5b", AL_LEFT, 800);
+  double top = y0 + .11 * U, bot = H - .06 * U, rw = std::min(W * .4, std::max(.62 * U, W * .34)), rx = W - m - rw, lx = m, lw = rx - .02 * U - lx, sh = bot - top;
+  // left: his face, big
+  stage(lx, top, lw, sh, hex("#38bdf8"));
+  { const float cl[4] = {(float)lx + 2, (float)top + 2, (float)lw - 4, (float)sh - 4};   // (his shoulders run off the bottom, a portrait)
+    sk3HeadPreview(lx + lw / 2, top + sh * (cHelm ? .64 : .6), sh * (cHelm ? 1.4 : 1.55), pendLook, (float)creatorYaw(), cHelm, hex("#c8102e"), cl); }
+  { double bw = .07 * U, bh = .055 * U, by = bot - bh - .015 * U, cx = lx + lw / 2;
+    ctx.fill(rgba(8, 12, 24, .62)); ctx.rr(cx - bw - .215 * U, by - .008 * U, bw * 2 + .2 * U + .25 * U + .03 * U, bh + .016 * U, .02 * U); ctx.fillPath();   // (the controls sit on his jersey: a dark pill under them)
+    ui("cturn:-1", cx - bw - .2 * U, by, bw, bh, "<", "#334155", true, .03); btns.back().np = true;
+    T("TURN", cx - .1 * U, by + bh / 2, .018, "#94a3b8", AL_CENTER, 800);
+    ui("cturn:1", cx, by, bw, bh, ">", "#334155", true, .03); btns.back().np = true;
+    ui("chelm", cx + bw + .03 * U, by, .2 * U, bh, cHelm ? "HELMET: ON" : "HELMET: OFF", cHelm ? "#2563eb" : "#334155", true, .018); btns.back().np = true; }
+  // right: every choice
+  panel(rx, top, rw, sh, .62); topLine(rx, top, rw, hex("#f26b5b"));
+  T("CUSTOMIZE", rx + .025 * U, top + .035 * U, .02, "#94a3b8", AL_LEFT, 800);
+  double ry = top + .06 * U, bh2 = .07 * U, gap = .006 * U, rh = std::min(.068 * U, (bot - ry - 2 * bh2 - .06 * U) / 9 - gap);
+  auto row = [&](const char *lab, const std::string &key, const std::string &val, Col sw, bool swatch) {
+    double x = rx + .012 * U, w = rw - .024 * U; glass(x, ry, w, rh, .45); T(lab, x + .018 * U, ry + rh / 2, .0175, "#cbd5e1", AL_LEFT, 800);
+    double bw = std::min(.06 * U, rh * 1.1), bx1 = x + w - .01 * U - bw, bx0 = x + w * .42;
+    ui("look:" + key + ":-1", bx0, ry + rh * .12, bw, rh * .76, "<", "#334155", true, .026);
+    ui("look:" + key + ":1", bx1, ry + rh * .12, bw, rh * .76, ">", "#334155", true, .026);
+    double mid = (bx0 + bw + bx1) / 2, vw = bx1 - bx0 - bw - .01 * U;
+    if (swatch) { ctx.fill(sw); ctx.disc(mid - vw * .36, ry + rh / 2, rh * .26); ctx.stroke(rgba(255, 255, 255, .6)); ctx.lineWidth(1.5); ctx.beginPath(); ctx.arc(mid - vw * .36, ry + rh / 2, rh * .26, 0, 7); ctx.strokePath();
+      TF(val, mid - vw * .36 + rh * .4, ry + rh / 2, .0165, vw * .64, "#fff", AL_LEFT); }
+    else TF(val, mid, ry + rh / 2, .0175, vw, "#fff", AL_CENTER);
+    ry += rh + gap; };
+  row("SKIN", "skin", "TONE " + istr(pendLook.skin + 1), skinTone(pendLook.skin), true);
+  row("FACE", "face", faceName(pendLook.face), Col(0, 0, 0), false);
+  row("STRUCTURE", "build", buildName(pendLook.build), Col(0, 0, 0), false);
+  row("HAIR", "hair", hairName(pendLook.hair), Col(0, 0, 0), false);
+  row("HAIR COLOUR", "hairc", hairCName(pendLook.hairC), hairCol(pendLook.hairC), true);
+  row("BROWS", "brow", browName(pendLook.brow), Col(0, 0, 0), false);
+  row("EYES", "eye", eyeName(pendLook.eye), Col(0, 0, 0), false);
+  row("EYE COLOUR", "eyec", eyeCName(pendLook.eyeC), eyeCol(pendLook.eyeC), true);
+  row("EXPRESSION", "expr", exprName(pendLook.expr), Col(0, 0, 0), false);
+  ry += .008 * U; double x = rx + .012 * U, w = rw - .024 * U;
+  ui("prand", x, ry, w, bh2 * .8, "RANDOMIZE", "#7c3aed", true, .022); ry += bh2 * .8 + .012 * U;
+  double b2 = (w - .012 * U) / 2;
+  ui("pfinish", x, ry, b2 * 1.25, bh2, "FINISH", "#16a34a", true, .03);
+  ui("pncancel", x + b2 * 1.25 + .012 * U, ry, w - b2 * 1.25 - .012 * U, bh2, "BACK", "#475569", true, .024);
+  footHints({{"D-PAD", "MOVE"}, {"X", "CHANGE"}, {"L / R", "TURN"}, {"O", "BACK"}});
+}
+// ---- step 2: who he is - his name, number, position, shot and the difficulty - with him standing there in his kit
+static void drawInfo() {
+  double m = .03 * U, y0 = safeTop + .015 * U; std::string nm = trimS(pname);
+  TB("CREATE YOUR PLAYER", m, y0 + .04 * U, .05, "#fff"); T("STEP 2 OF 2  |  NAME, NUMBER, POSITION", m, y0 + .082 * U, .019, "#f26b5b", AL_LEFT, 800);
+  double top = y0 + .11 * U, bot = H - .06 * U, rw = std::min(W * .5, std::max(.8 * U, W * .46)), rx = W - m - rw, lx = m, lw = rx - .02 * U - lx, sh = bot - top;
+  // left: him, at ease in his sweater
+  stage(lx, top, lw, sh, hex("#c8102e"));
+  { double t = now() / 1000.0, plate = .1 * U, by = bot - plate - .07 * U, px = lx + lw * .57;   // (a little right of centre: his stick reaches left)
+    softGlow(px, by, lw * .34, .03 * U, hex("#bfe3ff"), .22); ctx.fill(rgba(220, 236, 255, .1)); ctx.oval(px, by, lw * .3, .022 * U);   // (a patch of lit ice under his skates)
+    const float cl[4] = {(float)lx + 2, (float)top + 2, (float)lw - 4, (float)sh - 4};
+    sk3SkaterPreview(px, by, (by - top) * .97, pendLook, hex("#c8102e"), hex("#ffffff"), pendNum, nm.empty() ? "ROOKIE" : nm, pendSh == 'R', (float)(.22 + creatorYaw()), t, cl);
+    ctx.fill(rgba(8, 12, 24, .6)); ctx.rr(lx + .02 * U, bot - plate - .015 * U, lw - .04 * U, plate, .02 * U); ctx.fillPath();
+    TF(nm.empty() ? "YOUR NAME" : upper(nm), lx + lw / 2, bot - plate * .66 - .015 * U, .036, lw - .08 * U, nm.empty() ? "#64748b" : "#ffd54a", AL_CENTER);
+    static const char *PN[3] = {"CENTER", "LEFT WING", "RIGHT WING"}; int pi = pendPos == 'C' ? 0 : pendPos == 'L' ? 1 : 2;
+    T("#" + istr(pendNum) + "   |   " + PN[pi] + "   |   SHOOTS " + (pendSh == 'R' ? "RIGHT" : "LEFT"), lx + lw / 2, bot - plate * .25 - .015 * U, .019, "#cbd5e1", AL_CENTER, 800); }
   // right: the hockey side
-  double ry = top, rh = .1 * U, ba = rw - .24 * U, bxa = rx + .22 * U, gp = .01 * U;
-  panel(rx, ry, rw, rh, .62); T("JERSEY NUMBER", rx + .025 * U, ry + rh / 2, .024, "#fff");
+  double ry = top, gp = .01 * U, rh = std::min(.13 * U, (sh - 4 * gp - .02 * U - .09 * U) / 5.3), lbw = .24 * U, bxa = rx + lbw, ba = rw - lbw - .02 * U;   // (the rows fill the column)
+  panel(rx, ry, rw, rh, .62); T("NAME", rx + .025 * U, ry + rh / 2, .024, "#fff");
+  { double ew = .16 * U; TF(nm.empty() ? "NOT SET" : upper(nm), bxa, ry + rh / 2, .026, ba - ew - gp, nm.empty() ? "#f26b5b" : "#ffd54a");
+    ui("pname", rx + rw - .02 * U - ew, ry + rh * .2, ew, rh * .6, nm.empty() ? "ENTER" : "EDIT", nm.empty() ? "#16a34a" : "#334155", true, .022); }
+  ry += rh + gp; panel(rx, ry, rw, rh, .62); T("NUMBER", rx + .025 * U, ry + rh / 2, .024, "#fff");
   { double w1 = (ba - 4 * gp - .16 * U) / 4; double bx = bxa;
     ui("pnum:-10", bx, ry + rh * .2, w1, rh * .6, "-10", "#334155", true, .022); bx += w1 + gp; ui("pnum:-1", bx, ry + rh * .2, w1, rh * .6, "<", "#334155", true, .028); bx += w1 + gp;
     TB("#" + istr(pendNum), bx + .08 * U, ry + rh / 2, .044, "#fff", AL_CENTER); bx += .16 * U + gp;
     ui("pnum:1", bx, ry + rh * .2, w1, rh * .6, ">", "#334155", true, .028); bx += w1 + gp; ui("pnum:10", bx, ry + rh * .2, w1, rh * .6, "+10", "#334155", true, .022); }
-  ry += rh + .012 * U; panel(rx, ry, rw, rh, .62); T("POSITION", rx + .025 * U, ry + rh * .38, .024, "#fff");
+  ry += rh + gp; panel(rx, ry, rw, rh, .62); T("POSITION", rx + .025 * U, ry + rh * .38, .024, "#fff");
   T(pendPos == 'C' ? "Takes the draws." : "Plays the wing.", rx + .025 * U, ry + rh * .72, .0145, "#94a3b8", AL_LEFT, 700);
   { const char *pc[3] = {"C", "L", "R"}, *pn[3] = {"CENTER", "LEFT WING", "RIGHT WING"}; double w1 = (ba - 3 * gp) / 4;
-    for (int i = 0; i < 3; i++) ui(std::string("ppos:") + pc[i], bxa + i * (w1 + gp), ry + rh * .18, w1, rh * .64, pn[i], pendPos == pc[i][0] ? "#16a34a" : "#334155", true, .019);
-    ui("ppos:G", bxa + 3 * (w1 + gp), ry + rh * .18, w1, rh * .64, "GOALIE - SOON", "#475569", false, .016); btns.back().dis = true; }
-  ry += rh + .012 * U; panel(rx, ry, rw, rh, .62); T("SHOOTS", rx + .025 * U, ry + rh / 2, .024, "#fff");
+    for (int i = 0; i < 3; i++) ui(std::string("ppos:") + pc[i], bxa + i * (w1 + gp), ry + rh * .18, w1, rh * .64, pn[i], pendPos == pc[i][0] ? "#16a34a" : "#334155", true, .018);
+    ui("ppos:G", bxa + 3 * (w1 + gp), ry + rh * .18, w1, rh * .64, "GOALIE - SOON", "#475569", false, .015); btns.back().dis = true; }
+  ry += rh + gp; panel(rx, ry, rw, rh, .62); T("SHOOTS", rx + .025 * U, ry + rh / 2, .024, "#fff");
   { double w1 = (ba - gp) / 2; ui("psh:L", bxa, ry + rh * .18, w1, rh * .64, "LEFT", pendSh == 'L' ? "#16a34a" : "#334155", true, .024);
     ui("psh:R", bxa + w1 + gp, ry + rh * .18, w1, rh * .64, "RIGHT", pendSh == 'R' ? "#16a34a" : "#334155", true, .024); }
-  ry += rh + .012 * U; double dh = rh * 1.3; panel(rx, ry, rw, dh, .62); T("DIFFICULTY", rx + .025 * U, ry + rh * .4, .024, "#fff");
+  ry += rh + gp; double dh = rh * 1.3; panel(rx, ry, rw, dh, .62); T("DIFFICULTY", rx + .025 * U, ry + rh * .4, .024, "#fff");
   static const char *DN[3] = {"CASUAL", "STANDARD", "HARDCORE"}, *DC[3] = {"#16a34a", "#2563eb", "#dc2626"};
   static const char *DD[3] = {"Slower CPU skaters, wider faceoff windows, softer hits.", "The game as it's meant to be played.", "Faster, sharper CPU skaters. Every mistake costs you."};
-  { double w1 = (ba - 2 * gp) / 3; for (int i = 0; i < 3; i++) ui("pdiff:" + istr(i), bxa + i * (w1 + gp), ry + rh * .14, w1, rh * .52, DN[i], pendDiff == i ? DC[i] : "#334155", true, .02); }
+  { double w1 = (ba - 2 * gp) / 3; for (int i = 0; i < 3; i++) ui("pdiff:" + istr(i), bxa + i * (w1 + gp), ry + rh * .14, w1, rh * .52, DN[i], pendDiff == i ? DC[i] : "#334155", true, .019); }
   TF(DD[pendDiff], rx + .025 * U, ry + dh * .8, .016, rw - .05 * U, "#94a3b8");
-  ry += dh + .03 * U; double b2 = (rw - .02 * U) / 2;
-  ui("pgo", rx, ry, b2, .085 * U, "START CAREER", "#16a34a", true, .03);
-  ui("pncancel", rx + b2 + .02 * U, ry, b2, .085 * U, "BACK", "#475569", true, .03);
+  ry += dh + .02 * U; double bh = std::min(.09 * U, bot - ry), b2 = (rw - .02 * U) / 2;
+  ui("pgo", rx, ry, b2 * 1.3, bh, nm.empty() ? "NAME HIM FIRST" : "START CAREER", "#16a34a", !nm.empty(), .028); if (nm.empty()) btns.back().dis = true;
+  ui("pinfoback", rx + b2 * 1.3 + .02 * U, ry, rw - b2 * 1.3 - .02 * U, bh, "BACK", "#475569", true, .028);
+  footHints({{"D-PAD", "MOVE"}, {"X", "SELECT"}, {"L / R", "TURN HIM"}, {"O", "BACK"}});
 }
 // draft night: the picks come in one by one until it's your turn
 static void drawDraft() {
@@ -1446,6 +1492,7 @@ void proContinue(int i) { proEnter(); proLoadSlot(i); if (CR) { setLast("pro", i
 void drawPro() {
   if (screen == "proslots") { drawSlots(); return; }
   if (screen == "pronew") { drawNew(); return; }
+  if (screen == "proinfo") { drawInfo(); return; }
   if (!CR) { screen = "proslots"; drawSlots(); return; }
   if (C.phase == "retired" && screen != "retired") screen = "retired";
   if (phApp >= 0 || (phOn && screen != "main")) { auto fn = phoneScreen(); if (fn) { if (phApp < 0) phApp = 4; drawInPhone(fn); return; }
@@ -1473,14 +1520,21 @@ void proShoulder(int d) {
   else if (screen == "shop") shopCat = (shopCat + (int)GEARF.size() + d) % (int)GEARF.size();
   else if (screen == "stand") { do standTab = (standTab + 9 + d) % 9; while (standTab == 6); }
   else if (screen == "sched") schedPg = std::max(0, schedPg + d);
+  else if (screen == "pronew" || screen == "proinfo") cTurn += d * PI / 4;   // (turning him round)
 }
 bool proTap(const std::string &id) {
   if (mode != "pro") return false;
   if (screen != "main" && CR) { C.wkMsg.clear(); C.injMsg.clear(); }
   if (pre(id, "pslot:")) { int i = atoi(id.c_str() + 6); if (proSlotInfo(i).on) proContinue(i);
-    else proNameStart(i); return true; }
+    else proCreateStart(i); return true; }
   if (pre(id, "pdel:")) { int i = atoi(id.c_str() + 5); askModal("DELETE FILE " + istr(i + 1) + "?", "ARE YOU SURE? " + upper(proSlotInfo(i).nm) + "'s career will be gone for good.", [i] { proDelete(i); mFocus = "pslot:" + istr(i); }); return true; }
-  if (id == "pncancel") { screen = "proslots"; return true; }
+  if (id == "pncancel") { screen = CR && CR->phase == "retired" ? "retired" : "proslots"; return true; }
+  if (id == "pfinish") { screen = "proinfo"; mFocus = trimS(pname).empty() ? "pname" : "pgo"; return true; }
+  if (id == "pinfoback") { screen = "pronew"; mFocus = "pfinish"; return true; }
+  if (id == "pname") { proNameEdit(); return true; }
+  if (id == "prand") { Look o = pendLook; pendLook = lookOf("R" + istr(rand()) + istr((int)std::fmod(now(), 9973.0))); (void)o; return true; }
+  if (pre(id, "cturn:")) { cTurn += atoi(id.c_str() + 6) * PI / 4; return true; }
+  if (id == "chelm") { cHelm = !cHelm; return true; }
   if (pre(id, "pnum:")) { int d = atoi(id.c_str() + 5); pendNum = ((pendNum - 1 + d) % 99 + 99) % 99 + 1; return true; }
   if (pre(id, "pdiff:")) { pendDiff = atoi(id.c_str() + 6); return true; }
   if (id == "ppos:C" || id == "ppos:L" || id == "ppos:R") { pendPos = id[5]; return true; }
@@ -1489,12 +1543,12 @@ bool proTap(const std::string &id) {
     auto cyc = [&](int &v, int n) { v = ((v + d) % n + n) % n; };
     if (k == "skin") cyc(pendLook.skin, NSKIN); else if (k == "face") cyc(pendLook.face, NFACE); else if (k == "hair") cyc(pendLook.hair, NHAIR); else if (k == "hairc") cyc(pendLook.hairC, NHAIRC); else if (k == "brow") cyc(pendLook.brow, NBROW); else if (k == "build") cyc(pendLook.build, NBUILD); else if (k == "expr") cyc(pendLook.expr, NEXPR); else if (k == "eye") cyc(pendLook.eye, NEYE); else if (k == "eyec") cyc(pendLook.eyeC, NEYEC);
     return true; }
-  if (id == "pgo") { std::string nm = pname; while (!nm.empty() && nm.back() == ' ') nm.pop_back(); if (nm.empty()) nm = "ROOKIE"; proNew(nameTarget, nm, pendNum, pendDiff, pendPos, pendSh, &pendLook); pendLookFor = "\x01"; setLast("pro", nameTarget); screen = "draft"; draftT0 = now(); return true; }
+  if (id == "pgo") { std::string nm = trimS(pname); if (nm.empty()) { mFocus = "pname"; return true; } proNew(nameTarget, nm, pendNum, pendDiff, pendPos, pendSh, &pendLook); setLast("pro", nameTarget); screen = "draft"; draftT0 = now(); return true; }
   if (!CR) return false;
   if (aptTap(id)) return true;
   if (id == "draftdone") { C.draftDone = true; screen = "main"; proSave(); return true; }
   if (id == "ptradeok") { C.showTrade = false; C.hasTrade = false; screen = C.need ? "office" : "main"; proSave(); return true; }
-  if (id == "pnewc") { proNameStart(proSlot); return true; }
+  if (id == "pnewc") { proCreateStart(proSlot); return true; }
   if (id == "sim1") { proSimGames(1); return true; }
   if (id == "simN") { proSimGames(C.phase == "po" ? 5 : 10); return true; }
   if (id == "simheal") { proSimHealthy(); return true; }

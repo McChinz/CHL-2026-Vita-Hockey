@@ -140,7 +140,7 @@ int main(int argc, char **argv) {
   if (mode == "proflow") {   // the menu flow by button ids: new career in file 3, draft, hub, a game, quit (sim the rest), continue
     auto F = [](int n) { for (int i = 0; i < n; i++) { frameStep(true); plat_end_frame(); } };
     auto P = [&](const char *id) { uiTap(id); F(40); printf("%-12s -> state %d mode %s screen %s%s\n", id, (int)state, ::mode.c_str(), screen.c_str(), CR ? (" | " + CR->L[CR->me].ab + " day " + istr(CR->day)).c_str() : ""); };
-    F(5); P("mode:pro"); proDelete(2); P("pslot:2"); P("key:j"); P("key:o"); P("key:_"); P("key:^"); P("key:^"); P("key:d"); P("key:o"); P("namego"); P("ppos:L"); P("psh:R"); P("pnum:10"); P("pdiff:2"); P("pgo"); F(300); P("draftdone");
+    F(5); P("mode:pro"); proDelete(2); P("pslot:2"); P("look:hair:1"); P("pfinish"); P("pname"); P("key:j"); P("key:o"); P("key:_"); P("key:^"); P("key:^"); P("key:d"); P("key:o"); P("namego"); P("ppos:L"); P("psh:R"); P("pnum:10"); P("pdiff:2"); P("pgo"); F(300); P("draftdone");
     while (offDay()) P("skipday"); P("play"); F(200); { uiTap("resume"); paused = true; uiTap("quit"); paused = false; F(5); printf("after quit: screen %s xp %d note %s\n", screen.c_str(), rs.xp, rs.note.c_str()); }
     P("nav:main"); P("sim1"); P("nav:modes"); P("cont"); P("nav:upg"); P("nav:main"); P("nav:office"); P("nav:main");
     printf("career %s #%d diff %d pos %c sh %c line %d coach %.1f\n", CR->nm.c_str(), CR->num, CR->diff, CR->pos, CR->sh, CR->line, CR->coach); proDelete(2); return 0; }
@@ -928,6 +928,19 @@ int main(int argc, char **argv) {
     page("emblems_nhl", 0, NT, 8, 46, 115, 130, 78, 62); page("emblems_ahl", NT, NT, 8, 46, 115, 130, 78, 62);
     for (int pg = 0; pg < 2 * NT / 8; pg++) page("emblems_big" + istr(pg), pg * 8, 8, 4, 92, 235, 262, 125, 118);
     return 0; }
+  if (mode == "creator") {   // chl_host creator DIR: a new Be a Pro career - the look (step 1) and the player screen (step 2, his idle)
+    std::string dir = argc > 2 ? argv[2] : "."; g_rng.s = 4242; ::mode = "pro"; state = ST_MENU; srand(7);
+    auto shot = [&](const std::string &nm) { for (int i = 0; i < 6; i++) { frameStep(true); plat_end_frame(); } { frameStep(false); plat_end_frame(); } g_hostRaster = true; { frameStep(true); plat_end_frame(); } g_hostRaster = false; host_shot((dir + "/" + nm + ".ppm").c_str()); printf("shot %s (%s) focus %s\n", nm.c_str(), screen.c_str(), mFocus.c_str()); };
+    proDelete(2); screen = "proslots"; uiTap("pslot:2"); shot("k00_look");
+    uiTap("look:hair:1"); uiTap("look:hair:1"); uiTap("look:build:1"); uiTap("cturn:1"); for (int i = 0; i < 40; i++) { frameStep(true); plat_end_frame(); } shot("k01_look_turned");
+    uiTap("chelm"); shot("k02_helmet"); uiTap("chelm"); uiTap("prand"); shot("k03_random");
+    uiTap("pfinish"); shot("k04_info_noname");
+    uiTap("pname"); printf("name screen: %s\n", screen.c_str()); for (const char *k : {"key:a", "key:l", "key:e", "key:x", "key:_", "key:^", "key:r", "key:y", "key:a", "key:n"}) uiTap(k); uiTap("namego");
+    uiTap("pnum:10"); uiTap("pnum:1"); uiTap("psh:R"); uiTap("ppos:L"); shot("k05_info");
+    for (int k = 0; k < 4; k++) { for (int i = 0; i < 40; i++) { frameStep(true); plat_end_frame(); } shot("k06_idle" + istr(k)); }
+    uiTap("pname"); uiTap("namecancel"); printf("after cancel: %s name '%s'\n", screen.c_str(), pname.c_str());
+    uiTap("pinfoback"); printf("back to look: %s\n", screen.c_str()); uiTap("pfinish"); uiTap("pgo"); printf("started: %s career %s #%d %c %c hair %d\n", screen.c_str(), CR ? CR->nm.c_str() : "-", CR ? CR->num : 0, CR ? CR->pos : '-', CR ? CR->sh : '-', CR ? CR->look.hair : -1);
+    proDelete(2); return 0; }
   if (mode == "hair") {   // chl_host hair DIR: every hair style, front and side, on the creator's bust
     std::string dir = argc > 2 ? argv[2] : "."; ::mode = "pro"; state = ST_MENU; extern double g_creatorYaw;
     pname = "Hair Test"; nameFor = "pro"; screen = "pronew";

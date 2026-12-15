@@ -12,6 +12,7 @@
 const Col ACC = hex("#f26b5b");
 std::vector<Btn> btns;
 std::string mFocus; bool mPadUsed = false;
+static std::string pNameWas;   // (the name before EDIT: CANCEL puts it back)
 std::string mode = "quick", screen = "modes", pname = "ROOKIE", nameFor = "pro";
 static std::string trim(const std::string &s) { size_t a = s.find_first_not_of(' '), b = s.find_last_not_of(' '); return a == std::string::npos ? "" : s.substr(a, b - a + 1); }
 std::string pFirst, pLast; int pField = 0; bool kShift = true, kCaps = false; double kShiftT = 0;   // the name keyboard: first / last name boxes, SHIFT (one capital) and CAPS
@@ -702,8 +703,8 @@ void uiTap(const std::string &id) {
     if (two) pname = trim(pFirst + " " + pLast); }
   else if (id == "rand") { std::string g = genName(); if (nameFor == "pro") { size_t sp = g.find(' '); pFirst = g.substr(0, sp); pLast = sp == std::string::npos ? "" : g.substr(sp + 1); pname = g; } else pname = g; }
   else if (id == "namego" && nameFor == "ut") { std::string nm = trim(pname); if (!nm.empty()) { pname = utPrevName; nameFor = "pro"; utNew(nameTarget, nm); } }
-  else if (id == "namego" && nameFor == "pro" && mode == "pro") { if (!trim(pname).empty()) screen = "pronew"; }
-  else if (id == "namecancel" && nameFor == "pro" && mode == "pro") screen = CR && CR->phase == "retired" ? "retired" : "proslots";
+  else if (id == "namego" && nameFor == "pro" && mode == "pro") { if (!trim(pname).empty()) { screen = "proinfo"; mFocus = "pgo"; } }
+  else if (id == "namecancel" && nameFor == "pro" && mode == "pro") { pname = pNameWas; { size_t sp = pname.find(' '); pFirst = pname.substr(0, sp); pLast = sp == std::string::npos ? "" : pname.substr(sp + 1); } screen = "proinfo"; mFocus = "pname"; }
   else if (id == "namecancel" && nameFor == "ut") { pname = utPrevName; nameFor = "pro"; screen = "utslots"; }
   else if (id == "namecancel") screen = "modes";
   else if (id == "mode:quick") goMode("QUICK PLAY", [] { mode = "quick"; screen = "main"; }, hex("#2563eb"), false);
@@ -732,6 +733,10 @@ void uiTap(const std::string &id) {
 // the name screen remembers what you'd typed for your player while you name a team
 void utNameStart(int i) { nameFor = "ut"; nameTarget = i; utPrevName = pname; pname = ""; kShift = true; kCaps = false; screen = "name"; }
 void proNameStart(int i) { nameTarget = i; nameFor = "pro"; pname = ""; pFirst.clear(); pLast.clear(); pField = 0; kShift = true; kCaps = false; screen = "name"; }
+// a new Be a Pro career: his look first (the creator), then his name, number and position
+void proCreateStart(int i) { nameTarget = i; nameFor = "pro"; pname = ""; pFirst.clear(); pLast.clear(); pField = 0; proCreateReset(); screen = "pronew"; mFocus = "pfinish"; }
+// the name, from the player screen: back there after (CANCEL keeps the old one)
+void proNameEdit() { nameFor = "pro"; pNameWas = pname; pField = pFirst.empty() || !pLast.empty() ? 0 : 1; kShift = pFirst.empty(); kCaps = false; screen = "name"; }
 
 // ---------------------------------------------------------------- after a game
 void afterGame(bool won, bool quit) {

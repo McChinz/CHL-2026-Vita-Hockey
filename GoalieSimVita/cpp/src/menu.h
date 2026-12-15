@@ -14,6 +14,9 @@ void pushBtn(const std::string &id, double x, double y, double w, double h, cons
 // where you are: mode "quick" / "ut" / "pro" / "practice", screen "modes" / "main" / "settings" / "name" / "result" / "ut..."
 extern std::string mode, screen;
 void proNameStart(int i);   // Be a Pro: the first / last name screen for career slot i
+void proCreateStart(int i);  // Be a Pro: a new career in slot i - the look (creator), then name, number and position
+void proNameEdit();          // Be a Pro: the name screen from the player screen (back there after)
+void proCreateReset();       // (pro_draw: a fresh look and the defaults for a new career)
 extern std::string pname;      // the name being typed on the name screen
 extern std::string nameFor;    // "pro" or "ut"
 extern int nameTarget;

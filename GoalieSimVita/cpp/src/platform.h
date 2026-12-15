@@ -41,6 +41,7 @@ void plat_draw3d(const float *m16, const V3c *v, int n, int mode, int tex);
 // the same for geometry that never changes (the rink, crowd, nets): converted for the GPU once and kept (ver: rebuilt when it changes)
 void plat_draw3d_static(const float *m16, const void *key, const V3c *v, int n, int mode, int tex, uint32_t ver);
 void plat_draw3d_free(const void *key);   // drop a static batch now (its memory comes back right away)
+void plat_clip3d(float x, float y, float w, float h);   // the 3D drawn next stays inside this box (game coordinates; w <= 0: the whole screen again)
 // textures for the 3D view: slot 0..7, RGBA bytes (smooth filtering, no mipmaps: the game keeps smaller copies itself)
 void plat_tex(int slot, int w, int h, const unsigned char *rgba);
 

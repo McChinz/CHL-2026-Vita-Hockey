@@ -2017,3 +2017,22 @@ Every player's face now comes from a dedicated head model, which is better than 
   - Beards and moustaches keep off his real lips (found on his own face).
   - A shave's edge on the cheek fades out instead of stopping at a line.
 - **Checks**: the ASAN runs (faces, headturn, celeb, utview) are clean; scoring is unchanged (561); in play averages 2.2 ms (p99 4.3).
+
+## Be a Pro: new player creator
+Creating a player is now two screens.
+- **Step 1, your look** (`pronew`)
+  - His face fills the left of the screen, large and lit, inside a framed stage.
+    - L/R (or the arrows under him) turn his head 45° at a time; he sways a little on his own.
+    - The helmet button shows how he'll look in his gear.
+  - The options are a column on the right: skin, face, structure, hair, hair colour, brows, eyes, eye colour and expression. Each has < > buttons.
+  - **RANDOMIZE** rolls a new face. **FINISH** moves on; BACK (O) leaves without making him.
+- **Step 2, the player** (`proinfo`)
+  - Your whole skater stands on lit ice in a red jersey with your number. He moves in an idle loop: he shifts his weight, breathes, glances round and taps his stick twice every few seconds.
+  - A plate under him shows his name, number, position and shot.
+  - On the right: name (opens the keyboard), jersey number (±1, ±10), position (centre, left or right wing), shoots and difficulty.
+  - **START CAREER** stays greyed out ("NAME HIM FIRST") until he has a name. BACK (O) returns to his look with every choice kept. Cancelling the keyboard restores the old name.
+- **Under the hood**
+  - `sk3SkaterPreview` draws a full skater for a menu with the game's own 3D body, kit and head.
+  - The idle animation is in `drawSkater3`, used only while the menu's portrait flag is on, so in-game skaters are unaffected.
+  - `plat_clip3d` clips 3D drawing to a box (GL scissor), so the big face can't spill out of its stage.
+- **Checks**: `proflow` and the new `creator` test step through both screens (keyboard, cancel, back, start). The ASAN run of `creator` is clean.

@@ -142,6 +142,7 @@ void plat_tex_tris(const float *q, const uint32_t *c, int n, int tex, float ox, 
 }
 void plat_draw3d(const float *m, const V3c *v, int n, int mode, int tex);
 void plat_draw3d_free(const void *) {}
+void plat_clip3d(float, float, float, float) {}   // (the host's own raster: previews aren't clipped)
 void plat_draw3d_static(const float *m, const void *, const V3c *v, int n, int mode, int tex, uint32_t) { plat_draw3d(m, v, n, mode, tex); }
 void plat_draw3d(const float *m, const V3c *v, int n, int mode, int tex) {
   struct CV { float x, y, z, w, c[4], u, v; };

@@ -78,6 +78,9 @@ void gles_lost() { g_prog = 0; g_font = 0; g_vbo = 0; for (GLuint &t : g_tex3d) 
 void gles_view(int w, int h) {
   g_winW = w; g_winH = h; const float s = std::min(w / 960.f, h / 544.f);
   g_vw = (int)(960 * s + .5f); g_vh = (int)(544 * s + .5f); g_vx = (w - g_vw) / 2; g_vy = (h - g_vh) / 2; }
+void plat_clip3d(float x, float y, float w, float h) {
+  if (w <= 0 || h <= 0) { glScissor(g_vx, g_vy, g_vw, g_vh); return; }
+  const float s = g_vw / 960.f; int x0 = g_vx + (int)(x * s), y0 = g_vy + (int)((544 - y - h) * s); glScissor(x0, y0, std::max(1, (int)(w * s)), std::max(1, (int)(h * s))); }
 void gles_to_game(float wx, float wy, float &gx, float &gy) { gx = (wx - g_vx) * 960.f / g_vw; gy = (wy - g_vy) * 544.f / g_vh; }
 
 // ---- drawing
