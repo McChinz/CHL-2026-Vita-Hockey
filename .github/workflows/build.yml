@@ -11,12 +11,12 @@ jobs:
   apk:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
-      - uses: android-actions/setup-android@v3
+      # (the runner already has the Android SDK; Gradle fetches the NDK and CMake it needs)
       - name: Build CHL 2026 (C++ for arm64, GL ES 3)
         working-directory: GoalieSimVita/android
         run: |
@@ -33,7 +33,7 @@ jobs:
   pack:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
