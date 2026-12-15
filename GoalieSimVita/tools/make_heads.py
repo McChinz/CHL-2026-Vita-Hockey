@@ -30,7 +30,7 @@ from skimage import measure
 C0 = np.array([0.0, 0.0, .45])          # the rays' origin, in the middle of the head
 EYE = np.array([.27, .124, .502])       # the left eyeball's centre (the right: y negated)
 ER, LR, HR = .05, .058, .044             # eyeball, the lids' shell, where an open lid's skin sinks to (behind the eyeball)
-NT, NP = 192, 129                        # grid: columns round the head, rows from straight down to straight up
+NT, NP = 192, 161                        # grid: columns round the head, rows from straight down to straight up
 # the game's head profile (drawHead's HR0): z, centre x, half depth, half width, superellipse exponent
 HR0 = np.array([[0, .13, .095, .11, 2.1], [.06, .1, .175, .185, 2.3], [.16, .05, .25, .25, 2.45], [.3, .02, .3, .29, 2.35], [.45, 0, .335, .3, 2.2],
                 [.58, -.01, .355, .31, 2.2], [.72, -.02, .36, .315, 2.2], [.86, -.03, .32, .29, 2.1], [.95, -.03, .22, .2, 2], [1, -.03, .08, .07, 2]])
@@ -106,7 +106,7 @@ def _warp(lo, hi, dens, f0, f1):
     return (lambda t: np.interp(t, c, a)), (lambda ang: np.interp(ang, a, c))
 _sm = lambda x, e0, e1: np.clip((x - e0) / (e1 - e0), 0, 1) ** 2 * (3 - 2 * np.clip((x - e0) / (e1 - e0), 0, 1))
 warp_th, tu_of = _warp(-math.pi, math.pi, lambda a: 1 + 3.2 * _sm(np.radians(95) - np.abs(a), 0, np.radians(30)), 0, 0)   # (round the head: the face in the middle, the seam at the back)
-warp_ph, tv_of = _warp(-math.pi / 2, math.pi / 2, lambda a: 1 + 3.5 * _sm(a, np.radians(-88), np.radians(-62)) * _sm(-a, np.radians(-50), np.radians(-35)), 0, 0)   # (bottom to top: chin to brow densest)
+warp_ph, tv_of = _warp(-math.pi / 2, math.pi / 2, lambda a: 1 + 2.6 * _sm(a, np.radians(-66), np.radians(-52)) * _sm(-a, np.radians(-40), np.radians(-28)), 0, 0)   # (bottom to top: chin to brow densest - the eyes' lids and the lips get the finest rows)
 def ray_dirs(tu, tv):
     th = warp_th(tu); ph = warp_ph(tv)
     return np.stack([np.cos(ph) * np.cos(th), np.cos(ph) * np.sin(th), np.sin(ph)], -1)
@@ -341,6 +341,14 @@ def paint_skin(P, N, ao, Hp=None, LM=None):
     c.a += (vnoise(w, h, 3, 71)[..., None] - .5) * 4 + (vnoise(w, h, 24, 72)[..., None] - .5) * 5
     return np.clip(c.a, 0, 255)
 
+def lips_mask_human(Hp, L, pad=.006):
+    """where his lips are (0..1), on his own shape: beards and moustaches keep off them"""
+    x, y, z = Hp[..., 0], Hp[..., 1], Hp[..., 2]; ay = np.abs(y); cy = L['corner'][1]; t = np.clip(ay / cy, 0, 1.2)
+    zm = L['st'][2] + (L['corner'][2] - L['st'][2]) * np.clip(t, 0, 1) ** 2
+    hu = (L['ub'][2] - L['st'][2]) * (1 - .82 * t ** 2.2) + pad; hl = (L['st'][2] - L['lb'][2]) * np.clip(1 - t ** 2.4, 0, 1) ** .7 + pad
+    fr = smooth01((x - (L['st'][0] - .08)) / .03) * smooth01((1.1 - t) / .08)
+    return smooth01((zm + hu - z) / .006) * smooth01((z - (zm - hl)) / .006) * fr
+
 def paint_lips_human(c, Hp, L):
     """BaseHuman's lips, nostrils and the creases by them, painted on his own shape from his features"""
     SH = (172, 104, 82); x, y, z = Hp[..., 0], Hp[..., 1], Hp[..., 2]; ay = np.abs(y)
@@ -363,14 +371,15 @@ def paint_lips_human(c, Hp, L):
     a = np.array([L['alar'][0] - .01, L['alar'][1] + .008, L['alar'][2] - .01]); b = np.array([L['corner'][0] - .02, L['corner'][1] + .02, L['corner'][2] - .02])
     c.mix(np.exp(-(seg_d(np.stack([x, ay, z], -1), a, b) / .008) ** 2) * .18, SH)
 
-def paint_hair(P, face, seed):
-    """a face's stubble and beard (white, its alpha the hair: the game tints it with his hair colour)"""
+def paint_hair(P, face, seed, clear=None):
+    """a face's stubble and beard (white, its alpha the hair: the game tints it with his hair colour); clear: where
+    it must not grow (his lips, found on his own face)"""
     h, w = P.shape[:2]; Q = sym(P); x, y, z = P[..., 0], P[..., 1], P[..., 2]; F = FACES[face]
     al = np.zeros((h, w), np.float32); th = np.degrees(np.arctan2(np.abs(y), x - .0))
     strand = vnoise(w, h * 3, 1, seed)[::3] * .5 + vnoise(w, h, 2, seed + 1) * .5
     lipz = np.exp(-((z - .248) / .03) ** 2) * np.exp(-(y / .085) ** 2) * smooth01((x - .28) / .03)
     beardline = np.minimum(np.where(th < 22, .31, .31 + (th - 22) / 60 * .2), .5)   # rises toward the ears, the sideburns to halfway up them
-    under = smooth01((beardline - z) / .025) * smooth01((95 - th) / 8) * smooth01((z + .03) / .05) * smooth01((x + .12) / .08)
+    under = smooth01((beardline - z) / .05) * smooth01((97 - th) / 16) * smooth01((z + .03) / .05) * smooth01((x + .12) / .08)   # (soft edges: a shave fades out)
     if F['stub'] > 0:
         dots = (np.random.RandomState(seed + 7).rand(h, w) < .35).astype(np.float32)
         dots = np.asarray(Image.fromarray((dots * 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(.6)), np.float32) / 255
@@ -403,6 +412,7 @@ def paint_hair(P, face, seed):
         full = np.clip(full + (vnoise(w, h, 5, seed + 5) - .5) * .3 - .15, 0, 1) * 1.2
     if full is not None:
         full = np.clip(full, 0, 1); full = full * (.85 + .15 * smooth01(full / .5)); al = np.maximum(al, full * (.78 + .22 * strand))
+    if clear is not None: al = al * (1 - np.clip(clear, 0, 1))
     lum = 175 + 80 * strand; img = np.stack([lum, lum, lum, np.clip(al, 0, 1) * 255], -1)
     return np.clip(img, 0, 255)
 
@@ -442,12 +452,13 @@ def paint_brow(P, style, seed):
     else: ar = arch * np.sin(np.clip(t * 1.05, 0, 1) * math.pi * .92)
     zc = .585 + dz + ar - .01 * t * t                                                  # its middle line: rising to the arch, dropping a little to the tail
     wd = (t0 + (t1 - t0) * np.clip(t, 0, 1)) * .8
-    taper = np.where(t > .8, 1 - (t - .8) / .2 * .55, 1) * smooth01(t / .08 + .3)
+    taper = np.where(t > .8, 1 - (t - .8) / .2 * .55, 1) * (.55 + .45 * smooth01((t + .04) / .16))   # (the head rounded, the tail fine)
     rg = (vnoise(w, h, 4, seed) - .5) * rag * .006
-    inside = smooth01((wd * taper + rg - np.abs(z - zc)) / .006)   # (soft edges: hair thins out at a brow's edge) * smooth01((t + .05) / .06) * smooth01((1.05 - t) / .06) * smooth01((x - .2) / .05)
+    inside = smooth01((wd * taper + rg - np.abs(z - zc)) / .008) * smooth01((t + .06) / .07)   # (soft edges: hair thins out at a brow's edge) * smooth01((t + .05) / .06) * smooth01((1.05 - t) / .06) * smooth01((x - .2) / .05)
     hairs = vnoise(w * 1, h * 1, 1, seed + 3); fine = (np.random.RandomState(seed).rand(h, w) < .55).astype(np.float32)
     fine = np.asarray(Image.fromarray((fine * 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(.5)), np.float32) / 255
-    al = inside * (.5 + .35 * fine)
+    streak = np.asarray(Image.fromarray((np.random.RandomState(seed + 9).rand(h, max(8, w // 7)) * 255).astype(np.uint8)).resize((w, h), Image.BICUBIC), np.float32) / 255   # (hairs: streaks along the brow)
+    al = inside * (.35 + .3 * fine + .35 * streak)
     lum = 160 + 95 * hairs; img = np.stack([lum, lum, lum, np.clip(al, 0, 1) * 255], -1)
     return np.clip(img, 0, 255)
 
@@ -455,9 +466,9 @@ def paint_iris(col, n=128, seed=0):
     """an eyeball's front: white, the iris in its colour with fibres and a dark ring, the pupil, a catch-light"""
     yy, xx = np.mgrid[0:n, 0:n].astype(np.float32); u = (xx + .5) / n * 2 - 1; v = (yy + .5) / n * 2 - 1   # -1..1 across the ball's front
     r = np.sqrt(u * u + v * v); ang = np.arctan2(v, u)
-    img = np.zeros((n, n, 3), np.float32); img[:] = (206, 198, 190)   # (the white of a real eye is never white: it's in the lid's shade)
+    img = np.zeros((n, n, 3), np.float32); img[:] = (214, 205, 194)   # (the white of a real eye is never white: it's in the lid's shade)
     img -= (np.clip(r - .55, 0, 1) * 60)[..., None] * np.array([.2, .6, .6])        # the white: pinker and darker toward the corners
-    ir, pr = .6, .24
+    ir, pr = .5, .2
     c = np.array([int(col[i:i + 2], 16) for i in (1, 3, 5)], np.float32)
     fib = .75 + .5 * (np.sin(ang * 23 + np.sin(ang * 7) * 2) * .5 + .5) * np.clip((r - pr) / (ir - pr), 0, 1)
     ic = c[None, None] * (fib[..., None] * (1 - .55 * np.clip((r - .8 * ir) / (.2 * ir), 0, 1))[..., None]) * 1.25
@@ -556,23 +567,28 @@ def build(outdir):
             for sg in (1, -1): d = np.minimum(d, np.linalg.norm(Q - eye_c * [1, sg, 1], axis=-1) - lr)
             return d
         AO = ao_of(f, P.reshape(-1, 3), Ng.reshape(-1, 3)).reshape(NP, NT)
-        (EV, EF, EN), (EV1, EF1, EN1) = hum.ears(.006), hum.ears(.013)
+        (EV, EF, EN), (EV1, EF1, EN1) = hum.ears(.006 if hum.kind == 'basehuman' else .0035), hum.ears(.013 if hum.kind == 'basehuman' else .009)
         # the cranium behind his ears and his neck: the game's own (the hair, helmets and the goalie's mask are made
         # for it), blended in round the back; his face, sides and ears as they are
         TUo, TVo, Do, Ro = grid(); th = np.abs(np.arctan2(D[..., 1], D[..., 0])); ph = np.arcsin(np.clip(D[..., 2], -1, 1))
         wb = np.maximum(_sm(th, np.radians(105), np.radians(140)), _sm(th, np.radians(55), np.radians(95)) * _sm(-ph, .15, .45))
         wb = np.maximum(wb, _sm(ph, np.radians(62), np.radians(80)) * _sm(th, np.radians(60), np.radians(100)))
+        wb = np.maximum(wb, _sm(ph, np.radians(76), np.radians(86)))   # (the crown all the game's: every column meets at its top - no pinch)
         R = R * (1 - wb) + Ro * wb; P = C0 + D * R[..., None]; Ng = grid_normals(P)
         # ambient occlusion from the surface itself (his skin, the blended cranium, his ears)
         from scipy.spatial import cKDTree as _KD
-        SP = np.concatenate([P.reshape(-1, 3), EV, EV * [1, -1, 1]]); SN = np.concatenate([Ng.reshape(-1, 3), EN, EN * [1, -1, 1]]); st_ = _KD(SP)
-        def f(Q):
-            Q = np.asarray(Q, float); sh = Q.shape[:-1]; Q = Q.reshape(-1, 3); d, i = st_.query(Q, k=8)
-            pl = np.einsum('nkj,nkj->nk', Q[:, None, :] - SP[i], SN[i]); h = np.maximum(d[:, -1:], .01); w = np.exp(-(d / h) ** 2 * 2); w /= w.sum(1, keepdims=True)
-            out = (pl * w).sum(1)
-            for sg in (1, -1): out = np.minimum(out, np.linalg.norm(Q - eye_c * [1, sg, 1], axis=-1) - lr)
-            return out.reshape(sh)
-        AO = ao_of(f, P.reshape(-1, 3), Ng.reshape(-1, 3)).reshape(NP, NT)
+        def surf_sdf(SP, SN):
+            st_ = _KD(SP)
+            def f(Q):
+                Q = np.asarray(Q, float); sh = Q.shape[:-1]; Q = Q.reshape(-1, 3); d, i = st_.query(Q, k=8)
+                pl = np.einsum('nkj,nkj->nk', Q[:, None, :] - SP[i], SN[i]); h = np.maximum(d[:, -1:], .01); w = np.exp(-(d / h) ** 2 * 2); w /= w.sum(1, keepdims=True)
+                out = (pl * w).sum(1)
+                for sg in (1, -1): out = np.minimum(out, np.linalg.norm(Q - eye_c * [1, sg, 1], axis=-1) - lr)
+                return out.reshape(sh)
+            return f
+        f = surf_sdf(np.concatenate([P.reshape(-1, 3), EV, EV * [1, -1, 1]]), np.concatenate([Ng.reshape(-1, 3), EN, EN * [1, -1, 1]]))
+        fh = surf_sdf(P.reshape(-1, 3), Ng.reshape(-1, 3))     # (the head's own shade without the ears': their shadow on it was a dark smudge)
+        AO = ao_of(fh, P.reshape(-1, 3), Ng.reshape(-1, 3)).reshape(NP, NT)
         Po = C0 + Do * Ro[..., None]; Pf = Po[Po[..., 0] > .1]
         from scipy.spatial import cKDTree as _KD
         tf = _KD(Pf[:, 1:])
@@ -580,10 +596,15 @@ def build(outdir):
             d, i = tf.query([y, z], k=6); return np.nan if d[0] > .03 else Pf[i, 0].max()
         warp = hum.to_layout(LAYOUT, old_front)
         EAO = ao_of(f, EV, EN); EAO1 = ao_of(f, EV1, EN1)
-        ear_o = np.array([EV[:, 0].min() + .11, EV[:, 1].min(), (EV[:, 2].min() + EV[:, 2].max()) / 2])   # (the ears' picture covers x from ear_o - .11)
+        ear_o = np.array([EV[:, 0].min() + .11 - .015, EV[:, 1].min(), (EV[:, 2].min() + EV[:, 2].max()) / 2])   # (the ears' picture covers x from ear_o - .11)
         print('  BaseHuman head: eyes at %s, eyeball %.3f' % (np.round(eye_c, 3), er))
-    Pw = warp(P)                     # (his features where the painting and the dials expect them)
-    DL = deltas(Pw)
+    Pw = warp(P)                     # (his features where the painting expects them)
+    if hum is not None:              # (the dials and expressions placed on his own face's features)
+        import human_head
+        DL = human_head.deltas_head(P, hum.landmarks(), eye_c)
+    else: DL = deltas(Pw)
+    from human_head import DELTA_NAMES
+    if len(DL) < len(DELTA_NAMES): DL = np.concatenate([DL, np.zeros((len(DELTA_NAMES) - len(DL),) + DL.shape[1:])])
     # the eyes: which points the lids cover (their ray passes the eyeball), and the eye-local spot of each
     Q = sym(P); eyef = np.zeros((NP, NT), np.uint8)
     near = (np.linalg.norm(Q - eye_c, axis=-1) < lr + .012) & (Q[..., 0] > eye_c[0] - .01)
@@ -609,15 +630,18 @@ def build(outdir):
     ec = ec + (np.array((226, 128, 112), np.float32) - ec) * (.22 + .1 * rim)[..., None]
     conc = gauss3(Pe - [0, 0, 0], EAR_O + [.004, .03, -.012], [.03, 1, .045]) * (hum is None); ec = ec + (np.array((150, 90, 76), np.float32) - ec) * (conc * .35)[..., None]
     ec += (vnoise(512, 512, 3, 91)[..., None] - .5) * 6
-    atlas[:512, 1024:1536, :3] = np.clip(ec, 0, 255)
+    seamc = skin[:, :1].mean(0); fw = np.clip(np.arange(512) / 24.0, 0, 1)[None, :, None]; ec = seamc + (ec - seamc) * fw   # (the seam of the head's picture sits next to it)
+    atlas[:512, 1024:1536, :3] = np.clip(ec, 0, 255); atlas[512:, 1024:1536, :3] = seamc   # (the unused corner too: its black bled into the seam at a distance)
     for k, col in enumerate(IRIS):
         x0 = 1024 + (k % 4) * 128; y0 = 512 + (k // 4) * 128; atlas[y0:y0 + 128, x0:x0 + 128] = paint_iris(col, 128, k)
     Image.fromarray(atlas.astype(np.uint8), 'RGBA').save(os.path.join(outdir, 'head_skin.png'))
     # ---- paint: beards, marks, brows
     over = np.zeros((OVER_H, OVER_W, 4), np.float32); over[..., :3] = 255
     Ph, _ = surface_at(TU, TV, Pw, Ng, 512, 384, HAIR_BOX)
+    clear = None
+    if hum is not None: Hh, _ = surface_at(TU, TV, P, Ng, 512, 384, HAIR_BOX); clear = lips_mask_human(Hh, hum.landmarks())
     for fc in range(9):
-        x0, y0, w, h = over_cell(fc); over[y0:y0 + h, x0:x0 + w] = paint_hair(Ph, fc, 300 + fc * 11)
+        x0, y0, w, h = over_cell(fc); over[y0:y0 + h, x0:x0 + w] = paint_hair(Ph, fc, 300 + fc * 11, clear)
         x0, y0, w, h = over_cell(9 + fc); over[y0:y0 + h, x0:x0 + w] = paint_marks(Ph, fc, 500 + fc * 13)
     Pb, _ = surface_at(TU, TV, Pw, Ng, 512, 128, brow_box())
     for st in range(7):
@@ -625,7 +649,7 @@ def build(outdir):
     Image.fromarray(over.astype(np.uint8), 'RGBA').save(os.path.join(outdir, 'head_over.png'))
     print('  painted in %.1fs' % (time.time() - t1))
     # ---- write
-    out = bytearray(); out += b'CHLH'; out += struct.pack('<IIII', 1, NT, NP, len(DELTAS))
+    out = bytearray(); out += b'CHLH'; out += struct.pack('<IIII', 1, NT, NP, len(DL))
     out += struct.pack('<3f', *C0); out += struct.pack('<3f', *eye_c); out += struct.pack('<3f', er, lr, hr); out += struct.pack('<3f', *ear_o)
     for box in (HAIR_BOX, brow_box()): out += struct.pack('<4f', *box)
     out += struct.pack('<4I', SKIN_W, SKIN_H, OVER_W, OVER_H)

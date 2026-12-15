@@ -1990,3 +1990,30 @@ Every player's face now comes from a dedicated head model, which is better than 
   - Brows are painted level, the same height over the eyes as before.
 - **Everything else is as in the section above:** the outermost-skin ray grid, the game's cranium behind the ears, lips and nostrils painted on his own shape, and all 28 dials and expressions.
 - **Fallback:** without `head.npz`, or with `CHL_BASEHUMAN_HEAD=1` set when building the pack, the faces come from BaseHuman as before.
+
+## Faces: cleaner and more varied
+- **The face dials, rebuilt on this head** (`human_head.deltas_head`). Every dial and expression is now placed by this head's own features: its eyes, nose (bridge, tip, wings), mouth line and corners, lips' borders, chin, jaw angle and cheekbone. The old offsets were built for the sculpted face and only warped onto this one, which made lumps, creases and a stretched mouth.
+  - Each one is a broad, smooth offset, so it stays clean at full strength in both directions.
+  - The jaw, chin and face-length dials leave the neck's cut and the throat in place, so the head still meets the game's neck.
+  - Three new dials (31 offsets now): **fullness** (cheeks low, jowls, under the chin), **heavy jaw** (its angle out and down, chin forward) and **lip thickness**.
+  - Stronger where it shows: jaw width, chin, cheeks, nose prominence, face length, head width.
+- **Twelve builds re-tuned** with the new dials. Round, babyface and heavyset are fuller; square and boxer have heavy jaws; narrow, angular and chiselled are leaner.
+  - A player's own spread round his build is wider (±0.65, ±0.75 on the fine dials), so no two players share a face.
+- **Eyes**
+  - More open (the eye-shape table up about 20%).
+  - The lids' edge is now soft across a couple of grid points, so the line is smooth, not stepped.
+  - The grid is finer from the chin to the brows (161 rows instead of 129, with the densest rows through the eyes and lips).
+  - Smaller irises (a real 12 mm against the ball) and a warmer white.
+- **Brows**
+  - Placed level and a man's shape: low at the head, the tail lifted a touch. The old look was worried, with the inner ends high.
+  - Painted with hair streaks along them, with a rounded head and a fine tail.
+- **Ears**
+  - The whole ear is now found (rim, lobe and the flap in front), inside an oval round the rim and standing off a skull fitted to the skin around it.
+  - Its cut edge sinks into the head, so there's no ragged seam, and it keeps its own width (the head is narrowed, not the ears).
+  - The ear's shadow no longer darkens the head behind it.
+- **Smaller fixes**
+  - The crown is wholly the game's skull, so there's no pinch at the top where the grid's columns meet.
+  - The thin dark line down the back of the head is gone. It came from the empty black corner of the skin picture bleeding into the seam.
+  - Beards and moustaches keep off his real lips (found on his own face).
+  - A shave's edge on the cheek fades out instead of stopping at a line.
+- **Checks**: the ASAN runs (faces, headturn, celeb, utview) are clean; scoring is unchanged (561); in play averages 2.2 ms (p99 4.3).

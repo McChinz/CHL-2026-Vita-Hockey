@@ -44,8 +44,8 @@ static bool headLoad() {
 // the eye's opening (in the eye's own frame: u across, outward from the nose; v up from its middle), by shape and expression
 struct EyeShape { float hw, up, dn, tilt, hood, deep; };
 static EyeShape headEyeShape() {
-  static const EyeShape ES[NEYE] = {{.056f, .0165f, .0115f, 0, 0, 0}, {.054f, .021f, .015f, 0, 0, 0}, {.058f, .0115f, .0085f, 0, 0, 0}, {.056f, .0125f, .012f, 0, 1, 0},
-                                    {.055f, .015f, .011f, 0, 0, 1}, {.056f, .0165f, .011f, .09f, 0, 0}, {.056f, .0165f, .011f, -.08f, 0, 0}};
+  static const EyeShape ES[NEYE] = {{.056f, .02f, .0135f, 0, 0, 0}, {.054f, .025f, .017f, 0, 0, 0}, {.058f, .0145f, .0105f, 0, 0, 0}, {.056f, .0155f, .014f, 0, 1, 0},
+                                    {.055f, .018f, .013f, 0, 0, 1}, {.056f, .02f, .013f, .09f, 0, 0}, {.056f, .02f, .013f, -.08f, 0, 0}};   // (open enough to read the eyes at a distance)
   static const float EQ[NEXPR][2] = {{0, 0}, {0, .006f}, {.001f, .003f}, {-.004f, 0}, {-.006f, .002f}, {-.002f, 0}};   // (upper lid down, lower lid up)
   EyeShape s = ES[std::max(0, std::min(NEYE - 1, g_hl.eye))]; const int e = std::max(0, std::min(NEXPR - 1, g_hl.expr));
   s.up += EQ[e][0]; s.dn -= EQ[e][1]; s.up = std::max(.006f, s.up); s.dn = std::max(.004f, s.dn);
@@ -71,6 +71,7 @@ static bool headHQ(const M3 &f, double H, Col skin, int kind, bool helmOn) {
   if (g_hl.eye == 4) w[12] += .25f;   // (deep-set: the brow lower over them)
   w[12] += .18f;   // (and everyone a little focused: a slack, level brow is what reads as a mannequin)
   for (int k = 14; k <= 25; k++) w[2 + k] = (float)hShape(k);   // (the finer dials: eyes apart, cheekbones, brow ridge, face length, nose, mouth, forehead, gaunt, cleft)
+  for (int k = 27; k <= 29; k++) w[1 + k] = (float)hShape(k);    // (fullness, heavy jaw, lip thickness: the pack's head offsets 28-30)
   if (g_hl.eye == 4) w[18] += .4f;
   int act[48], na = 0; for (int k = 0; k < std::min(M.ND, 48); k++) if (std::fabs(w[k]) > .01f) act[na++] = k;
   const EyeShape es = headEyeShape();
@@ -83,7 +84,7 @@ static bool headHQ(const M3 &f, double H, Col skin, int kind, bool helmOn) {
       const float sg = M.eyef[gi] == 1 ? 1.f : -1.f; const V3 E{M.eye.x, M.eye.y * sg, M.eye.z};
       const float u = (p.y - E.y) * sg, v = p.z - E.z, uh = u / es.hw, k = std::max(0.f, 1 - uh * uh);
       const float top = es.up * std::pow(k, .7f) * (1 - .2f * uh) + es.tilt * u - es.hood * .004f, bot = -es.dn * std::pow(k, .8f) + es.tilt * .6f * u;
-      float in = std::min(top - v, v - bot); s = clamp(in / .004f + .5f, 0, 1); s = s * s * (3 - 2 * s); if (p.x < E.x) s = 0;
+      float in = std::min(top - v, v - bot); s = clamp(in / .0075f + .5f, 0, 1);   /* (a soft edge across a couple of the grid's points: a smooth lid line, not a staircase) */ s = s * s * (3 - 2 * s); if (p.x < E.x) s = 0;
       if (s > 0) { V3 d = norm(p - M.c0), oc = M.c0 - E; const double bb = dot(d, oc), cc = dot(oc, oc) - (double)M.hr * M.hr, disc = bb * bb - cc;
         if (disc > 0) { const double t = -bb + std::sqrt(disc); p = p + ((M.c0 + d * t) - p) * s; } else s = 0; }
       Ls[(size_t)i * nt + j] = s + (v > 0 ? 0.f : 2.f); }

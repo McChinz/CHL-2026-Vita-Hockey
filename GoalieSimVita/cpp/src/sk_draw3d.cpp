@@ -932,27 +932,28 @@ static struct HeadLook { int face = 0, hair = 0, brow = 0, build = 0, expr = 0, 
 // the build of the face: each structure (Look::build) sets the dials, and a player's own number nudges them about
 // (dials: 0 size, 1 jaw width, 2 chin length, 3 cheeks, 4 nose length, 5 nose prominence, 6 nose width, 7 ears,
 // 8 skin lighter/darker, 9 skin warmer/cooler, 10 squareness, 11 chin width, 12 ears out, 13 head width)
-static const int NDIAL = 27;
+static const int NDIAL = 30;
 static inline double hShape(int k) {
   // (dials 14 on shape only the sculpted head (Android): 14 eyes apart, 15 cheekbones, 16 brow ridge, 17 face length,
   // 18 nose hump, 19 nose tip up, 20 flat nose, 21 mouth width, 22 upper lip length, 23 forehead slope, 24 gaunt,
-  // 25 chin cleft, 26 eye size)
+  // 25 chin cleft, 26 eye size, 27 fullness (weight: jowls, under the chin), 28 heavy jaw, 29 lip thickness)
   static const float BP[NBUILD][NDIAL] = {{0},
-    {0, .9f, -.2f, 0, 0, 0, 0, 0, 0, 0, 1, .6f, 0, .2f,               0, .2f, .3f, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},              // square
-    {0, -.6f, .2f, -.5f, .2f, 0, -.5f, 0, 0, 0, -.3f, -.4f, 0, -1,    -.4f, 0, 0, .4f, .2f, 0, 0, -.2f, 0, 0, .3f, 0, 0},      // narrow
-    {0, .2f, -.6f, 1, -.3f, -.3f, .2f, 0, 0, 0, -1, .3f, 0, .5f,      0, -.4f, -.3f, -.5f, 0, .4f, 0, 0, 0, 0, -.8f, 0, .2f},  // round
-    {.3f, -.2f, 1, -.3f, .7f, .2f, -.2f, 0, 0, 0, 0, -.2f, 0, -.6f,   0, 0, 0, .9f, 0, 0, 0, 0, .5f, .3f, .2f, 0, 0},          // long
-    {.2f, .6f, 0, .3f, 0, .2f, .8f, .4f, 0, 0, .4f, .4f, .3f, 1,      .5f, .2f, 0, 0, 0, 0, .3f, .5f, 0, 0, 0, 0, 0},          // broad
-    {0, .5f, .6f, -.8f, .2f, .7f, 0, 0, 0, 0, .4f, .1f, 0, 0,         0, 1, .6f, 0, 0, 0, 0, 0, 0, 0, .6f, .6f, 0},            // chiselled
-    {0, .4f, 0, -.3f, 0, .2f, 0, 0, 0, 0, .6f, .2f, 0, -.2f,          0, .9f, .5f, .1f, .3f, 0, 0, 0, 0, .4f, .9f, 0, -.2f},   // angular
-    {-.1f, -.3f, -.4f, .8f, -.4f, -.4f, 0, 0, 0, 0, -.6f, 0, 0, .2f,  .3f, -.5f, -.8f, -.6f, 0, .7f, 0, -.2f, -.3f, -.3f, -.6f, 0, .8f},   // babyface
-    {.1f, -.3f, .3f, -.4f, .6f, 1, -.3f, 0, 0, 0, 0, -.2f, 0, -.4f,   -.4f, .3f, .3f, .4f, 1.1f, -.4f, 0, 0, .2f, .5f, .5f, 0, -.2f},   // hawkish
-    {.1f, .8f, 0, .2f, -.2f, 0, 1, .3f, 0, 0, .8f, .6f, .5f, .5f,     0, .2f, 1, 0, 0, 0, 1.1f, .3f, 0, 0, 0, 0, -.5f},        // boxer
-    {.2f, 1, -.2f, 1, 0, 0, .3f, 0, 0, 0, .2f, .4f, 0, .6f,           0, -.3f, .3f, -.2f, 0, 0, .2f, .2f, 0, 0, -1, .5f, 0}};  // heavyset
+    //  size  jaw   chin  chk   nlen  nprm  nwid  ears  skL   skW   sq    chW   earO  hdW     eyeA  chB   brow  fLen  hump  tipU  flat  mthW  uLip  fhd   gnt   clft  eye   full  hJaw  lips
+    {0,     .9f,  -.1f, 0,    0,    0,    0,    0,    0,    0,    1,    .7f,  0,    .2f,    0,    .2f,  .4f,  0,    0,    0,    0,    .1f,  0,    0,    0,    .2f,  0,    0,    .6f,  0},      // square
+    {0,     -.8f, .2f,  -.5f, .2f,  0,    -.4f, 0,    0,    0,    -.4f, -.5f, 0,    -1,     -.5f, 0,    0,    .6f,  .2f,  0,    0,    -.3f, 0,    0,    .4f,  0,    0,    -.6f, 0,    -.2f},   // narrow
+    {0,     .3f,  -.6f, 1,    -.4f, -.3f, .2f,  0,    0,    0,    -1,   .3f,  0,    .5f,    0,    -.4f, -.4f, -.6f, 0,    .4f,  0,    0,    0,    0,    -.8f, 0,    .2f,  .9f,  0,    .2f},    // round
+    {.3f,   -.2f, 1,    -.3f, .8f,  .2f,  -.2f, 0,    0,    0,    0,    -.2f, 0,    -.6f,   0,    0,    0,    1.1f, 0,    0,    0,    0,    .5f,  .3f,  .3f,  0,    0,    -.3f, .3f,  0},      // long
+    {.2f,   .7f,  0,    .4f,  0,    .2f,  .9f,  .4f,  0,    0,    .5f,  .4f,  .3f,  1,      .6f,  .5f,  0,    0,    0,    0,    .3f,  .6f,  0,    0,    0,    0,    0,    .2f,  .2f,  .3f},    // broad
+    {0,     .5f,  .5f,  -.8f, .2f,  .6f,  0,    0,    0,    0,    .6f,  .1f,  0,    0,      0,    1.1f, .6f,  0,    0,    0,    0,    0,    0,    0,    .7f,  .7f,  0,    -.5f, .3f,  0},      // chiselled
+    {0,     .4f,  0,    -.4f, 0,    .3f,  0,    0,    0,    0,    .7f,  .2f,  0,    -.2f,   0,    1,    .5f,  .1f,  .3f,  0,    0,    0,    0,    .4f,  1,    0,    -.2f, -.6f, 0,    -.2f},   // angular
+    {-.1f,  -.3f, -.5f, .9f,  -.5f, -.5f, 0,    0,    0,    0,    -.7f, 0,    0,    .2f,    .3f,  -.5f, -.8f, -.7f, 0,    .8f,  0,    -.2f, -.4f, -.4f, -.7f, 0,    .9f,  .5f,  -.3f, .4f},    // babyface
+    {.1f,   -.3f, .3f,  -.4f, .7f,  1.1f, -.3f, 0,    0,    0,    0,    -.2f, 0,    -.4f,   -.4f, .4f,  .5f,  .4f,  1.2f, -.5f, 0,    0,    .2f,  .5f,  .5f,  0,    -.2f, -.4f, 0,    -.4f},   // hawkish
+    {.1f,   .8f,  0,    .2f,  -.2f, 0,    1,    .3f,  0,    0,    .8f,  .6f,  .5f,  .5f,    0,    .2f,  1.1f, 0,    0,    0,    1.2f, .3f,  0,    0,    0,    0,    -.5f, .2f,  .8f,  .3f},    // boxer
+    {.2f,   1,    -.2f, 1,    0,    0,    .3f,  0,    0,    0,    .2f,  .4f,  0,    .6f,    0,    -.3f, .3f,  -.2f, 0,    0,    .2f,  .2f,  0,    0,    -1,   .3f,  0,    1.2f, .5f,  .3f}};   // heavyset
   if (k < 0 || k >= NDIAL) return 0;
   double v = BP[std::max(0, std::min(NBUILD - 1, g_hl.build))][k];
-  if (g_hl.shape) { uint32_t h = (g_hl.shape ^ (uint32_t)(k * 0x9E3779B9u)) * 2246822519u; h ^= h >> 15; h *= 3266489917u; h ^= h >> 13; v += ((h % 2001) / 1000.0 - 1) * (k == 8 || k == 9 ? 1 : k >= 14 ? .55 : .45); }
-  return clamp(v, -1.3, 1.3); }
+  if (g_hl.shape) { uint32_t h = (g_hl.shape ^ (uint32_t)(k * 0x9E3779B9u)) * 2246822519u; h ^= h >> 15; h *= 3266489917u; h ^= h >> 13; v += ((h % 2001) / 1000.0 - 1) * (k == 8 || k == 9 ? 1 : k >= 14 ? .75 : .65); }   // (wide: every player his own face)
+  return clamp(v, -1.4, 1.4); }
 // hair: a shell just outside the skull, cut along the hairline (low at the back, over the ears at the sides); FLOW and
 // LONG hang down behind the neck. Under a helmet only what shows below it is drawn
 static double hairLine(double th, int st) {
