@@ -1246,14 +1246,14 @@ static double crestColsCalc(const std::string &key, Col prim, Col sec, Col bg, C
         if ((d0 >= 0 && d1 >= 0 && d2 >= 0) || (d0 <= 0 && d1 <= 0 && d2 <= 0)) px[gy * G + gx] = t.c; } }
     std::array<double, ECN> a{}; for (int q = 0; q < G * G; q++) if (px[q] < ECN) a[px[q]] += 1; it = cov.emplace(key, a).first; }
   double area[ECN]; for (int k = 0; k < ECN; k++) area[k] = it->second[k];
-  double near = 0, all = 0; int far = -1; double fd = -1; for (int k = 0; k < ECN; k++) { if (area[k] <= 0) continue; all += area[k]; double d = dist(C[k], bg); if (close(C[k], bg)) near += area[k]; if (d > fd) { fd = d; far = k; } }
-    if (all > 0 && near > all * .2 && emblemBare(key)) {   // (a badge carries its own field and ring: it reads on any sweater)   // the new fill: the logo's own colour (or the club's) furthest from the jersey
-      Col fc = far >= 0 ? C[far] : prim; for (Col q : {prim, sec}) if (dist(q, bg) > dist(fc, bg)) fc = q;
+  double nearA = 0, all = 0; int farK = -1; double fd = -1; for (int k = 0; k < ECN; k++) { if (area[k] <= 0) continue; all += area[k]; double d = dist(C[k], bg); if (close(C[k], bg)) nearA += area[k]; if (d > fd) { fd = d; farK = k; } }
+    if (all > 0 && nearA > all * .2 && emblemBare(key)) {   // (a badge carries its own field and ring: it reads on any sweater)   // the new fill: the logo's own colour (or the club's) furthest from the jersey
+      Col fc = farK >= 0 ? C[farK] : prim; for (Col q : {prim, sec}) if (dist(q, bg) > dist(fc, bg)) fc = q;
       bool lightBg = lum(bg) > .55; if (dist(fc, bg) < 200) fc = lightBg ? hex("#16202e") : hex("#f4f6f9");
       // what was already that colour (lines, details) would now melt into the fill: a darker (or lighter) tone of it
       Col dc = lum(fc) > .6 ? shade(bg, -.55) : lightBg ? shade(fc, -.5) : shade(fc, .55);
       double nf = 0; for (int k = 0; k < ECN; k++) if (area[k] > 0 && !close(C[k], bg) && close(C[k], fc)) nf += area[k];
-      if (near >= nf) for (int k = 0; k < ECN; k++) { if (close(C[k], bg)) C[k] = fc; else if (close(C[k], fc)) C[k] = dc; } }   // (only when it's the logo's body that matches the jersey, not lines on a fill that already stands out)
+      if (nearA >= nf) for (int k = 0; k < ECN; k++) { if (close(C[k], bg)) C[k] = fc; else if (close(C[k], fc)) C[k] = dc; } }   // (only when it's the logo's body that matches the jersey, not lines on a fill that already stands out)
   double nr = 0; for (int k = 0; k < ECN; k++) if (area[k] > 0 && close(C[k], bg)) nr += area[k]; return all > 0 ? nr / all : 0;
 }
 static void emblem3D(V3 c, V3 right, V3 up, V3 n, double r, int team, Col bg) {

@@ -121,7 +121,7 @@ static std::vector<V3> *bodyClothStep(const BodyMesh &M, const void *key, const 
   for (auto it = g_bodyCl.begin(); it != g_bodyCl.end();) { if (it->first != key && (now - it->second.used > 3 || now < it->second.used - 1)) it = g_bodyCl.erase(it); else ++it; }
   BodyCloth &S = g_bodyCl[key]; S.used = now;
   bool reset = S.x.size() != np || S.t < 0 || now - S.t > .3 || now < S.t;
-  if (!reset) { double far = 0; for (size_t i = 0; i < np; i += 37) { V3 q = S.x[i] - rest[i]; far = std::max(far, (double)dot(q, q)); } if (far > 4 * s * s) reset = true; }   // (teleported: start over)
+  if (!reset) { double farD = 0; for (size_t i = 0; i < np; i += 37) { V3 q = S.x[i] - rest[i]; farD = std::max(farD, (double)dot(q, q)); } if (farD > 4 * s * s) reset = true; }   // (teleported: start over)
   if (reset) { S.x = rest; S.xp = rest; S.d.assign(np, V3{0, 0, 0}); S.t = now; return &S.d; }
   const double dt = now - S.t; S.t = now;
   if (dt > 1e-5) {
