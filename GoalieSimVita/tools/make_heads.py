@@ -518,7 +518,7 @@ def helmet_mesh(vox):
 
 # the hand-sculpted face's features (where its painting and its dials expect them): BaseHuman's are warped onto these
 LAYOUT = dict(tip=[.417, 0, .39], ul=[.358, 0, .258], ll=[.352, 0, .233], ub=[.352, 0, .2685], lb=[.345, 0, .2215], chin=[.32, 0, .085], st=[.344, 0, .2475], sn=[.345, 0, .335], nasion=[.36, 0, .525],
-              glab=[.371, 0, .565], corner=[.31, .07, .2475], st1=[.345, .0233, .2475], st2=[.336, .0467, .2475], alar=[.373, .055, .37], brow=[.339, .11, .585], eye=list(EYE))
+              glab=[.371, 0, .565], corner=[.31, .07, .2475], st1=[.345, .0233, .2475], st2=[.336, .0467, .2475], alar=[.373, .055, .37], brow=[.339, .11, .585], brow_in=[.35, .05, .58], brow_out=[.31, .17, .582], eye=list(EYE))
 def grid_normals(P):
     a = np.roll(P, -1, 1) - np.roll(P, 1, 1); b = np.concatenate([P[1:2] - P[0:1], P[2:] - P[:-2], P[-1:] - P[-2:-1]], 0)
     n = np.cross(a, b); n = nrm(n + 1e-12); out = np.sign((n * (P - C0)).sum(-1, keepdims=True)); return n * np.where(out == 0, 1, out)

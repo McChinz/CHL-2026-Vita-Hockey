@@ -15,7 +15,8 @@ import os, numpy as np
 from scipy.spatial import cKDTree
 from scipy.interpolate import RBFInterpolator, griddata
 
-HU, Z0, XSHIFT = .226, 1.535, .3        # his chin-to-crown in metres, his chin's height, how far back his face moves
+HU, Z0, XSHIFT = .226, 1.535, .3
+HEAD_CHIN, HEAD_NARROW = -.85, .9      # (head.npz: its chin's underside; how much narrower it's made)        # his chin-to-crown in metres, his chin's height, how far back his face moves
 def nrm(v): return v / np.linalg.norm(v, axis=-1, keepdims=True)
 def _ramp(t, w):                          # 0 below -w, t above w, smooth between
     return np.where(t > w, t, np.where(t < -w, 0.0, (t + w) ** 2 / (4 * w)))
@@ -40,9 +41,10 @@ def landmarks(P, w0=.004):
     zs, f = prof(.55, .66); L['glab'] = pt(0, zs[np.nanargmax(f)])
     ys = np.arange(0, .2, .005)
     f = np.array([front(y, L['st'][2]) for y in ys]); i = int(np.argmax(np.nan_to_num(L['st'][0] - f, nan=1) > .05)); L['corner'] = pt(ys[i], L['st'][2])
-    za = L['sn'][2] + .035; f = np.array([front(y, za) for y in ys]); d = -np.diff(f); d[ys[1:] < .05] = 0
+    za = L['sn'][2] + .035; f = np.array([front(y, za) for y in ys]); d = -np.diff(f); d[(ys[1:] < .05) | (ys[1:] > .125)] = 0
     i = int(np.nanargmax(d)); L['alar'] = pt(ys[i], za)
-    f = np.array([front(.11, z) for z in np.arange(.53, .68, .005)]); L['brow'] = pt(.11, np.arange(.53, .68, .005)[np.nanargmax(f)])
+    for k, yb in (('brow_in', .05), ('brow', .11), ('brow_out', .17)):   # the brow ridge: its most forward point, inner end to tail
+        zz = np.arange(.53, .7, .005); f = np.array([front(yb, z) for z in zz]); L[k] = pt(yb, zz[np.nanargmax(f)])
     L['ub'] = pt(0, L['ul'][2] + .3 * (L['sn'][2] - L['ul'][2])); L['lb'] = pt(0, L['ll'][2] - .025)   # (the lips' outer borders)
     # the line between the lips, out to the corners (at a third and two thirds of the way)
     for k, fr in (('st1', 1 / 3), ('st2', 2 / 3)):
@@ -50,18 +52,36 @@ def landmarks(P, w0=.004):
     return L
 
 
-WARP_KEYS = ('tip', 'st', 'corner', 'alar', 'chin', 'brow')
+WARP_KEYS = ('tip', 'st', 'corner', 'alar', 'chin', 'brow', 'brow_in', 'brow_out')
 
 class Head:
     def __init__(s, base_back):
         """base_back(z): the game's head profile's back (x) at height z"""
-        D = np.load(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'data', 'basehuman.npz'))
-        V = D['V'].astype(float); Q = D['Q']; mi = D['mi']
-        n = np.cross(V[Q[:, 2]] - V[Q[:, 0]], V[Q[:, 3]] - V[Q[:, 1]]); N = np.zeros_like(V)
-        for k in range(4): np.add.at(N, Q[:, k], n)
-        N = nrm(N + 1e-12)
-        H = (np.stack([-V[:, 1], V[:, 0], V[:, 2]], 1) - [0, 0, Z0]) / HU; NH = np.stack([-N[:, 1], N[:, 0], N[:, 2]], 1)
-        H[:, 0] -= XSHIFT
+        dd = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'data')
+        s.kind = 'head' if os.path.exists(os.path.join(dd, 'head.npz')) and not os.environ.get('CHL_BASEHUMAN_HEAD') else 'basehuman'
+        if s.kind == 'head':
+            # the head model (import_head.py): triangles (kept as quads with the last corner repeated); y up, z his front.
+            # His chin's underside at y = HEAD_CHIN, his crown the top; a little narrower to sit in the game's helmets
+            D = np.load(os.path.join(dd, 'head.npz')); V = D['V'].astype(float); F = D['F']
+            Q = np.concatenate([F, F[:, 2:3]], 1); mi = np.zeros(len(Q), np.uint8)
+            G = np.stack([V[:, 2], V[:, 0], V[:, 1]], 1); top = G[:, 2].max()
+            H = (G - [0, 0, HEAD_CHIN]) / (top - HEAD_CHIN); H[:, 1] *= HEAD_NARROW
+            n = np.cross(H[Q[:, 2]] - H[Q[:, 0]], H[Q[:, 3]] - H[Q[:, 1]]); NH = np.zeros_like(H)
+            for k in range(4): np.add.at(NH, Q[:, k], n)
+            NH = nrm(NH + 1e-12)
+            # the eyes: the front of each eyeball (the furthest-out skin between the lids), its centre an eyeball's radius behind
+            E = H[(H[:, 1] > .085) & (H[:, 1] < .135) & (H[:, 2] > .49) & (H[:, 2] < .54)]; top = E[np.argsort(-E[:, 0])[:12]]
+            best = (0, top[:, 0].mean(), top[:, 1].mean(), top[:, 2].mean())
+            s.ER = .055; eye = np.array([best[1] - s.ER, best[2], best[3]])
+            H[:, 0] -= eye[0] - .24; s.EYE = eye - [eye[0] - .24, 0, 0]
+        else:
+            D = np.load(os.path.join(dd, 'basehuman.npz'))
+            V = D['V'].astype(float); Q = D['Q']; mi = D['mi']
+            n = np.cross(V[Q[:, 2]] - V[Q[:, 0]], V[Q[:, 3]] - V[Q[:, 1]]); N = np.zeros_like(V)
+            for k in range(4): np.add.at(N, Q[:, k], n)
+            N = nrm(N + 1e-12)
+            H = (np.stack([-V[:, 1], V[:, 0], V[:, 2]], 1) - [0, 0, Z0]) / HU; NH = np.stack([-N[:, 1], N[:, 0], N[:, 2]], 1)
+            H[:, 0] -= XSHIFT
         s.Q = Q; s.mi = mi
         skin = np.zeros(len(V), bool); skin[np.unique(Q[mi == 0])] = True
         near = skin & (H[:, 2] > -.35)
@@ -76,8 +96,11 @@ class Head:
         s.H, s.N = H, NH
         x, y, z = H[:, 0], H[:, 1], H[:, 2]; ay = np.abs(y)
         # his ears: what stands out from the side of the head behind the cheek
-        thr = .303 + .02 * np.clip((z - .6) / .1, 0, 1) + .02 * np.clip((.36 - z) / .06, 0, 1)
-        ear = skin & (ay > thr) & (z > .28) & (z < .74) & (x > -.3) & (x < .0)
+        if s.kind == 'head':
+            ear = skin & (ay > .313) & (z > .27) & (z < .58) & (x > -.3) & (x < .02)
+        else:
+            thr = .303 + .02 * np.clip((z - .6) / .1, 0, 1) + .02 * np.clip((.36 - z) / .06, 0, 1)
+            ear = skin & (ay > thr) & (z > .28) & (z < .74) & (x > -.3) & (x < .0)
         # (the biggest connected piece each side: no stray bits of the skull)
         from scipy.sparse import coo_matrix
         from scipy.sparse.csgraph import connected_components
@@ -88,11 +111,12 @@ class Head:
             m = ear & (np.sign(y) == sg); c = np.bincount(lab[m]).argmax(); keep |= m & (lab == c)
         s.ear = keep
         # inside the mouth and the nose (rays must not stop there)
-        inner = skin & (x < .4) & (x > .05) & (ay < .1) & (z > .15) & (z < .29)
-        inner |= skin & (x < .4) & (x > .1) & (ay < .09) & (z > .25) & (z < .34) & (NH[:, 2] < .3) & ((NH * [1, 0, 0]).sum(1) < .2)
+        inner = skin & (x < .4) & (x > .05) & (ay < .1) & (z > .15) & (z < .29) & (s.kind != 'head')
+        inner |= (s.kind != 'head') & skin & (x < .4) & (x > .1) & (ay < .09) & (z > .25) & (z < .34) & (NH[:, 2] < .3) & ((NH * [1, 0, 0]).sum(1) < .2)
         s.skin = skin & ~s.ear & ~inner & (z > -.3)
-        eyes = H[np.unique(Q[mi == 3])]; e = eyes[eyes[:, 1] > 0]
-        s.EYE = (e.min(0) + e.max(0)) / 2; s.ER = float(((e.max(0) - e.min(0)) / 2).mean()) * .92
+        if s.kind != 'head':
+            eyes = H[np.unique(Q[mi == 3])]; e = eyes[eyes[:, 1] > 0]
+            s.EYE = (e.min(0) + e.max(0)) / 2; s.ER = float(((e.max(0) - e.min(0)) / 2).mean()) * .92
         s.P = H[s.skin]; s.PN = NH[s.skin]; s.t = cKDTree(s.P)
         # the head's own skin (not his shoulders): above the jaw, or the neck within its radius
         inhead = ((z > -.08) | (np.hypot(x + .07, y) < .27)) & (np.abs(y) < .45) & (np.hypot(x + .05, y) < .62); s.headq = (mi == 0) & inhead[Q].all(1) & (z[Q] > -.4).all(1)
@@ -167,14 +191,22 @@ class Head:
         if (N * Nm).sum() < 0: T = T[:, [0, 2, 1]]; N = -N
         return P, T, N
 
-    def landmarks(s): return landmarks(s.H[s.skin & (s.H[:, 0] > .15)])
+    def landmarks(s):
+        L = landmarks(s.H[s.skin & (s.H[:, 0] > .15)])
+        if s.kind == 'head':     # (its brows: level, as far over the eyes as the painting has them over its own - the ridge misleads)
+            P = s.H[s.skin & (s.H[:, 0] > .15)]
+            for k, yb in (('brow_in', .05), ('brow', .11), ('brow_out', .17)):
+                zb = s.EYE[2] + (.585 - .502); m = (np.abs(P[:, 1] - yb) < .006) & (np.abs(P[:, 2] - zb) < .006); L[k] = np.array([P[m, 0].max(), yb, zb])
+        return L
 
     def to_layout(s, layout, old_front=None):
         """an RBF warp taking his features to the hand-sculpted face's (layout: the same names, its points)"""
         L = s.landmarks(); src, dst = [], []
         for k, p in L.items():
             if k not in WARP_KEYS: continue                              # (the lips' and nose's detail: painted on his own shape instead)
-            q = np.asarray(layout[k], float); src.append(p); dst.append(q)
+            q = np.array(layout[k], float)
+            if k.startswith('brow') and old_front is not None and not np.isnan(old_front(q[1], q[2])): q[0] = old_front(q[1], q[2])   # (the brow's line, level)
+            src.append(p); dst.append(q)
             if abs(p[1]) > 1e-3: src.append(p * [1, -1, 1]); dst.append(q * [1, -1, 1])
         src.append(s.EYE); dst.append(layout['eye']); src.append(s.EYE * [1, -1, 1]); dst.append(np.asarray(layout['eye']) * [1, -1, 1])
         # the rest of the face pinned: each spot of his face (y, z) to the same (y, z) of the other face's front, away

@@ -1977,3 +1977,16 @@ The skaters' bodies and every player's face are now built from **BaseHuman**, a 
 - **Goalie**: keeps the big gear body; the human shape underneath would only have made him smaller. He gets the new head under the mask.
 - **Fallback**: set `CHL_SCULPTED_HEAD=1` when building the pack to get the old sculpted head back.
 - **Checks**: scoring unchanged (561 goals in 150 games); the ASAN runs (faces, skcloth, celeb, gstance, headturn, utview) are clean; in play averages 2.1 ms, p99 3.8 ms; the pack builds in about 1 minute.
+
+## The faces from "Human head" (ADAMA)
+Every player's face now comes from a dedicated head model, which is better than BaseHuman's head. BaseHuman still makes the skaters' bodies.
+
+- **Credit (CC-BY-4.0):** this work is based on "Human head" (https://sketchfab.com/3d-models/human-head-41319c63c3d34f7ea6b04bf2b8c092f1) by ADAMA (https://sketchfab.com/tnshwsh), licensed under CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/). The credit is also in `tools/data/head_credit.txt`.
+- **Data:** `tools/import_head.py` reads the glTF into `tools/data/head.npz` (18k points, 36k triangles, 330 KB).
+- **How it's fitted:**
+  - Scaled chin to crown into the head frame and made 10% narrower, so it sits in the game's helmets.
+  - The eyes are found on the mesh: the eyeballs' fronts between the lids, with the centres one eyeball radius (0.055) behind. The face is placed so the eyes sit where they did before.
+  - The ears are cut off where they stand out from the skull and drawn as their own mesh.
+  - Brows are painted level, the same height over the eyes as before.
+- **Everything else is as in the section above:** the outermost-skin ray grid, the game's cranium behind the ears, lips and nostrils painted on his own shape, and all 28 dials and expressions.
+- **Fallback:** without `head.npz`, or with `CHL_BASEHUMAN_HEAD=1` set when building the pack, the faces come from BaseHuman as before.
