@@ -1,61 +1,48 @@
-name: Build VPK
+# Builds CHL 2026 for Android (arm64: Retroid Pocket 6 and other Android handhelds) on every push, or by hand from the
+# Actions tab. Two downloads come out of each run (the run's page, "Artifacts" at the bottom):
+#   CHL2026-apk   unzip it and install CHL2026.apk (allow "install unknown apps" for your browser/files app once)
+#   CHL2026-pack  the game's data pack (models, faces, arena): unzip it so its files sit in
+#                 /storage/emulated/0/CHL2026/pack/ on the device
+name: Build Android
 on:
   push:
   workflow_dispatch:
 jobs:
-  build:
+  apk:
     runs-on: ubuntu-latest
-    container: vitasdk/vitasdk:latest
     steps:
       - uses: actions/checkout@v4
-      - name: Tools
-        run: (apk add --no-cache cmake make xz git unzip) || (apt-get update && apt-get install -y cmake make xz-utils git unzip) || true
-      - name: Libraries
-        run: |
-          vdpm libvita2d || true
-          vdpm freetype || true
-          vdpm libpng || true
-          vdpm zlib || true
-          vdpm libjpeg-turbo || true
-          vdpm vitaGL || true
-          vdpm vitaShaRK || true
-          vdpm libmathneon || true
-          vdpm SceShaccCgExt || true
-          vdpm taihen || true
-      - name: Unpack project
-        run: unzip -o GoalieSimVita.zip
-      # the JS build (CHL 2026, GOAL00001) - unchanged
-      - name: Build
-        run: |
-          cd GoalieSimVita
-          cmake -S vita -B build -DCMAKE_BUILD_TYPE=Release
-          cmake --build build -j4
-      - uses: actions/upload-artifact@v4
+      - uses: actions/setup-java@v4
         with:
-          name: GoalieSim-vpk
-          path: GoalieSimVita/build/*.vpk
-      # the native C++ build (CHL 2026 NATIVE, GOAL00002), vitaGL renderer. The JS build above uploads even if this fails.
-      - name: Build native (C++, vitaGL)
-        continue-on-error: true
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+      - name: Build CHL 2026 (C++ for arm64, GL ES 3)
+        working-directory: GoalieSimVita/android
         run: |
-          cd GoalieSimVita
-          cmake -S cpp -B build-native -DCMAKE_BUILD_TYPE=Release
-          cmake --build build-native -j4 2>&1 | tee native-build.log
-          test -f build-native/CHL2026Native.vpk
-      # the same game on the vita2d renderer (fallback: no depth buffer, no libshacccg needed)
-      - name: Build native (C++, vita2d fallback)
-        continue-on-error: true
-        run: |
-          cd GoalieSimVita
-          cmake -S cpp -B build-native2d -DCMAKE_BUILD_TYPE=Release -DRENDERER=vita2d
-          cmake --build build-native2d -j4 2>&1 | tee native2d-build.log
-          test -f build-native2d/CHL2026Native-vita2d.vpk
+          chmod +x gradlew
+          ./gradlew assembleRelease --no-daemon --stacktrace 2>&1 | tee ../apk-build.log
+          cp app/build/outputs/apk/release/app-release.apk ../CHL2026.apk
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: GoalieSim-native-vpk
+          name: CHL2026-apk
           path: |
-            GoalieSimVita/build-native/*.vpk
-            GoalieSimVita/build-native2d/*.vpk
-            GoalieSimVita/native-build.log
-            GoalieSimVita/native2d-build.log
+            GoalieSimVita/CHL2026.apk
+            GoalieSimVita/apk-build.log
+  pack:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Tools
+        run: pip install numpy scipy scikit-image pillow opencv-python-headless
+      - name: Build the data pack (players from BaseHuman, heads, helmets, arena)
+        working-directory: GoalieSimVita
+        run: python3 tools/make_pack.py out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CHL2026-pack
+          path: GoalieSimVita/out/pack

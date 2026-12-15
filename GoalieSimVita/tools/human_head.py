@@ -1,0 +1,198 @@
+#!/usr/bin/env python3
+"""The players' head from the BaseHuman model (tools/data/basehuman.npz) instead of the hand-sculpted one: his real face
+(brow, eyes' lids, nose, lips, chin, jaw, cheeks) and his ears, placed in the game's head frame (H units: chin 0 ..
+crown 1, x forward, y his left, z up).
+
+  place      the model's head scaled to the frame; the back of his skull pulled in to the game's own head profile so
+             the hair, helmets and the goalie's mask still fit it (it is hidden by them anyway); the face untouched
+  radius(D)  for each ray from C0, how far out his skin is (the outermost skin along it): make_heads' grid of rays
+  ears       his own two ears, cut off where they meet the head, thinned for the game (two levels of detail)
+  to_layout  maps a point of his face to the same feature of the hand-sculpted face (the eyes, the nose's tip and
+             wings, the corners and line of the mouth, the lips, the chin, the brows...), so that the skin painting
+             (lips, nostrils, creases, beards, brows) and the face's dials and expressions land on his features
+"""
+import os, numpy as np
+from scipy.spatial import cKDTree
+from scipy.interpolate import RBFInterpolator, griddata
+
+HU, Z0, XSHIFT = .226, 1.535, .3        # his chin-to-crown in metres, his chin's height, how far back his face moves
+def nrm(v): return v / np.linalg.norm(v, axis=-1, keepdims=True)
+def _ramp(t, w):                          # 0 below -w, t above w, smooth between
+    return np.where(t > w, t, np.where(t < -w, 0.0, (t + w) ** 2 / (4 * w)))
+
+def landmarks(P, w0=.004):
+    """his face's features, found on the model (in place), from the front-most skin at each (y, z)"""
+    def front(y, z, w=w0):
+        for ww in (w, 2 * w, 4 * w):
+            m = (np.abs(P[:, 1] - y) < ww) & (np.abs(P[:, 2] - z) < ww)
+            if m.any(): return P[m, 0].max()
+        return np.nan
+    def prof(z0, z1): zs = np.arange(z0, z1, .005); return zs, np.array([front(0, z) for z in zs])
+    def pt(y, z): return np.array([front(y, z), y, z])
+    L = {}
+    zs, f = prof(.28, .45); L['tip'] = pt(0, zs[np.nanargmax(f)])
+    zs, f = prof(.22, .3); L['ul'] = pt(0, zs[np.nanargmax(f)])
+    zs, f = prof(.13, .22); L['ll'] = pt(0, zs[np.nanargmax(f)])
+    L['chin'] = pt(0, L['ll'][2] - .08)
+    zs, f = prof(L['ll'][2], L['ul'][2]); L['st'] = pt(0, zs[np.nanargmin(f)])
+    zs, f = prof(L['ul'][2], L['tip'][2]); L['sn'] = pt(0, zs[np.nanargmin(f)])
+    zs, f = prof(.42, .56); L['nasion'] = pt(0, zs[np.nanargmin(f)])
+    zs, f = prof(.55, .66); L['glab'] = pt(0, zs[np.nanargmax(f)])
+    ys = np.arange(0, .2, .005)
+    f = np.array([front(y, L['st'][2]) for y in ys]); i = int(np.argmax(np.nan_to_num(L['st'][0] - f, nan=1) > .05)); L['corner'] = pt(ys[i], L['st'][2])
+    za = L['sn'][2] + .035; f = np.array([front(y, za) for y in ys]); d = -np.diff(f); d[ys[1:] < .05] = 0
+    i = int(np.nanargmax(d)); L['alar'] = pt(ys[i], za)
+    f = np.array([front(.11, z) for z in np.arange(.53, .68, .005)]); L['brow'] = pt(.11, np.arange(.53, .68, .005)[np.nanargmax(f)])
+    L['ub'] = pt(0, L['ul'][2] + .3 * (L['sn'][2] - L['ul'][2])); L['lb'] = pt(0, L['ll'][2] - .025)   # (the lips' outer borders)
+    # the line between the lips, out to the corners (at a third and two thirds of the way)
+    for k, fr in (('st1', 1 / 3), ('st2', 2 / 3)):
+        yy = L['corner'][1] * fr; zz = np.arange(L['ll'][2], L['ul'][2], .004); f = np.array([front(yy, z) for z in zz]); L[k] = pt(yy, zz[np.nanargmin(f)])
+    return L
+
+
+WARP_KEYS = ('tip', 'st', 'corner', 'alar', 'chin', 'brow')
+
+class Head:
+    def __init__(s, base_back):
+        """base_back(z): the game's head profile's back (x) at height z"""
+        D = np.load(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'data', 'basehuman.npz'))
+        V = D['V'].astype(float); Q = D['Q']; mi = D['mi']
+        n = np.cross(V[Q[:, 2]] - V[Q[:, 0]], V[Q[:, 3]] - V[Q[:, 1]]); N = np.zeros_like(V)
+        for k in range(4): np.add.at(N, Q[:, k], n)
+        N = nrm(N + 1e-12)
+        H = (np.stack([-V[:, 1], V[:, 0], V[:, 2]], 1) - [0, 0, Z0]) / HU; NH = np.stack([-N[:, 1], N[:, 0], N[:, 2]], 1)
+        H[:, 0] -= XSHIFT
+        s.Q = Q; s.mi = mi
+        skin = np.zeros(len(V), bool); skin[np.unique(Q[mi == 0])] = True
+        near = skin & (H[:, 2] > -.35)
+        # the back of the skull in to the game's: how far back he goes at each height (smoothed), against the profile
+        zs = np.linspace(-.1, 1.0, 45); back = np.array([H[near & (np.abs(H[:, 2] - z) < .03) & (np.abs(H[:, 1]) < .05), 0].min() for z in zs])
+        back = np.convolve(np.pad(back, 3, mode='edge'), np.ones(7) / 7, 'valid')
+        s.X0 = -.22
+        kk = np.ones_like(zs)   # (the game's own cranium is blended in behind instead: make_heads)
+        kk = 1 - (1 - kk) * np.clip((zs - .25) / .2, 0, 1)                                  # (his neck and jaw as they are)
+        s.zs, s.kk = zs, kk
+        H = s.place(H, raw=True)
+        s.H, s.N = H, NH
+        x, y, z = H[:, 0], H[:, 1], H[:, 2]; ay = np.abs(y)
+        # his ears: what stands out from the side of the head behind the cheek
+        thr = .303 + .02 * np.clip((z - .6) / .1, 0, 1) + .02 * np.clip((.36 - z) / .06, 0, 1)
+        ear = skin & (ay > thr) & (z > .28) & (z < .74) & (x > -.3) & (x < .0)
+        # (the biggest connected piece each side: no stray bits of the skull)
+        from scipy.sparse import coo_matrix
+        from scipy.sparse.csgraph import connected_components
+        qe = Q[ear[Q].all(1)]; e = np.concatenate([qe[:, [0, 1]], qe[:, [1, 2]], qe[:, [2, 3]], qe[:, [3, 0]]])
+        G = coo_matrix((np.ones(len(e)), (e[:, 0], e[:, 1])), shape=(len(V), len(V)))
+        _, lab = connected_components(G, directed=False); keep = np.zeros(len(V), bool)
+        for sg in (1, -1):
+            m = ear & (np.sign(y) == sg); c = np.bincount(lab[m]).argmax(); keep |= m & (lab == c)
+        s.ear = keep
+        # inside the mouth and the nose (rays must not stop there)
+        inner = skin & (x < .4) & (x > .05) & (ay < .1) & (z > .15) & (z < .29)
+        inner |= skin & (x < .4) & (x > .1) & (ay < .09) & (z > .25) & (z < .34) & (NH[:, 2] < .3) & ((NH * [1, 0, 0]).sum(1) < .2)
+        s.skin = skin & ~s.ear & ~inner & (z > -.3)
+        eyes = H[np.unique(Q[mi == 3])]; e = eyes[eyes[:, 1] > 0]
+        s.EYE = (e.min(0) + e.max(0)) / 2; s.ER = float(((e.max(0) - e.min(0)) / 2).mean()) * .92
+        s.P = H[s.skin]; s.PN = NH[s.skin]; s.t = cKDTree(s.P)
+        # the head's own skin (not his shoulders): above the jaw, or the neck within its radius
+        inhead = ((z > -.08) | (np.hypot(x + .07, y) < .27)) & (np.abs(y) < .45) & (np.hypot(x + .05, y) < .62); s.headq = (mi == 0) & inhead[Q].all(1) & (z[Q] > -.4).all(1)
+
+    def place(s, H, raw=False):
+        H = np.array(H, float); k = np.interp(H[:, 2], s.zs, s.kk)
+        H[:, 0] = H[:, 0] - (1 - k) * _ramp(s.X0 - H[:, 0], .08)
+        return H
+
+    def radius(s, C0, D, r_shell, tu_of=None, tv_of=None, NT=None, NP=None):
+        """the outermost skin along each ray of make_heads' grid (D: (NP, NT, 3) unit; tu_of/tv_of map its angles to
+        grid coordinates), unioned with the closed lids' shells (r_shell), cut flat at the neck (z = -.02)"""
+        Q = s.Q; keep = s.headq & ~s.ear[Q].any(1)
+        T = np.concatenate([Q[keep][:, [0, 1, 2]], Q[keep][:, [0, 2, 3]]]); A, B, C = s.H[T[:, 0]], s.H[T[:, 1]], s.H[T[:, 2]]
+        # each triangle's span of rays: its corners' angles as grid coordinates (rays all start at C0)
+        def ang(P):
+            d = P - C0; return np.arctan2(d[:, 1], d[:, 0]), np.arcsin(np.clip(d[:, 2] / np.linalg.norm(d, axis=1), -1, 1))
+        th = np.stack([ang(A)[0], ang(B)[0], ang(C)[0]], 1); ph = np.stack([ang(A)[1], ang(B)[1], ang(C)[1]], 1)
+        wrap = th.max(1) - th.min(1) > np.pi; th = np.where(wrap[:, None] & (th < 0), th + 2 * np.pi, th)
+        u = np.where(th > np.pi, (tu_of(th - 2 * np.pi) + 1) * NT, tu_of(np.clip(th, -np.pi, np.pi)) * NT)
+        v = tv_of(ph) * (NP - 1)
+        j0 = np.floor(u.min(1)).astype(int); j1 = np.ceil(u.max(1)).astype(int); i0 = np.clip(np.floor(v.min(1)).astype(int), 0, NP - 1); i1 = np.clip(np.ceil(v.max(1)).astype(int), 0, NP - 1)
+        nj = j1 - j0 + 1; ni = i1 - i0 + 1; cnt = nj * ni
+        tri = np.repeat(np.arange(len(T)), cnt); off = np.arange(cnt.sum()) - np.repeat(np.cumsum(cnt) - cnt, cnt)
+        jj = (j0[tri] + off % nj[tri]) % NT; ii = i0[tri] + off // nj[tri]
+        Dq = D[ii, jj]; a, b, c = A[tri], B[tri], C[tri]
+        e1 = b - a; e2 = c - a; pv = np.cross(Dq, e2); det = (e1 * pv).sum(1); ok = np.abs(det) > 1e-12; inv = 1 / np.where(ok, det, 1)
+        tv = C0 - a; uu = (tv * pv).sum(1) * inv; qv = np.cross(tv, e1); vv = (Dq * qv).sum(1) * inv; t = (e2 * qv).sum(1) * inv
+        hit = ok & (uu >= -1e-6) & (vv >= -1e-6) & (uu + vv <= 1 + 1e-6) & (t > 0)
+        out = np.full(NP * NT, -1.0); np.maximum.at(out, (ii * NT + jj)[hit], t[hit]); out = out.reshape(NP, NT)
+        rc = np.where(D[..., 2] < -1e-6, (-.02 - C0[2]) / np.minimum(D[..., 2], -1e-6), np.inf)
+        pc = C0 + D * np.minimum(rc, 9)[..., None]; thru = (D[..., 2] < -.3) & (np.hypot(pc[..., 0] + .07, pc[..., 1]) < .3)
+        out = np.where((out < 0) & thru, rc, out)                         # (straight down: out through the neck's cut)
+        miss = out < 0
+        # rays that found nothing (between triangles, or where the ears were taken off): filled in from round them
+        out = np.where(miss, np.nan, out)
+        for _ in range(400):
+            m = np.isnan(out)
+            if not m.any(): break
+            pad = np.concatenate([out[:1], out, out[-1:]], 0); nb = np.stack([np.roll(out, 1, 1), np.roll(out, -1, 1), pad[:-2], pad[2:]])
+            fill = np.nanmean(np.where(np.isnan(nb), np.nan, nb), 0)
+            out = np.where(m, fill, out)
+        for _ in range(20):                                              # (and smoothed, so the patch has no seam)
+            pad = np.concatenate([out[:1], out, out[-1:]], 0); avg = (np.roll(out, 1, 1) + np.roll(out, -1, 1) + pad[:-2] + pad[2:]) / 4
+            out = np.where(miss, avg, out)
+        Df = D.reshape(-1, 3); rs = r_shell(Df).reshape(NP, NT); k = .012; h = np.clip(.5 + .5 * (rs - out) / k, 0, 1); out = out + (rs - out) * h + k * h * (1 - h)
+        return np.minimum(out, rc)
+
+    def sdf(s, X, k=10):
+        """(roughly) signed distance to his skin, for ambient occlusion"""
+        X = np.asarray(X, float); sh = X.shape[:-1]; X = X.reshape(-1, 3); d, i = s.t.query(X, k=k, workers=-1)
+        pl = np.einsum('nkj,nkj->nk', X[:, None, :] - s.P[i], s.PN[i]); h = np.maximum(d[:, -1:], .01); w = np.exp(-(d / h) ** 2 * 2); w /= w.sum(1, keepdims=True)
+        return (pl * w).sum(1).reshape(sh)
+
+    def ears(s, vox):
+        """his left ear (y > 0): points, triangles, normals, decimated by clustering to about vox"""
+        Q = s.Q; m = s.ear[Q].all(1) & (s.H[Q[:, 0], 1] > 0)
+        q = Q[m]; used = np.unique(q); V = s.H[used]; remap = -np.ones(len(s.H), int); remap[used] = np.arange(len(used)); q = remap[q]
+        # cluster the points into cells of size vox, each cell one point (the mean); quads -> two triangles each
+        cell = np.floor(V / vox).astype(np.int64); _, cid = np.unique(cell, axis=0, return_inverse=True); cid = cid.reshape(-1)
+        nc = cid.max() + 1; P = np.zeros((nc, 3)); np.add.at(P, cid, V); P /= np.bincount(cid, minlength=nc)[:, None]
+        T = cid[np.concatenate([q[:, [0, 1, 2]], q[:, [0, 2, 3]]])]
+        T = T[(T[:, 0] != T[:, 1]) & (T[:, 1] != T[:, 2]) & (T[:, 0] != T[:, 2])]
+        key = np.sort(T, 1); _, first = np.unique(key, axis=0, return_index=True); T = T[np.sort(first)]
+        # the winding outward (away from the head's middle and the head's own side)
+        n = np.cross(P[T[:, 1]] - P[T[:, 0]], P[T[:, 2]] - P[T[:, 0]])
+        N = np.zeros_like(P)
+        for k in range(3): np.add.at(N, T[:, k], n)
+        N = nrm(N + 1e-12)
+        # the model's own normals say which way is out
+        Nm = np.zeros_like(P); np.add.at(Nm, cid, s.N[used]); Nm = nrm(Nm + 1e-12)
+        if (N * Nm).sum() < 0: T = T[:, [0, 2, 1]]; N = -N
+        return P, T, N
+
+    def landmarks(s): return landmarks(s.H[s.skin & (s.H[:, 0] > .15)])
+
+    def to_layout(s, layout, old_front=None):
+        """an RBF warp taking his features to the hand-sculpted face's (layout: the same names, its points)"""
+        L = s.landmarks(); src, dst = [], []
+        for k, p in L.items():
+            if k not in WARP_KEYS: continue                              # (the lips' and nose's detail: painted on his own shape instead)
+            q = np.asarray(layout[k], float); src.append(p); dst.append(q)
+            if abs(p[1]) > 1e-3: src.append(p * [1, -1, 1]); dst.append(q * [1, -1, 1])
+        src.append(s.EYE); dst.append(layout['eye']); src.append(s.EYE * [1, -1, 1]); dst.append(np.asarray(layout['eye']) * [1, -1, 1])
+        # the rest of the face pinned: each spot of his face (y, z) to the same (y, z) of the other face's front, away
+        # from the features (so the brows' tails, cheeks, forehead and jaw only move in and out)
+        if old_front is not None:
+            feats = np.array([p * [1, sg, 1] for k_, p in list(L.items()) + [('eye', s.EYE)] if k_ in WARP_KEYS + ('eye', 'ul', 'll') for sg in (1, -1)])
+            Pf = s.H[s.skin & (s.H[:, 0] > .1)]; t = cKDTree(Pf[:, 1:])
+            for y in np.arange(-.26, .27, .04):
+                for z in np.arange(.05, .78, .05):
+                    q = np.array([y, z]); d, i = t.query(q, k=8); hx = Pf[i, 0].max()
+                    p = np.array([hx, y, z]); ox = old_front(y, z)
+                    if np.isnan(ox) or np.min(np.linalg.norm(feats - p, axis=1)) < .07: continue
+                    src.append(p); dst.append(np.array([ox, y, z]))
+        # the head round them stays put (the warp fades out away from the face)
+        for z in (.0, .3, .6, .9):
+            for th in np.radians([-150, -110, 110, 150, 180]):
+                p = np.array([.3 * np.cos(th), .3 * np.sin(th), z]); src.append(p); dst.append(p)
+        src.append(np.array([0, 0, 1.0])); dst.append(np.array([0, 0, 1.0]))
+        src = np.array(src); dst = np.array(dst)
+        f = RBFInterpolator(src, dst - src, kernel='thin_plate_spline', smoothing=1e-5, degree=1)
+        return lambda X: (np.asarray(X) + f(np.asarray(X).reshape(-1, 3)).reshape(np.shape(X)))
