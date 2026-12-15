@@ -16,12 +16,20 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+          cache: gradle
       # (the runner already has the Android SDK; Gradle fetches the NDK and CMake it needs)
       - name: Build CHL 2026 (C++ for arm64, GL ES 3)
         working-directory: GoalieSimVita/android
         run: |
           chmod +x gradlew
-          ./gradlew assembleRelease --no-daemon --stacktrace 2>&1 | tee ../apk-build.log
+          # (Maven Central sometimes turns the runners away for a minute - "429 Too Many Requests": try again)
+          for i in 1 2 3; do
+            ./gradlew assembleRelease --no-daemon --stacktrace > ../apk-build.log 2>&1 && break
+            tail -40 ../apk-build.log
+            grep -q "status code 429\|Could not resolve" ../apk-build.log || exit 1
+            echo "dependency download refused; trying again in a minute"; sleep 60
+          done
+          tail -20 ../apk-build.log
           cp app/build/outputs/apk/release/app-release.apk ../CHL2026.apk
       - uses: actions/upload-artifact@v4
         if: always()
