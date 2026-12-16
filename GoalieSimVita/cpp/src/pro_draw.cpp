@@ -125,7 +125,7 @@ static void drawInfo() {
   { double t = now() / 1000.0, plate = .1 * U, by = bot - plate - .07 * U, px = lx + lw * .57;   // (a little right of centre: his stick reaches left)
     softGlow(px, by, lw * .34, .03 * U, hex("#bfe3ff"), .22); ctx.fill(rgba(220, 236, 255, .1)); ctx.oval(px, by, lw * .3, .022 * U);   // (a patch of lit ice under his skates)
     const float cl[4] = {(float)lx + 2, (float)top + 2, (float)lw - 4, (float)sh - 4};
-    sk3SkaterPreview(px, by, (by - top) * .97, pendLook, hex("#c8102e"), hex("#ffffff"), pendNum, nm.empty() ? "ROOKIE" : nm, pendSh == 'R', (float)(.22 + creatorYaw()), t, cl);
+    sk3SkaterPreview(px, by, (by - top) * .97, pendLook, hex("#c8102e"), hex("#ffffff"), pendNum, nm.empty() ? "ROOKIE" : nm, pendSh == 'R', (float)((pendSh == 'R' ? -.22 : .22) + creatorYaw()), t, cl);
     ctx.fill(rgba(8, 12, 24, .6)); ctx.rr(lx + .02 * U, bot - plate - .015 * U, lw - .04 * U, plate, .02 * U); ctx.fillPath();
     TF(nm.empty() ? "YOUR NAME" : upper(nm), lx + lw / 2, bot - plate * .66 - .015 * U, .036, lw - .08 * U, nm.empty() ? "#64748b" : "#ffd54a", AL_CENTER);
     static const char *PN[3] = {"CENTER", "LEFT WING", "RIGHT WING"}; int pi = pendPos == 'C' ? 0 : pendPos == 'L' ? 1 : 2;

@@ -137,17 +137,25 @@ static bool sk3Draw(const Skater *p, const Sk3Pose &P, const Kit &K, double s, b
     const Col &col = MC[std::min<int>(L.mat[t], 7)];
     striV(Pw[a], Pw[b], Pw[c], litV(col, Lv[a]), litV(col, Lv[b]), litV(col, Lv[c]), nn); }
   // the rigid gear: a mesh in its own frame (mirrored for the right side: y flips)
-  auto rigid = [&](const SkRigid &R, const M3 &fr, double sc, bool mirror, const Col *cols, int ncol, float gloss) {
+  // (noCuff: leave out the glove's cuff - the pack built it in a box narrower than it is, so its sides were cut off and
+  // it showed as open slivers round the wrist. It's drawn below instead, round and closed)
+  auto rigid = [&](const SkRigid &R, const M3 &fr, double sc, bool mirror, const Col *cols, int ncol, float gloss, bool noCuff = false) {
     g_gloss = gloss; static std::vector<V3> W, N; static std::vector<uint32_t> C; W.resize(R.v.size()); N.resize(R.v.size());
     const float my = mirror ? -1.f : 1.f;
     for (size_t i = 0; i < R.v.size(); i++) { const V3 q = R.v[i], n = R.n[i]; W[i] = fr.ap(V3{q.x, q.y * my, q.z} * sc); N[i] = norm(fr.dir(V3{n.x, n.y * my, n.z})); }
     for (size_t t = 0; t < R.mat.size(); t++) { uint32_t a = R.t[t * 3], b = R.t[t * 3 + 1], c = R.t[t * 3 + 2]; if (mirror) std::swap(b, c);
+      if (noCuff && R.v[a].x < -.19f && R.v[b].x < -.19f && R.v[c].x < -.19f) continue;
       const V3 nn = N[a] + N[b] + N[c]; if (!g_keep && dot(cross(W[b] - W[a], W[c] - W[a]), W[a] - C3.e) > 0) continue;
       const Col &col = cols[std::min<int>(R.mat[t], ncol - 1)];
       striV(W[a], W[b], W[c], litV(col, lightAt(N[a]), R.ao[a] / 255.f), litV(col, lightAt(N[b]), R.ao[b] / 255.f), litV(col, lightAt(N[c]), R.ao[c] / 255.f), nn); } };
   const int gl = std::min<int>((int)M.glove.size() - 1, li == 0 ? 0 : li == 1 ? 1 : 2), sg_ = std::min<int>((int)M.skate.size() - 1, gl);
   { const Col GC[4] = {K.glove, lum(K.glove) > .7 ? K.stripe : K.trim, K.stripe, Col(176, 150, 112, 1)};
-    for (int k = 0; k < 2; k++) rigid(M.glove[(size_t)gl], P.hand[k], s, P.handFlip[k], GC, 4, .18f); (void)handSide0; }
+    for (int k = 0; k < 2; k++) rigid(M.glove[(size_t)gl], P.hand[k], s, P.handFlip[k], GC, 4, .18f, true); (void)handSide0;
+    // the cuff, as on an NHL glove: the glove's colour, a stripe round it, a roll of the trim at its mouth - round, wide
+    // enough to go over the sleeve, a little wider toward its mouth, its end closed
+    g_gloss = .18f; const int cn = gl == 0 ? 14 : gl == 1 ? 10 : 7;
+    for (int k = 0; k < 2; k++) { const M3 &h = P.hand[k]; auto C = [&](double x) { return h.ap(V3{(float)(x * s), 0, (float)(.025 * s)}); };
+      tube(C(-.15), C(-.3), .198 * s, .206 * s, GC[0], cn, false); tube(C(-.3), C(-.37), .206 * s, .212 * s, GC[2], cn, false); tube(C(-.37), C(-.45), .212 * s, .228 * s, GC[1], cn, true); } }
   { const Col SC[5] = {Col(28, 30, 36, 1), Col(236, 238, 242, 1), Col(190, 198, 208, 1), Col(222, 226, 232, 1), Col(70, 74, 82, 1)};
     for (int k = 0; k < 2; k++) rigid(M.skate[(size_t)sg_], P.foot[k], s, k == 1, SC, 5, .55f); }
   g_gloss = g0;

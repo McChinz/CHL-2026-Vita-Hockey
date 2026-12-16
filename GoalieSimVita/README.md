@@ -2027,7 +2027,7 @@ Creating a player is now two screens.
   - The options are a column on the right: skin, face, structure, hair, hair colour, brows, eyes, eye colour and expression. Each has < > buttons.
   - **RANDOMIZE** rolls a new face. **FINISH** moves on; BACK (O) leaves without making him.
 - **Step 2, the player** (`proinfo`)
-  - Your whole skater stands on lit ice in a red jersey with your number. He moves in an idle loop: he shifts his weight, breathes, glances round and taps his stick twice every few seconds.
+  - Your whole skater stands on lit ice in a red jersey with your number, at ease: up straight, his top hand on the knob of his stick (planted on the ice straight out in front of him), the other arm at his side. He shifts his weight slowly from one skate to the other, breathes and glances round.
   - A plate under him shows his name, number, position and shot.
   - On the right: name (opens the keyboard), jersey number (±1, ±10), position (centre, left or right wing), shoots and difficulty.
   - **START CAREER** stays greyed out ("NAME HIM FIRST") until he has a name. BACK (O) returns to his look with every choice kept. Cancelling the keyboard restores the old name.
@@ -2036,3 +2036,18 @@ Creating a player is now two screens.
   - The idle animation is in `drawSkater3`, used only while the menu's portrait flag is on, so in-game skaters are unaffected.
   - `plat_clip3d` clips 3D drawing to a box (GL scissor), so the big face can't spill out of its stage.
 - **Checks**: `proflow` and the new `creator` test step through both screens (keyboard, cancel, back, start). The ASAN run of `creator` is clean.
+
+## Skaters: real grip, NHL stance, bigger heads
+- **The grip, as NHL players hold a stick**
+  - A left shot now has his **right** hand on the knob and his left hand down the shaft (a right shot the other way). Before, the top hand was on the blade's side and the other arm reached across his body.
+  - Every camera in the game draws the world mirrored (its right is up × forward), so a skater's local +y shows as his right on screen. The goalie's frame and the backhand rule already used this; the skater's stick side now does too. A "shoots left" player carries his blade on his left as you see him.
+  - The top hand holds the knob by his hip, with an inch or two of taped butt end showing (it used to stick up about 7 inches above his glove, as an open tube).
+  - The stick is drawn at its real length (about 56").
+  - The bottom hand goes as far down the shaft as his arm reaches. That's about a third of the way down when gliding and the middle at full stride, around knee height. The coaching rule is a forearm or more below the top hand. Before, his arm couldn't reach the stick and the glove floated off it.
+- **The stance**
+  - Deeper, as players skate: about 30° forward gliding and nearly 50° in full stride, knees bent until they're over his toes.
+  - His shoulders turn and dip toward his stick side so the bottom hand can reach. His head stays square and looks up the ice.
+- **Bigger heads**: a skater's head is 1.25× its old size. He stood about 10 helmets tall and his shoulders were 3.6 helmets wide; now it's about 7.5 and 2.4, like a padded NHL player.
+- **Gloves**: the pack's glove model was built in a box narrower than its cuff, so the cuff's sides were cut off. It showed as open white slivers round the wrist in close-ups. The cuff is now drawn round and closed, in the glove's colour with a stripe and a roll of trim at its mouth, wide enough to go over the sleeve. The data pack is unchanged.
+- **Be a Pro's player screen**: a new standing pose (see above). Right shots are shown turned the other way, so his top hand faces you.
+- **Checks**: a `celeb` render (sticks up, the pile at the boards), the stance from six sides and skating (`skcloth`), and the creator. ASAN runs of `creator` and `skcloth` are clean, and scoring is unchanged (561 in `games 150`).

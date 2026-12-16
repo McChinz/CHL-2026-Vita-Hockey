@@ -927,6 +927,7 @@ static void shCap(V3 a, V3 b, double ra, double rb) {
 // and officials wear a helmet that sits on the skull - shell, brim, ear guards, a chin strap, a clear visor for
 // skaters; goalies wear a mask that wraps the whole head down past the chin, open at the face behind a wire cage.
 static const double HEADH = .47 * 1.6;   // chin to crown, in feet (the same for every player)
+static const double SKHEAD = 1.25;       // a skater's head beside his padded shoulders: real players stand about 7.5 helmets tall (it was nearer 10)
 // f: X forward, Y to his side, Z up, origin under the chin. kind: 0 skater, 1 goalie, 2 official
 // the look of the next head drawn: face picture, hair (geometry, in his own colour), helmet off (the creator), finer mesh
 // shape: a per-player number that sets the build of the head - jaw, chin, cheeks, nose, ears, a shade of skin - so no two
@@ -1329,13 +1330,15 @@ static void drawSkater3(Skater *p) {
   // a shot's follow-through: fu 0..1 through it; fa how far out the stick is (up fast, held, then back down)
   double folDur = p->shK == 1 ? .42 : .32, fu = p->folT > 0 ? clamp(1 - p->folT / folDur, 0, 1) : -1, fa = fu < 0 ? 0 : std::sin(std::min(1.0, fu * 2.2) * PI / 2) * (fu > .62 ? 1 - (fu - .62) / .38 * .85 : 1);
   bool upright = p->block > 0 || p->stun > 0 || p->spin > 0 || p->wind > 0 || p->fakeA > 0 || cel > .3 || fa > .2;
-  double lean = .36 + .4 * m + (p->dash > 0 ? .12 : 0); if (p->wind > 0 || p->fakeA > 0) lean = .3 + (p->wk ? -.06 : .1) * p->wind; lean += (.08 - lean) * cel;
+  // (NHL stance: about 30 degrees forward gliding, nearly 50 in full stride)
+  double lean = .55 + .3 * m + (p->dash > 0 ? .1 : 0); if (p->wind > 0 || p->fakeA > 0) lean = .3 + (p->wk ? -.06 : .1) * p->wind; lean += (.08 - lean) * cel;
   if (fa > 0) lean = .3 + .32 * fa;   // (leaning into the shot, weight onto the front foot)
-  // standing at ease for the camera (Be a Pro's player screen): he breathes, shifts his weight, looks around, taps his stick
+  // standing at ease for the camera (Be a Pro's player screen): up straight, one hand on the knob of his stick (planted
+  // out in front of him), the other at his side; his weight goes slowly from one skate to the other, he breathes, looks round
   const bool idle = g_portrait && g_idleT >= 0; const double iT = idle ? g_idleT : 0;
-  if (idle) lean += .03 * std::sin(iT * 1.6) + .04 * std::sin(iT * .31);
+  const double wS = idle ? std::tanh(2.2 * std::sin(iT * 2 * PI / 5.4)) / std::tanh(2.2) : 0;   // (-1 his right skate .. +1 his left: he settles on each a while)
+  if (idle) { upright = true; lean = .07 + .015 * std::sin(iT * 1.5); }
   M3 base = frameAt(p->x, p->y, 0, yaw); if (p->block <= 0 && p->stun <= 0 && p->spin <= 0) base = roll(base, -carve);
-  if (idle) base = roll(base, .035 * std::sin(iT * .52));
   objAt(p->x, p->y, 2);
   if (p->block > 0) base = roll(base, (std::cos(p->blkA) > 0 ? 1 : -1) * 1.35 * std::min(1.0, p->block / .25));
   else if (p->stun > 0 && p->kd) {   // a ragdoll: knocked over the way the hit sent him, a twist, flat on the ice, then back up
@@ -1343,9 +1346,12 @@ static void drawSkater3(Skater *p) {
     base = frameAt(p->x, p->y, 0, yaw + p->rgSp * (1 - std::exp(-t / .2)));
     base = pitchF(base, a * std::cos(rel)); base = roll(base, -a * std::sin(rel)); base.O.z += .55 * SCL * std::sin(a) * .6; }
   else if (p->stun > 0) base = roll(base, (p->team ? 1 : -1) * .45);
-  double s = SCL; bool lh = p->sh != 'R'; double side = lh ? 1 : -1;   // a left shot carries the stick on his left
-  double hipZ = (1.94 - .2 * m - (p->dash > 0 ? .06 : 0)) * s, hipX = -.12 * s * (1 + m);
-  if (idle) hipZ -= (.04 + .03 * std::sin(iT * 1.04 + 1)) * s;   // (his knees give a little as the weight goes across)
+  // a left shot carries the stick on his left. (Every camera here draws the world mirrored - its right is up x forward - so
+  // a skater's local +y shows as HIS RIGHT on screen, as the goalie's frame and the backhand rule in sk_core both have it)
+  double s = SCL; bool lh = p->sh != 'R'; double side = lh ? -1 : 1;
+  double hipZ = (1.84 - .14 * m - (p->dash > 0 ? .06 : 0)) * s, hipX = -.12 * s * (1 + m);   // (knees bent till they're over his toes)
+  const double hipY = idle ? .13 * s * wS : 0;   // (his hips go over the skate he's standing on)
+  if (idle) { hipZ = 2.17 * s; hipX = -.02 * s; }
   const double LT = 1.0 * s, LS = 1.0 * s;   // thigh and shin
   const bool fine = g_lod > .62;              // close enough for the small things (bands, trim, face)
   g_gloss = .1f; g_limbTex = &TP_FABRIC;      // cloth
@@ -1359,7 +1365,8 @@ static void drawSkater3(Skater *p) {
     double u = upright ? 0 : std::sin(p->ph * 1.05 + (k > 0 ? 0 : PI)) * m, e = std::max(0.0, u), r = std::max(0.0, -u);
     // push: out and back along the ice; recovery: back under him, lifted a touch
     V3 fl = e > 0 ? V3{-.12 * s - .95 * s * e, k * (.36 + .62 * e) * s, .3 * s} : V3{(-.12 + .32 * r) * s, k * (.36 - .05 * r) * s, (.3 + .32 * r) * s};
-    V3 H = base.ap({hipX, k * .25 * s, hipZ}), A = base.ap(fl);
+    if (idle) fl = V3{(.02 + .07 * std::max(0.0, -k * wS)) * s, k * .4 * s, .3 * s};   // (feet a shoulder's width apart; the free one eases forward)
+    V3 H = base.ap({hipX, k * .25 * s + hipY, hipZ + (idle ? k * wS * .045 * s : 0)}), A = base.ap(fl);   // (standing on one leg, the other hip drops)
     V3 Kn = ik2(H, A, LT, LS, base.X * 1.0 + base.Y * (k * .22)), bend = norm(Kn - (H + A) * .5); legH[k > 0] = H; legK[k > 0] = Kn; legA[k > 0] = A;
     // hockey pants: wide and short, ending above the knee (dark inside the leg opening)
     shCap(H, Kn, .3 * s, .23 * s); shCap(Kn, A, .21 * s, .13 * s); shCap(A, A + base.X * (.4 * s), .12 * s, .1 * s);
@@ -1371,13 +1378,18 @@ static void drawSkater3(Skater *p) {
         {lerp3(Kn, A, .39), .195 * s, K.trim}, {lerp3(Kn, A, .45), .19 * s, K.stripe}, {lerp3(Kn, A, .55), .175 * s, K.sock}, {lerp3(Kn, A, .8), .14 * s, K.sock}, {A, .115 * s, K.sock, .8f}}, base.X, 8, false, false);
     else if (!s3) limb({{lerp3(H, Kn, .64), .2 * s, K.sock, .7f}, {kc, .225 * s, K.sock}, {lerp3(Kn, A, .3), .2 * s, K.stripe}, {lerp3(Kn, A, .52), .18 * s, K.sock}, {A, .115 * s, K.sock, .8f}}, base.X, 8, false, false);
     // the pushing skate turns its toe out
-    double ta = k * (.12 + .5 * e), c = std::cos(ta), sn = std::sin(ta); M3 fb = base; fb.X = base.X * c + base.Y * sn; fb.Y = base.X * -sn + base.Y * c;
+    double ta = idle ? k * .2 : k * (.12 + .5 * e), c = std::cos(ta), sn = std::sin(ta); M3 fb = base; fb.X = base.X * c + base.Y * sn; fb.Y = base.X * -sn + base.Y * c;
     legF[k > 0] = fb; legF[k > 0].O = A;
     if (!s3) { g_limbTex = nullptr; skate(fb, A, s * .86); g_limbTex = &TP_FABRIC; }
   }
   // the body, leaning over his knees
-  M3 tor = pitch(moveTo(base, {hipX, 0, hipZ + .05 * s}), lean);
+  M3 tor = pitch(moveTo(base, {hipX, hipY, hipZ + .05 * s}), lean);
   if (!upright) tor = roll(tor, -st * .1);   // the shoulders rock a little with each push
+  if (idle) tor = roll(tor, .07 * wS);       // (his shoulders stay over his feet as his hips go across)
+  const M3 torH = tor;                       // (his head's frame: kept square, whatever his shoulders do below)
+  if (!upright && !idle) {   // two hands on the stick: the shoulders turn and dip toward his stick side, so the bottom hand reaches down the shaft
+    const double a = -side * .3, c = std::cos(a), sn = std::sin(a); const V3 X = tor.X, Y = tor.Y; tor.X = X * c + Y * sn; tor.Y = Y * c - X * sn;
+    tor = roll(tor, -side * .15); }
   { static std::vector<Ring> R; R.clear(); double zl = 0, zh = 1;
     auto ring = [&](double z, double x, double a, double b, double n, Col c, float ao = 1) { Ring q; q.c = tor.ap({x * s, 0, z * s}); q.u = tor.X; q.v = tor.Y; q.a = a * s; q.b = b * s; q.n = n; q.col = c; q.ao = ao; q.tv = (float)(1 - (z - zl) / (zh - zl)); R.push_back(q); };
     // the seat of the pants
@@ -1387,18 +1399,21 @@ static void drawSkater3(Skater *p) {
   V3 shL = tor.ap({0, .5 * s, 1.22 * s}), shR = tor.ap({0, -.5 * s, 1.22 * s});
   shCap(tor.ap({0, 0, .05 * s}), tor.ap({0, 0, 1.1 * s}), .42 * s, .5 * s);
   // head: on a neck, held up and looking at the play however far he leans
-  { M3 hf = pitch(moveTo(tor, {.03 * s, 0, (s3 ? 1.41 : 1.5) * s}), -lean * .7); g_limbTex = nullptr;   // (the new skater: his head down on his shoulders, in the collar - no long bare neck)
+  { M3 hf = pitch(moveTo(torH, {.03 * s, 0, (s3 ? 1.41 : 1.5) * s}), -lean * .7); hf.O = tor.ap({.03 * s, 0, (s3 ? 1.41 : 1.5) * s}); g_limbTex = nullptr;   // (the new skater: his head down on his shoulders, in the collar - no long bare neck)
     if (idle) { double a = .3 * std::sin(iT * .37) + .08 * std::sin(iT * 1.13), c = std::cos(a), sn = std::sin(a); V3 X = hf.X, Y = hf.Y; hf.X = X * c + Y * sn; hf.Y = Y * c - X * sn; }   // (looking round)
-    g_hl.face = p->face; g_hl.hair = p->hair; g_hl.brow = p->brow; g_hl.build = p->build; g_hl.expr = p->expr; g_hl.eye = p->eye; g_hl.eyeC = p->eyeC; g_hl.hc = hairCol(p->hairC); g_hl.shape = g_prevBody ? g_previewShape : (g_meLookOn && SK && p == SK->user) ? 0u : skHash(p->nm + "#shape") | 1u; drawHead(hf, tor.ap({0, 0, 1.36 * s}), K.skin, 0, K.helm, K.stripe, K.trim); g_hl = HeadLook(); }
+    g_hl.face = p->face; g_hl.hair = p->hair; g_hl.brow = p->brow; g_hl.build = p->build; g_hl.expr = p->expr; g_hl.eye = p->eye; g_hl.eyeC = p->eyeC; g_hl.hc = hairCol(p->hairC); g_hl.shape = g_prevBody ? g_previewShape : (g_meLookOn && SK && p == SK->user) ? 0u : skHash(p->nm + "#shape") | 1u; drawHead(hf, tor.ap({0, 0, 1.36 * s}), K.skin, 0, K.helm, K.stripe, K.trim, SKHEAD); g_hl = HeadLook(); }
   g_gloss = .1f;
   // the stick: hands low on his stick side, the blade on the ice ahead (raised on a wind-up, out on a poke)
   // (a shot fake: the stick comes up and back like a real shot, then stops - fakeA runs .32 s)
   double fk = p->fakeA > 0 ? std::sin(PI * (1 - p->fakeA / .32)) * .8 : 0, wind = std::max(p->wind > 0 ? p->wind : 0, fk), poke = p->pokeA > 0 ? std::sin(PI * (1 - p->pokeA / .28)) : 0;
   V3 fwd = base.X, lat = base.Y * side;
-  V3 top = tor.ap({.34 * s, side * .34 * s, .6 * s}), hand = tor.ap({.6 * s, side * .2 * s, .3 * s});
+  // a real grip: a LEFT shot (blade on his left) has his RIGHT hand on the knob and his left hand down the shaft (NHL: the
+  // top hand at the knob in front of his belly, the bottom hand a forearm or more below it, about half way down)
+  V3 top = tor.ap({.42 * s, -side * .1 * s, .52 * s}), hand = tor.ap({.6 * s, side * .2 * s, .3 * s});
   V3 blade = V3{p->x, p->y, 0} + fwd * ((2.3 + poke * 1.4) * s) + lat * (.85 * s); blade.z = .1;
-  if (idle) { double ph = std::fmod(iT, 4.6), tap = ph < .7 ? std::max(0.0, std::sin(ph / .35 * PI)) * (ph < .35 ? 1 : .75) : 0;   // (two quick taps on the ice every few seconds)
-    blade = blade + fwd * (.18 * s * std::sin(iT * .8)) + lat * (.12 * s * std::sin(iT * .6)); blade.z += .5 * s * tap; }
+  if (idle) {   // (the stick planted on the ice straight out in front; the knob in his top hand, at his belt)
+    blade = V3{p->x, p->y, 0} + fwd * (2.75 * s); blade.z = .1;   // (straight out in front of him)
+    const V3 ht = base.ap({.62 * s, -side * .26 * s + hipY * .7, hipZ + .4 * s}); top = blade + norm(ht - blade) * (3.3 * s); }   // (the knob in front of his top hand's hip: no reaching across)
   // the wind-up: a WRIST shot pulls the puck back along the ice beside his back foot, blade cupped over it; a SLAP shot
   // is a big backswing - the blade up past his shoulder; a BACKHAND draws it across to the other side
   bool bhd = p->shK == 2 && fu >= 0; double bs = bhd ? -1 : 1;
@@ -1411,19 +1426,29 @@ static void drawSkater3(Skater *p) {
     blade = V3{p->x, p->y, 0} + fwd * ((2.3 + .9 * fa) * s) + lat * (bs * (.85 - .65 * fa) * s); blade.z = .1 + up * fa * s; }
   if (p->swOn && wind <= 0) { blade = V3{p->bx, p->by, .1}; }   // a poke-check sweep: the blade where the right stick puts it
   if (p->block > 0 || (p->stun > 0 && p->kd)) blade = hand + fwd * 2 + V3{0, 0, -1};
-  V3 sd = norm(blade - top), handLow = top + (blade - top) * .42;
+  if (!idle && wind <= 0 && fa <= 0 && cel <= 0 && !p->swOn && p->block <= 0 && !(p->stun > 0 && p->kd)) {   // skating: the stick its real length (about 56"), the knob in his top hand by his hip
+    const V3 tt = tor.ap({.55 * s, -side * .05 * s, .32 * s}), tf = blade + norm(tt - blade) * (3.05 * s), sT = side > 0 ? shR : shL;
+    top = hyp3(tf - sT) < 1.3 * s ? tf : tt; }
+  const V3 shTop = side > 0 ? shR : shL, shBot = side > 0 ? shL : shR;   // (the top hand's shoulder: the side away from his stick)
+  // the bottom hand: half way down the stick, or as far down it as his arm reaches (a forearm and more below the top hand)
+  // (his shoulder blade can reach a couple of inches toward the stick: shReach)
+  auto shReach = [&](V3 q) { V3 d = q - shBot; const double l = hyp3(d); return l > 1e-6 ? shBot + d * (std::min(.12 * s, l) / l) : shBot; };
+  auto lowGrip = [&](V3 a, V3 b) { double t = .48; for (; t > .25; t -= .01) { V3 q = a + (b - a) * t; if (hyp3(q - shReach(q)) < 1.34 * s) break; } return a + (b - a) * t; };
+  V3 sd = norm(blade - top), handLow = lowGrip(top, blade);
   V3 freeHand = handLow;   // (the bottom hand: on the stick, or - celebrating - around a teammate)
+  if (idle) freeHand = shBot + (V3{0, 0, -1} * 1.2 + fwd * (.22 + .04 * std::sin(iT * 1.2)) + lat * .3) * s;   // (standing: the free arm hangs at his side, the glove clear of his pants)
   if (cel > 0) {   // THE CELEBRATION: the stick up in one hand, pumping it (the blade up in the air); the other arm round a teammate
     double pump = .5 + .5 * std::sin(p->celPh), lift = (1.6 + .5 * pump) * cel;
-    V3 ct = tor.ap({.2 * s, side * .4 * s, (.7 + lift) * s}), cb = ct + (V3{0, 0, 1} * 3.3 + lat * (.7 + .3 * pump) - fwd * (.15 + .2 * pump)) * s;
-    top = lerp3(top, ct, cel); blade = lerp3(blade, cb, cel); sd = norm(blade - top); handLow = top + (blade - top) * .42;
+    V3 ct = tor.ap({.2 * s, -side * .4 * s, (.7 + lift) * s}), cb = ct + (V3{0, 0, 1} * 3.3 - lat * (.7 + .3 * pump) - fwd * (.15 + .2 * pump)) * s;   // (in his top hand)
+    top = lerp3(top, ct, cel); blade = lerp3(blade, cb, cel); sd = norm(blade - top); handLow = lowGrip(top, blade);
     // the hug: the nearest teammate in the pile, this arm across his shoulders (reaching round to his far side)
     const Skater *mate = nullptr; double md = 3.4;
     if (SK) for (Skater *q : skAll()) if (q != p && q->team == p->team && q->cel > .3) { double d = hyp(q->x - p->x, q->y - p->y); if (d < md) { md = d; mate = q; } }
-    V3 hugH = tor.ap({.3 * s, -side * .45 * s, (1.5 + .4 * (1 - pump)) * s});   // nobody close yet: the free fist up too
-    if (mate) { V3 to = norm(V3{mate->x - p->x, mate->y - p->y, 0}), sideOf = V3{-to.y, to.x, 0}; double sg = dot(sideOf, lat) < 0 ? 1 : -1;
+    V3 hugH = tor.ap({.3 * s, side * .45 * s, (1.5 + .4 * (1 - pump)) * s});   // nobody close yet: the free fist up too
+    if (mate) { V3 to = norm(V3{mate->x - p->x, mate->y - p->y, 0}), sideOf = V3{-to.y, to.x, 0}; double sg = dot(sideOf, lat) < 0 ? -1 : 1;
       hugH = V3{mate->x, mate->y, 0} + to * (.35 * s) + sideOf * (sg * .45 * s) + V3{0, 0, 3.05 * s}; }
     freeHand = lerp3(handLow, hugH, cel); }
+  const V3 shBotR = !idle && cel <= 0 ? shReach(freeHand) : shBot;   // (the bottom hand's shoulder, reaching down the stick)
   // arms: the shoulder, the sleeve with its elbow bands, then the glove: a flared cuff and the fist on the stick
   g_limbTex = &TP_FABRIC;
   auto arm = [&](V3 sh, V3 gl, double out) { V3 el = ik2(sh, gl, .68 * s, .7 * s, V3{0, 0, -1} + lat * out - fwd * .45); V3 fd = norm(gl - el), wr = gl - fd * (.3 * s);
@@ -1437,32 +1462,36 @@ static void drawSkater3(Skater *p) {
       gloveHQ(gl, fd, off < .15 * s ? sd : norm(cross(fd, V3{0, 0, 1})), s, K); g_limbTex = &TP_FABRIC; return; }
     g_limbTex = &TP_GLOVE; limb({{wr - fd * (.03 * s), .165 * s, K.stripe, 1, 3.2}, {lerp3(wr, gl, .3), .195 * s, K.glove, 1, 3.2}, {lerp3(wr, gl, .8), .19 * s, K.glove, 1, 3.2}}, base.Z, 7, true, true); g_limbTex = &TP_FABRIC;
     ball(gl, .185 * s, K.glove, 4, 8); };
-  { SJIn J; J.p = p; J.tor = tor; J.s = s; J.K = K; J.fine = fine; V3 shs[2] = {lh ? shL : shR, lh ? shR : shL}, gls[2] = {top, freeHand}; double outs[2] = {.9, -.9};
+  { SJIn J; J.p = p; J.tor = tor; J.s = s; J.K = K; J.fine = fine; V3 shs[2] = {shTop, shBotR}, gls[2] = {top, freeHand}; double outs[2] = {-.9, .9};
     for (int k = 0; k < 2; k++) { J.H[k] = legH[k]; J.Kn[k] = legK[k]; J.sh[k] = shs[k]; J.el[k] = ik2(shs[k], gls[k], .68 * s, .7 * s, V3{0, 0, -1} + lat * outs[k] - fwd * .45); J.wr[k] = gls[k] - norm(gls[k] - J.el[k]) * (.3 * s); }
     g_limbTex = nullptr;
     if (s3) { Sk3Pose sp3; sp3.base = moveTo(base, {hipX, 0, hipZ}); sp3.tor = tor; sp3.lean = lean;
       for (int k = 0; k < 2; k++) { sp3.H[k] = legH[1 - k]; sp3.K[k] = legK[1 - k]; sp3.A[k] = legA[1 - k]; sp3.foot[k] = legF[1 - k]; }
-      const int top_ = lh ? 0 : 1; V3 grs[2]; grs[top_] = top; grs[1 - top_] = freeHand;
-      for (int k = 0; k < 2; k++) { const double out = k == top_ ? .9 : -.9; sp3.sh[k] = k == 0 ? shL : shR; sp3.gr[k] = grs[k];
-        sp3.el[k] = ik2(sp3.sh[k], grs[k], .68 * s, .7 * s, V3{0, 0, -1} + lat * out - fwd * .45);
+      const int top_ = side > 0 ? 1 : 0; V3 grs[2]; grs[top_] = top; grs[1 - top_] = freeHand;   // ([0] is local +y: the top hand is on the side away from the stick)
+      for (int k = 0; k < 2; k++) { const double out = k == top_ ? -.9 : .9; sp3.sh[k] = k == top_ ? shTop : shBotR; sp3.gr[k] = grs[k];
+        sp3.el[k] = ik2(sp3.sh[k], grs[k], .68 * s, .7 * s, idle && k != top_ ? lat * .5 - fwd : V3{0, 0, -1} + lat * out - fwd * .45);   // (a hanging arm: the elbow back and a touch out)
         const V3 fd = norm(grs[k] - sp3.el[k]); const double off = hyp3(grs[k] - (top + sd * dot(grs[k] - top, sd)));
-        V3 ax = off < .15 * s ? sd : norm(cross(fd, V3{0, 0, 1}));
-        M3 hf; hf.O = grs[k]; hf.X = fd; hf.Y = norm(ax - fd * dot(ax, fd)); hf.Z = cross(hf.X, hf.Y);
+        const bool hang = idle && k != top_;   // (standing: his free hand hangs, its fist's turn forward, its back out)
+        V3 ax = off < .15 * s && !hang ? sd : hang ? fwd : norm(cross(fd, V3{0, 0, 1}));
+        V3 ay = ax - fd * dot(ax, fd); if (hyp3(ay) < .25) { ay = lat - fd * dot(lat, fd); }   // (a stick nearly along the forearm: turn round the side)
+        M3 hf; hf.O = grs[k]; hf.X = fd; hf.Y = norm(ay); hf.Z = cross(hf.X, hf.Y);
         // (the back of the hand forward and up, as on a stick in a skating stance: where it isn't, the glove turns over - and is mirrored, so it stays a left or a right)
-        sp3.handFlip[k] = dot(hf.Z, fwd * 1.0 + V3{0, 0, .4f}) < 0; if (sp3.handFlip[k]) { hf.Y = hf.Y * -1.0; hf.Z = hf.Z * -1.0; }
+        sp3.handFlip[k] = dot(hf.Z, hang ? lat : fwd * 1.0 + V3{0, 0, .4f}) < 0; if (sp3.handFlip[k]) { hf.Y = hf.Y * -1.0; hf.Z = hf.Z * -1.0; }
         if (k == 1) sp3.handFlip[k] = !sp3.handFlip[k];
         sp3.hand[k] = hf; }
       sk3Draw(p, sp3, K, s, fine, 0); }
     else if (body) { BodyPose bp; bp.tor = tor; for (int k = 0; k < 2; k++) { bp.H[k] = legH[1 - k]; bp.Kn[k] = legK[1 - k]; bp.A[k] = legA[1 - k]; }   // (the pose's [0] is his left: legH[1])
-      for (int k = 0; k < 2; k++) { const int sd = (J.sh[k] - shL).x == 0 && (J.sh[k] - shL).y == 0 && (J.sh[k] - shL).z == 0 ? 0 : 1; bp.sh[sd] = J.sh[k]; bp.el[sd] = J.el[k]; bp.wr[sd] = J.wr[k]; }
+      for (int k = 0; k < 2; k++) { const int sd = (k == 0) == (side > 0) ? 1 : 0; /* (J [0] is his top hand: on local -y when his stick is on +y) */ bp.sh[sd] = J.sh[k]; bp.el[sd] = J.el[k]; bp.wr[sd] = J.wr[k]; }
       bodySkater(p, bp, K, s, fine); }
     else sJersey(J);
     g_limbTex = &TP_FABRIC; }
-  if (!s3) { arm(lh ? shL : shR, top, .9); arm(lh ? shR : shL, freeHand, -.9); }
+  if (!s3) { arm(shTop, top, -.9); arm(shBotR, freeHand, .9); }
   g_limbTex = nullptr; g_gloss = .5f;
   shCap(top, blade, .05 * s, .06 * s);
-  tube(top - sd * (.2 * s), blade, .042 * s, .038 * s, hex("#20252e"), 5, false);                                        // a carbon stick
-  tube(top - sd * (.25 * s), top - sd * (.02 * s), .052 * s, .052 * s, hex("#e9edf2"), 5, false);                         // knob tape
+  // (the knob in his top hand's palm: a couple of inches of taped butt end showing above his glove, capped - not a hollow end)
+  tube(top - sd * (.07 * s), blade, .042 * s, .038 * s, hex("#20252e"), 5, false);                                        // a carbon stick
+  tube(top - sd * (.1 * s), top + sd * (.14 * s), .052 * s, .052 * s, hex("#e9edf2"), 5, false);                          // knob tape
+  ball(top - sd * (.1 * s), .052 * s, hex("#e9edf2"), 3, 6);                                                              // the knob's end
   if (fine) tube(top + (blade - top) * .6, top + (blade - top) * .72, .045 * s, .044 * s, K.stripe, 5, false);            // the maker's band
   { V3 bd = norm(V3{fwd.x, fwd.y, 0}); double ba = std::atan2(bd.y, bd.x) + side * .35; M3 mb = frameAt(blade.x, blade.y, std::max(.08, (double)blade.z), ba);
     rbox(mb, {.16 * s, 0, .03}, {.21 * s, .034 * s, .09 * s}, hex("#14171d"), .5);
