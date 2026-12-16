@@ -131,10 +131,10 @@ static bool sk3Draw(const Skater *p, const Sk3Pose &P, const Kit &K, double s, b
     dqSkin4(dq, v.b, v.w, V3{v.p[0] * (float)s, v.p[1] * (float)s, v.p[2] * (float)s}, V3{v.n[0], v.n[1], v.n[2]}, Pw[i], n); Nw[i] = norm(n);
     if (v.lo) Pw[i] = Pw[i] + sway * (v.lo / 255.f);
     Lt l = lightAt(Nw[i]); const float ao = v.ao / 255.f; l.k *= ao; l.s *= ao; Lv[i] = l; }
-  const Col MC[13] = {K.jersey, K.stripe, K.trim, K.pants, K.sock, K.collar, K.stripe, Col(22, 24, 30, 1), K.yoke, K.yedge, K.forearm, K.cuff, K.vneck};
+  const Col *MC = K.mc;   // (the pack's colour slots, as kitDesign painted them)
   for (size_t t = 0; t < L.mat.size(); t++) { const uint32_t a = L.t[t * 3], b = L.t[t * 3 + 1], c = L.t[t * 3 + 2];
     const V3 nn = Nw[a] + Nw[b] + Nw[c]; if (!g_keep && dot(cross(Pw[b] - Pw[a], Pw[c] - Pw[a]), Pw[a] - C3.e) > 0) continue;   // (culled by the triangle's own facing: by its corners' smooth normals, edge-on ones vanished - holes along every outline)
-    const Col &col = MC[std::min<int>(L.mat[t], 12)];
+    const Col &col = MC[std::min<int>(L.mat[t], 30)];
     striV(Pw[a], Pw[b], Pw[c], litV(col, Lv[a]), litV(col, Lv[b]), litV(col, Lv[c]), nn); }
   // the rigid gear: a mesh in its own frame (mirrored for the right side: y flips)
   auto rigid = [&](const SkRigid &R, const M3 &fr, double sc, bool mirror, const Col *cols, int ncol, float gloss) {
@@ -153,10 +153,17 @@ static bool sk3Draw(const Skater *p, const Sk3Pose &P, const Kit &K, double s, b
   g_gloss = g0;
   // the crest, numbers, name and lace, on the posed jersey
   if (!fine || !p) return true;
-  for (const SkAnchor &an : L.an) { V3 c, r, u, n1, n, dummy, u1;
-    dqSkin4(dq, an.b, an.w, V3{an.p[0] * (float)s, an.p[1] * (float)s, an.p[2] * (float)s}, V3{an.n[0], an.n[1], an.n[2]}, c, n1);
-    dqSkin4(dq, an.b, an.w, V3{0, 0, 0}, V3{an.u[0], an.u[1], an.u[2]}, dummy, u1);
-    n = norm(n1); u = norm(u1 - n * dot(u1, n)); r = norm(cross(u, n)); c = c + n * (.004 * s);
+  // (the back's number and name ride on the chest alone: the back under them is weighted toward the pelvis too, and when
+  // he stands straighter than the pack's crouch it bends in, burying the top of a flat number; on the chest they stay flush
+  // with his upper back, just off the small of it)
+  static const uint8_t CB[4] = {S3_CHEST, 0, 0, 0}, CW[4] = {255, 0, 0, 0};
+  for (const SkAnchor &an : L.an) { V3 c, r, u, n1, n, dummy, u1; const bool onChest = an.kind == 1 || an.kind == 2;
+    const uint8_t *ab = onChest ? CB : an.b, *aw = onChest ? CW : an.w;
+    dqSkin4(dq, ab, aw, V3{an.p[0] * (float)s, an.p[1] * (float)s, an.p[2] * (float)s}, V3{an.n[0], an.n[1], an.n[2]}, c, n1);
+    dqSkin4(dq, ab, aw, V3{0, 0, 0}, V3{an.u[0], an.u[1], an.u[2]}, dummy, u1);
+    n = norm(n1); u = norm(u1 - n * dot(u1, n)); r = norm(cross(u, n));
+    // (and stand off his back by as much as he's straighter than the pack's crouch: nothing in a game, ~.7" at ease)
+    c = c + n * ((.004 + (onChest ? .13 * std::max(0.0, (M.lean - P.lean) * (1 - M.pk)) : 0)) * s);
     if (an.kind <= 3 && dot(r, P.tor.Y) < 0) r = r * -1.0;
     switch (an.kind) {
       case 0: { double cr = .17 * s; Col cst = p->star ? hex("#facc15") : K.trim;
@@ -177,5 +184,5 @@ static bool sk3Draw(const Skater *p, const Sk3Pose &P, const Kit &K, double s, b
           patch(q, 9, ring ? hex("#14171d") : hex("#c9ced6"), n); }
         if (g_portrait || g_lod > .8) nameBar("CHL", sc + n * (.005 * s) + u * (.12 * shh), r * -1.0, u, n, .36 * shh, hex("#f1f4f8"), .62 * sw);
         break; }
-      default: if (g_lod > .8) { V3 rt = norm(cross(n, u)); number(skNum(const_cast<Skater *>(p)), c + n * (.014 * s), rt, u, n, .17 * s, K.num); } break; } }
+      default: if (g_lod > .8) { V3 rt = norm(cross(n, u)); number(skNum(const_cast<Skater *>(p)), c + n * (.014 * s), rt, u, n, .17 * s, K.numSh); } break; } }
   return true; }

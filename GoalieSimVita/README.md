@@ -1773,7 +1773,7 @@ The big extras live beside the app instead of inside it, so the APK stays small.
 1. Unzip `CHL2026_pack.zip` into the game's data folder, so you end up with `/storage/emulated/0/CHL2026/pack/`. With GitHub's `CHL2026-pack.zip`, the files sit at the top of the zip, so unzip them into that `pack/` folder, replacing what's there.
 2. Restart the game.
 
-`log.txt` in the data folder says `data pack: pack 2 in use` when the game has found it. The game and the pack must match: a game that wants pack 2 won't use a pack 1, and the log says which it has (`pack version 1, this game needs 2`). Players then fall back to the simpler built-in look until the right pack is in.
+`log.txt` in the data folder says `data pack: pack 3 in use` when the game has found it. The game and the pack must match: a game that wants pack 3 won't use an older one, and the log says which it has (`pack version 2, this game needs 3`). Players then fall back to the simpler built-in look until the right pack is in.
 
 **What's in it:**
 
@@ -2073,3 +2073,31 @@ These need the new data pack: install it with the new APK (see "The data pack" a
   - a two-piece thumb with its lock, and a leather palm
   - The old glove was built in a box narrower than its own cuff, which left the cuff's sides open. The new one fits its box, so the game no longer draws a cuff of its own.
 - **Checks:** renders of the creator, the stance and skating (`skcloth`) for Florida, Buffalo and Vancouver, and a goal celebration. ASAN runs of `creator` and `skcloth` with the new pack are clean, and scoring is unchanged (561 in `games 150`).
+
+## More sweater styles, smaller gloves (data pack 3)
+Install the new data pack with this APK: pack 2 won't load.
+- **Every stripe set in narrow bands.** The hem's and the elbows' stripes are each cut in six narrow bands (about .8" each), the socks' in five, and the upper arm is a slot of its own. Every band can take any colour, so one cut makes many sweaters.
+- **Fourteen styles,** each written as a row of letters in `STYLES` (`sk_draw3d.cpp`): `J` the body, `S` the stripe, `T` the third colour, `D` dark, `K`/`L` a darker and lighter tone of the body.
+  - classic: three wide bands
+  - yoke: dark yoke edged in the stripe, dark forearms
+  - contrast yoke: the yoke in the stripe colour
+  - twin: two thin stripes with the body between
+  - wide band: one broad band
+  - bordered: a broad band edged in the third colour
+  - triple: a trim band between two stripes
+  - tonal: tones of the body's own colour, like a modern third sweater
+  - dark sleeves: dark sleeves striped in the body's colour
+  - shoulder caps: a dark yoke with no edge
+  - minimal: plain hem, one elbow band
+  - retro: thin, gap, broad, gap, thin
+  - yoke twin: a dark yoke with two thin stripes
+  - contrast sleeves: the sleeves in the stripe colour
+- **Which club gets which.** Florida is yoke and Vancouver classic. The rest follow a hash of their abbreviation, and half the clubs lead with their third colour instead of their stripe. Every pair of colours is checked, so a stripe, a yoke's edge or the laces never vanish into what's under them.
+- **Road whites.** These use the same style with the team's colours. A tonal style on white uses the stripe and third colours instead.
+- **Gloves.**
+  - The whole glove is 82% of its old size. The sleeve under the cuff is only about .14 round, so the cuff still covers it.
+  - Gloves are always the club's dark colour (its pants', else its sweater's, else near black). A black sweater's light-grey contrast colour no longer turns its gloves grey.
+- **The number and name on the back** now ride on the chest bone. When the player stands straighter than the crouch the pack is built in, as on the Be a Pro player screen, they stand off his back a little instead of sinking into it. In a game they sit as before.
+- **Shoulder numbers** take their colour from what's under them: the yoke where there is one, else the upper arm.
+- **New test:** `chl_host kits DIR` draws every club standing, eight to a page, home on top and road below, with each style's name.
+- **Checks:** `kits`, `skcloth` (Rangers), `creator` and `celeb` render as they should. ASAN runs of `kits`, `creator` and `skcloth` are clean, and scoring is unchanged (561 in `games 150`).

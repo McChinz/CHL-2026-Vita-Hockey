@@ -870,6 +870,16 @@ int main(int argc, char **argv) {
     ::mode = "pro"; screen = "main"; proDelete(1); return 0; }
   if (mode == "lookof") {   // chl_host lookof NAME: the look the game gives a player (with any looks.txt lines applied)
     Look L = lookOf(argc > 2 ? argv[2] : "x"); printf("skin %d face %s hair %s haircol %s brows %s structure %s expr %s eyes %s eyecol %s\n", L.skin + 1, faceName(L.face), hairName(L.hair), hairCName(L.hairC), browName(L.brow), buildName(L.build), exprName(L.expr), eyeName(L.eye), eyeCName(L.eyeC)); return 0; }
+  if (mode == "kits") {   // chl_host kits DIR: every club's sweater, standing - eight clubs a page, at home (top) and on the road
+    std::string dir = argc > 2 ? argv[2] : "."; state = ST_MENU; screen = "modes"; leagueInit(); for (int i = 0; i < 2; i++) { frameStep(true); plat_end_frame(); }
+    const int per = 8; const int nt = (int)TDP.size();
+    for (int pg = 0; pg * per < nt; pg++) { g_hostRaster = true; plat_begin_frame(0xff3b291e); ctx.fill(hex("#1f2633")); ctx.fillRect(0, 0, W, H);
+      for (int k = 0; k < per && pg * per + k < nt; k++) { const std::string ab = TDP[pg * per + k].ab;
+        for (int a = 0; a < 2; a++) { const double cx = W / (double)per * (k + .5), by = H * (a ? .97 : .48);
+          const char *st = sk3TeamPreview(cx, by, H * .42, ab, a == 1, a ? 3.0f : .35f, 10 + k, 1.3);
+          if (!a) { ctx.align(AL_CENTER); ctx.font(.03 * U); ctx.fill(hex("#f1f5f9")); ctx.fillText(ab, cx, H * .035); ctx.font(.02 * U); ctx.fill(hex("#94a3b8")); ctx.fillText(st, cx, H * .07); } } }
+      ctx.flush(); host_shot((dir + "/kits" + std::to_string(pg) + ".ppm").c_str()); }
+    return 0; }
   if (mode == "headturn") {   // chl_host headturn DIR: one bare head (face 0, bald) from the front round to the side, and a skater's in his helmet
     std::string dir = argc > 2 ? argv[2] : "."; state = ST_MENU; screen = "modes"; for (int i = 0; i < 2; i++) { frameStep(true); plat_end_frame(); }
     for (int pg = 0; pg < 2; pg++) { g_hostRaster = true; plat_begin_frame(0xff3b291e); ctx.fill(hex("#334155")); ctx.fillRect(0, 0, W, H);

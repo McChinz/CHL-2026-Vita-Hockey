@@ -812,7 +812,8 @@ static void drawNet(int side) {
 static const double SCL = 1.6, GSCL = 1.72, GHEAD = GSCL / 1.3 * 1.18;   // (a goalie: bigger than a skater - 6'2" and up, plus his gear. Drawn to the scale of the net (8.2 ft x 5.3 ft here, a third bigger than life) so he fills it like a real goalie does; was 1.38)
 // GHEAD: a goalie's head, scaled with his body (the mask is about a third of his shoulders' width)
 struct Kit { Col jersey, stripe, trim, pants, helm, skin, sock, glove, num;
-  Col yoke, yedge, forearm, cuff, collar, vneck, lace; int style = 0; };   // (the sweater's cut: kitDesign)
+  Col yoke, yedge, forearm, cuff, collar, vneck, lace, numSh; int style = 0;   // (the sweater's design: kitDesign)
+  Col mc[31]; };                                                                // (every colour slot of the pack's skater)
 double g_idleT = -1;            // (Be a Pro's player screen: the idle's clock; < 0 off)
 static bool g_prevBody = false;  // (that screen's skater: his face's build as the creator shows it)
 extern uint32_t g_previewShape;
@@ -823,24 +824,73 @@ static Col kitTrim(Col jersey, Col stripe, const Col *pal) {
   if (pal) for (int i = 2; i < 4; i++) if (apart(pal[i], jersey) && apart(pal[i], stripe)) return pal[i];
   if (pal) return stripe;   // (a club in two colours - red and white, blue and white - wears just the two)
   double lj = lum(jersey), ls = lum(stripe); return (lj > .78 || ls > .78) ? (lj < .3 || ls < .3 ? hex("#aab4c4") : hex("#1c2636")) : hex("#f4f6f9"); }
-// the sweater's cut, as NHL sweaters are (the pack's skater has each part as its own colour slot):
-//  0 classic  - the body's colour all over, striped at the elbows and the hem (Vancouver's skate sweater)
-//  1 yoke     - a dark yoke over the shoulders edged with a stripe, the collar and the forearms dark too (Florida's remix)
-//  2 contrast - the yoke in the stripe colour, edged with the third colour (a team whose stripe is white goes classic)
+// the sweater's design, as NHL sweaters are made. The pack's skater has each part as its own colour slot (the yoke and the
+// stripe on its edge, the collar and its V, the upper arm, six narrow bands at the hem and below the elbows, the forearm,
+// the cuff, five bands on the socks), and a style paints them. In a style each letter is a colour of the club's:
+//   J the body  S the stripe  T the trim (the third colour)  D dark (the club's dark, else near black)
+//   K a darker tone of the body  L a lighter one  W white
+// The hem's and the elbows' six bands read from the bottom (the hem's) and from the elbow down (the sleeve's)
+struct SweaterStyle { const char *nm, *hem, *elb, *sock; char yoke, yedge, upper, fore, cuff, collar, glove; };
+static const SweaterStyle STYLES[] = {
+  {"classic",          "SSTTSS", "SSTTSS", "STTTS", 'J', 'J', 'J', 'J', 'S', 'D', 'D'},   // three wide bands (Vancouver's skate sweater)
+  {"yoke",             "SSTTSS", "STTTTS", "SSTSS", 'D', 'S', 'J', 'D', 'D', 'D', 'D'},   // a dark yoke edged in the stripe, dark forearms (Florida's remix)
+  {"contrast yoke",    "TSSSST", "TSSSST", "TSSST", 'S', 'T', 'J', 'J', 'S', 'S', 'D'},   // the yoke in the stripe colour, edged in the trim
+  {"twin",             "JSJJSJ", "JSJJSJ", "SJJJS", 'J', 'J', 'J', 'J', 'S', 'S', 'D'},   // two thin stripes, the body between
+  {"wide band",        "JSSSSJ", "SSSSSS", "JSSSJ", 'J', 'J', 'J', 'J', 'J', 'S', 'D'},   // one broad band
+  {"bordered",         "TSSSST", "TSSSST", "TSSST", 'J', 'J', 'J', 'J', 'T', 'T', 'D'},   // a broad band edged in the trim
+  {"triple",           "SJTTJS", "SJTTJS", "SJTJS", 'J', 'J', 'J', 'J', 'S', 'D', 'D'},   // a trim band between two stripes, the body between them
+  {"tonal",            "LLKKLL", "LLKKLL", "LKKKL", 'K', 'L', 'J', 'K', 'K', 'K', 'D'},   // tones of the body's own colour (a modern third)
+  {"dark sleeves",     "SSJJSS", "SSJJSS", "SSJSS", 'J', 'J', 'D', 'D', 'S', 'D', 'D'},   // the sleeves dark, striped in the body's colour
+  {"shoulder caps",    "JJSSJJ", "SSJJSS", "JSSSJ", 'D', 'D', 'J', 'J', 'S', 'D', 'D'},   // a dark yoke without an edge, one thin hem stripe
+  {"minimal",          "JJJJJJ", "JSSSSJ", "JJSJJ", 'J', 'J', 'J', 'J', 'S', 'S', 'J'},   // plain at the hem, one band at the elbow
+  {"retro",            "SJSSJS", "SJSSJS", "SJSJS", 'J', 'J', 'J', 'J', 'S', 'S', 'D'},   // thin, gap, broad, gap, thin
+  {"yoke twin",        "JSJJSJ", "JSJJSJ", "SJJJS", 'D', 'S', 'J', 'J', 'D', 'D', 'D'},   // a dark yoke, two thin stripes
+  {"contrast sleeves", "SSTTSS", "TTJJTT", "STTTS", 'J', 'J', 'S', 'S', 'T', 'S', 'S'},   // the sleeves in the stripe colour
+};
+static const int NSTYLES = (int)(sizeof STYLES / sizeof STYLES[0]);
+static uint32_t kitHash(const std::string &ab) { uint32_t h = 2166136261u; for (char c : ab) h = (h ^ (uint8_t)c) * 16777619u; return h; }
 static int kitStyleOf(const std::string &ab) {
   if (ab == "FLA") return 1; if (ab == "VAN") return 0;
-  uint32_t h = 2166136261u; for (char c : ab) h = (h ^ (uint8_t)c) * 16777619u; return (int)(h % 3); }
-static void kitDesign(Kit &k, int style) {
-  auto apart = [](Col a, Col b) { return std::fabs(lum(a) - lum(b)) > .12 || std::fabs(a.r - b.r) + std::fabs(a.g - b.g) + std::fabs(a.b - b.b) > 110; };
-  if (style == 2 && lum(k.stripe) > .8) style = 0;
-  k.style = style;
-  // (style 1's yoke: the club's dark colour, else near black)
-  if (style == 1) { k.yoke = apart(k.pants, k.jersey) ? k.pants : lum(k.jersey) > .2 ? hex("#141821") : shade(k.stripe, -.2); k.yedge = apart(k.stripe, k.yoke) ? k.stripe : k.trim; k.forearm = k.yoke; k.cuff = k.yoke; k.collar = k.yoke; }
-  else if (style == 2) { k.yoke = k.stripe; k.yedge = apart(k.trim, k.yoke) && apart(k.trim, k.jersey) ? k.trim : k.jersey; k.forearm = k.jersey; k.cuff = k.stripe; k.collar = k.stripe; }
-  else { k.yoke = k.yedge = k.forearm = k.jersey; k.cuff = k.stripe; k.collar = apart(k.pants, k.jersey) ? k.pants : k.stripe; }
+  return (int)(kitHash(ab) % NSTYLES); }
+static bool kitApart(Col a, Col b) { return std::fabs(lum(a) - lum(b)) > .12 || std::fabs(a.r - b.r) + std::fabs(a.g - b.g) + std::fabs(a.b - b.b) > 110; }
+// swapST: the club's stripe and trim the other way round (more variety: some clubs lead with their third colour)
+static void kitDesign(Kit &k, int style, bool swapST = false) {
+  style = ((style % NSTYLES) + NSTYLES) % NSTYLES; k.style = style; const SweaterStyle &S = STYLES[style];
+  const Col J = k.jersey; const bool light = lum(J) > .8;
+  Col St = k.stripe, Tr = k.trim;
+  if (swapST && kitApart(Tr, J)) std::swap(St, Tr);
+  if (!kitApart(St, J)) St = lum(J) > .5 ? hex("#141821") : hex("#f4f6f8");               // (a stripe you can see)
+  if (!kitApart(Tr, J) || !kitApart(Tr, St)) Tr = lum(St) > .5 ? shade(St, -.38) : shade(St, .42);
+  const Col D = kitApart(k.pants, J) ? k.pants : lum(J) > .2 ? hex("#141821") : shade(St, -.2);
+  auto C = [&](char t) -> Col {
+    if (light && (t == 'K' || t == 'L')) t = t == 'K' ? 'S' : 'T';                         // (tones of a white road sweater: its colours instead)
+    switch (t) { case 'S': return St; case 'T': return Tr; case 'D': return D; case 'W': return hex("#f4f6f8");
+      case 'K': return lum(J) < .12 ? shade(J, .3) : shade(J, -.3); case 'L': return lum(J) > .7 ? shade(J, -.16) : shade(J, .26); default: return J; } };
+  k.stripe = St; k.trim = Tr;
+  k.yoke = C(S.yoke); k.yedge = C(S.yedge); k.forearm = C(S.fore); k.cuff = C(S.cuff); k.collar = C(S.collar);
+  // the gloves: the club's dark colour (its pants', else its sweater's, else near black), or a style's own where it's dark enough
+  const Col gDark = lum(k.pants) < .45 ? k.pants : lum(J) < .45 ? J : hex("#141821");
+  k.glove = S.glove == 'D' ? gDark : C(S.glove);
+  if (!kitApart(k.yedge, k.yoke) && kitApart(k.yoke, J)) k.yedge = kitApart(St, k.yoke) ? St : kitApart(Tr, k.yoke) ? Tr : J;   // (an edge you can see)
+  if (lum(k.glove) > .62) k.glove = gDark;                                                 // (no white or grey gloves)
+  const Col upper = C(S.upper);
   // the collar's V: on a yoked sweater an insert of the body's colour laced in the collar's; else the collar's own colour
-  if (style) { k.vneck = k.jersey; k.lace = k.collar; } else { k.vneck = k.collar; k.lace = apart(k.stripe, k.collar) ? k.stripe : lum(k.collar) > .55 ? hex("#1b2230") : hex("#f1f4f8"); } }
-static Kit kitOf(int team) { if (g_kitOv) return *g_kitOv; Team &T = SK->T[team]; Kit k; k.jersey = T.col; k.stripe = T.stripe; double lj = lum(T.col), ls = lum(T.stripe);
+  const bool yoked = kitApart(k.yoke, J);
+  if (yoked) { k.vneck = J; k.lace = k.collar; } else { k.vneck = k.collar; k.lace = kitApart(St, k.collar) ? St : lum(k.collar) > .55 ? hex("#1b2230") : hex("#f1f4f8"); }
+  if (!kitApart(k.lace, k.vneck)) k.lace = lum(k.vneck) > .55 ? hex("#1b2230") : hex("#f1f4f8");
+  // the shoulder numbers: on the yoke where there is one, else on the upper arm
+  const Col under = yoked ? k.yoke : upper; k.numSh = lum(under) > .55 ? hex("#16202e") : hex("#f8fafc");
+  // every slot, as the pack numbers them (tools/make_skater.py MAT)
+  Col *m = k.mc; m[0] = J; m[1] = St; m[2] = Tr; m[3] = k.pants; m[4] = k.sock; m[5] = k.collar; m[6] = St; m[7] = Col(22, 24, 30, 1);
+  m[8] = k.yoke; m[9] = k.yedge; m[10] = k.forearm; m[11] = k.cuff; m[12] = k.vneck; m[13] = upper;
+  for (int i = 0; i < 6; i++) { m[14 + i] = C(S.hem[i]); m[20 + i] = C(S.elb[i]); }
+  for (int i = 0; i < 5; i++) m[26 + i] = C(S.sock[i]); }
+static Kit kitFor(const std::string &ab, Col col, Col stripe, bool awayKit);
+static Kit kitOf(int team) { if (g_kitOv) return *g_kitOv; const Team &T = SK->T[team]; return kitFor(T.ab, T.col, T.stripe, T.awayKit); }
+// a club's kit from its abbreviation and colours (home, or the white road sweater)
+static Kit kitFor(const std::string &ab, Col col, Col stripe, bool awayKit) {
+  struct { std::string ab; Col col, stripe; bool awayKit; } T{ab, col, stripe, awayKit};
+  Kit k; k.jersey = T.col; k.stripe = T.stripe; double lj = lum(T.col), ls = lum(T.stripe);
   Col pal[4]; const bool hasPal = teamPal(T.ab, pal); k.trim = kitTrim(T.col, T.stripe, hasPal ? pal : nullptr);   // the third colour of the kit
   // NHL style: pants, helmet and gloves in the club's dark colour (black or navy where it has one: Boston, Pittsburgh,
   // Chicago...), else in the jersey's own colour (red for Detroit, blue for Toronto); the gloves cuffed in the stripe
@@ -852,7 +902,7 @@ static Kit kitOf(int team) { if (g_kitOv) return *g_kitOv; Team &T = SK->T[team]
     Col dark = lj <= ls ? T.col : T.stripe, other = lj <= ls ? T.stripe : T.col; if (lum(dark) > .6) dark = shade(dark, -.45);
     k.jersey = hex("#f4f6f9"); k.stripe = dark; k.trim = lum(other) > .8 ? (hasPal && lum(pal[3]) < .8 && std::fabs(lum(pal[3]) - lum(dark)) > .08 ? pal[3] : shade(dark, .25)) : other; k.sock = hex("#f4f6f9"); k.num = dark;
     if (lj > .78) { k.pants = shade(dark, -.35); k.helm = shade(dark, -.1); k.glove = shade(dark, -.25); } }
-  kitDesign(k, kitStyleOf(T.ab)); return k; }
+  kitDesign(k, kitStyleOf(T.ab), (kitHash(T.ab) >> 9) & 1); return k; }
 // a skate: boot, toe cap, tongue, the white holder and the steel
 // the finer skate (Android, up close): a sculpted boot - rounded heel cup, the ankle collar, the instep sloping down
 // to a capped toe - a padded tongue standing up out of it, laces criss-crossed up the front, the white plastic holder
@@ -2228,7 +2278,7 @@ static Kit portKit(Col jersey, Col stripe, Col skin, int style = -1) {
   Col dk = lj > .78 ? shade(stripe, -.3) : shade(jersey, -.1); if (hasPal) { double best = .2; for (int i = 0; i < 4; i++) { double l = lum(pal[i]); if (l < best) { best = l; dk = pal[i]; } } }
   if (lum(dk) < .06) dk = hex("#15181f");
   K.pants = dk; K.helm = shade(dk, .06); K.skin = skin; K.sock = jersey; K.glove = dk; K.num = lj > .6 ? hex("#16202e") : hex("#f8fafc");
-  if (style < 0) { uint32_t h = (uint32_t)(jersey.r * 7 + jersey.g * 13 + stripe.b * 29 + stripe.r * 3); style = (int)(h % 3); }
+  if (style < 0) { uint32_t h = (uint32_t)(jersey.r * 7 + jersey.g * 13 + stripe.b * 29 + stripe.r * 3); style = (int)(h % NSTYLES); }
   kitDesign(K, style); return K;
 }
 void sk3Portrait(std::vector<PortTri> &out, Col jersey, Col stripe, Col skin, bool goalie, int pose, bool rightShot, const std::string &nm, float turn) {
@@ -2264,6 +2314,7 @@ void sk3Portrait(std::vector<PortTri> &out, Col jersey, Col stripe, Col skin, bo
 
 // Be a Pro's player screen: the whole skater, in full kit and his own look, standing at ease (t: the idle's clock,
 // seconds), turned yaw from facing the camera; hgt: how tall he stands on screen, his skates at (cx, by)
+static const Kit *g_prevKit = nullptr;   // (sk3TeamPreview: a club's kit for the preview, not your sweater)
 void sk3SkaterPreview(double cx, double by, double hgt, const Look &L, Col jersey, Col stripe, int num, const std::string &nm, bool rightShot, float yaw, double t, const float *clip) {
   texInit(); portTexInit();
   auto C3s = C3; bool gg = g_gpu, gt = g_tex, pr = g_portrait, rf = g_refl; int bf = g_buf; double ld = g_lod;
@@ -2273,7 +2324,7 @@ void sk3SkaterPreview(double cx, double by, double hgt, const Look &L, Col jerse
   { V3 d0 = V3{0, 0, 0} - e; double cz = dot(d0, f); C3.sx = cx; C3.sy = by + dot(d0, u) / cz * C3.F; }   // (his skates on by)
   bool gpu = plat_gpu3d(); g_gpu = true; g_tex = true; g_portrait = true; g_refl = false; g_buf = 3; g_lod = 1;
   for (auto &b : GB) b.clear(); GA.clear(); GL_HEAD.clear(); GL_HEADO.clear();
-  Col skin = skinTone(L.skin); Kit K = portKit(jersey, stripe, skin, 1); g_kitOv = &K;   // (your sweater: the yoke cut)
+  Col skin = skinTone(L.skin); Kit K = g_prevKit ? *g_prevKit : portKit(jersey, stripe, skin, 1); K.skin = skin; g_kitOv = &K;   // (your sweater: the yoke cut)
   Skater p; p.team = 0; p.x = 0; p.y = 0; p.ang = yaw; p.nm = nm; p.sh = rightShot ? 'R' : 'L'; p.skin = skin; p.num = num;
   p.face = L.face; p.hair = L.hair; p.hairC = L.hairC; p.brow = L.brow; p.build = L.build; p.expr = L.expr; p.eye = L.eye; p.eyeC = L.eyeC;
   double it0 = g_idleT; g_idleT = t; g_prevBody = true; drawSkater3(&p); g_prevBody = false; g_idleT = it0; g_kitOv = nullptr;
@@ -2300,6 +2351,14 @@ void sk3SkaterPreview(double cx, double by, double hgt, const Look &L, Col jerse
   for (auto &b : GB) b.clear(); GA.clear(); GL_HEAD.clear(); GL_HEADO.clear(); for (int k = 0; k < 2; k++) { GL_LOGO[k].clear(); GL_ICELOGO[k].clear(); } GL_ADD.clear(); GL_POST.clear();
   g_portrait = pr; g_refl = rf; g_buf = bf; g_lod = ld; C3 = C3s; g_gpu = gg; g_tex = gt;
 }
+
+// a club's skater, standing at ease in its home or road sweater (tests: every club's kit side by side). Returns its style's name
+const char *sk3TeamPreview(double cx, double by, double hgt, const std::string &ab, bool away, float yaw, int num, double t) {
+  Col pal[4]; if (!teamPal(ab, pal)) return "";
+  Kit K = kitFor(ab, pal[0], pal[1], away); g_prevKit = &K;
+  Look L; L.face = (int)(kitHash(ab) % 6); L.skin = (int)(kitHash(ab) >> 4) % 4;
+  sk3SkaterPreview(cx, by, hgt, L, K.jersey, K.stripe, num, ab, (kitHash(ab) >> 7) & 1, yaw, t, nullptr); g_prevKit = nullptr;
+  return STYLES[K.style].nm; }
 
 // the Be a Pro creator's bust: his head (the full face picture, hair, no helmet unless asked) on a jersey's shoulders,
 // turning on a stand. Drawn straight to the GPU over the 2D under it (the vita build); elsewhere sorted and drawn in 2D

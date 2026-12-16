@@ -232,6 +232,7 @@ extern Look g_meLook; extern bool g_meLookOn;   // the user's skater in a Be a P
 void sk3HeadPreview(double cx, double cy, double hgt, const Look &L, float yaw, bool helmet, Col helm, const float *clip = nullptr);   // clip: x, y, w, h it stays inside
 // Be a Pro's player screen: the whole skater standing at ease (t: the idle's clock in seconds), his skates at (cx, by)
 void sk3SkaterPreview(double cx, double by, double hgt, const Look &L, Col jersey, Col stripe, int num, const std::string &nm, bool rightShot, float yaw, double t, const float *clip = nullptr);
+const char *sk3TeamPreview(double cx, double by, double hgt, const std::string &ab, bool away, float yaw, int num, double t);   // (tests)
 int skNum(Skater *p);
 void skFaceoff(double x, double y);
 // pad state the engine reads this frame (set by main)
