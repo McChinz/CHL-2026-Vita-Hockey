@@ -4,7 +4,7 @@
 #pragma once
 #include <string>
 #include <vector>
-static const int PACK_VERSION = 1;     // the pack this build reads (pack/pack.txt: "CHL2026 PACK 1")
+static const int PACK_VERSION = 2;     // the pack this build reads (pack/pack.txt: "CHL2026 PACK 2"; 2: the sweater cut with a yoke and collar V, the new gloves)
 bool packOn();                         // a pack of the right version is there (and this platform uses it)
 bool packRead(const std::string &name, std::string &out);            // a file from the pack
 bool packImage(const std::string &name, int &w, int &h, std::vector<unsigned char> &rgba);   // a PNG from the pack

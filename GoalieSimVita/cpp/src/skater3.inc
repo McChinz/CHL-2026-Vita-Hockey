@@ -131,31 +131,23 @@ static bool sk3Draw(const Skater *p, const Sk3Pose &P, const Kit &K, double s, b
     dqSkin4(dq, v.b, v.w, V3{v.p[0] * (float)s, v.p[1] * (float)s, v.p[2] * (float)s}, V3{v.n[0], v.n[1], v.n[2]}, Pw[i], n); Nw[i] = norm(n);
     if (v.lo) Pw[i] = Pw[i] + sway * (v.lo / 255.f);
     Lt l = lightAt(Nw[i]); const float ao = v.ao / 255.f; l.k *= ao; l.s *= ao; Lv[i] = l; }
-  const Col MC[8] = {K.jersey, K.stripe, K.trim, K.pants, K.sock, K.trim, K.stripe, Col(22, 24, 30, 1)};
+  const Col MC[13] = {K.jersey, K.stripe, K.trim, K.pants, K.sock, K.collar, K.stripe, Col(22, 24, 30, 1), K.yoke, K.yedge, K.forearm, K.cuff, K.vneck};
   for (size_t t = 0; t < L.mat.size(); t++) { const uint32_t a = L.t[t * 3], b = L.t[t * 3 + 1], c = L.t[t * 3 + 2];
     const V3 nn = Nw[a] + Nw[b] + Nw[c]; if (!g_keep && dot(cross(Pw[b] - Pw[a], Pw[c] - Pw[a]), Pw[a] - C3.e) > 0) continue;   // (culled by the triangle's own facing: by its corners' smooth normals, edge-on ones vanished - holes along every outline)
-    const Col &col = MC[std::min<int>(L.mat[t], 7)];
+    const Col &col = MC[std::min<int>(L.mat[t], 12)];
     striV(Pw[a], Pw[b], Pw[c], litV(col, Lv[a]), litV(col, Lv[b]), litV(col, Lv[c]), nn); }
   // the rigid gear: a mesh in its own frame (mirrored for the right side: y flips)
-  // (noCuff: leave out the glove's cuff - the pack built it in a box narrower than it is, so its sides were cut off and
-  // it showed as open slivers round the wrist. It's drawn below instead, round and closed)
-  auto rigid = [&](const SkRigid &R, const M3 &fr, double sc, bool mirror, const Col *cols, int ncol, float gloss, bool noCuff = false) {
+  auto rigid = [&](const SkRigid &R, const M3 &fr, double sc, bool mirror, const Col *cols, int ncol, float gloss) {
     g_gloss = gloss; static std::vector<V3> W, N; static std::vector<uint32_t> C; W.resize(R.v.size()); N.resize(R.v.size());
     const float my = mirror ? -1.f : 1.f;
     for (size_t i = 0; i < R.v.size(); i++) { const V3 q = R.v[i], n = R.n[i]; W[i] = fr.ap(V3{q.x, q.y * my, q.z} * sc); N[i] = norm(fr.dir(V3{n.x, n.y * my, n.z})); }
     for (size_t t = 0; t < R.mat.size(); t++) { uint32_t a = R.t[t * 3], b = R.t[t * 3 + 1], c = R.t[t * 3 + 2]; if (mirror) std::swap(b, c);
-      if (noCuff && R.v[a].x < -.19f && R.v[b].x < -.19f && R.v[c].x < -.19f) continue;
       const V3 nn = N[a] + N[b] + N[c]; if (!g_keep && dot(cross(W[b] - W[a], W[c] - W[a]), W[a] - C3.e) > 0) continue;
       const Col &col = cols[std::min<int>(R.mat[t], ncol - 1)];
       striV(W[a], W[b], W[c], litV(col, lightAt(N[a]), R.ao[a] / 255.f), litV(col, lightAt(N[b]), R.ao[b] / 255.f), litV(col, lightAt(N[c]), R.ao[c] / 255.f), nn); } };
   const int gl = std::min<int>((int)M.glove.size() - 1, li == 0 ? 0 : li == 1 ? 1 : 2), sg_ = std::min<int>((int)M.skate.size() - 1, gl);
   { const Col GC[4] = {K.glove, lum(K.glove) > .7 ? K.stripe : K.trim, K.stripe, Col(176, 150, 112, 1)};
-    for (int k = 0; k < 2; k++) rigid(M.glove[(size_t)gl], P.hand[k], s, P.handFlip[k], GC, 4, .18f, true); (void)handSide0;
-    // the cuff, as on an NHL glove: the glove's colour, a stripe round it, a roll of the trim at its mouth - round, wide
-    // enough to go over the sleeve, a little wider toward its mouth, its end closed
-    g_gloss = .18f; const int cn = gl == 0 ? 14 : gl == 1 ? 10 : 7;
-    for (int k = 0; k < 2; k++) { const M3 &h = P.hand[k]; auto C = [&](double x) { return h.ap(V3{(float)(x * s), 0, (float)(.025 * s)}); };
-      tube(C(-.15), C(-.3), .198 * s, .206 * s, GC[0], cn, false); tube(C(-.3), C(-.37), .206 * s, .212 * s, GC[2], cn, false); tube(C(-.37), C(-.45), .212 * s, .228 * s, GC[1], cn, true); } }
+    for (int k = 0; k < 2; k++) rigid(M.glove[(size_t)gl], P.hand[k], s, P.handFlip[k], GC, 4, .18f); (void)handSide0; }
   { const Col SC[5] = {Col(28, 30, 36, 1), Col(236, 238, 242, 1), Col(190, 198, 208, 1), Col(222, 226, 232, 1), Col(70, 74, 82, 1)};
     for (int k = 0; k < 2; k++) rigid(M.skate[(size_t)sg_], P.foot[k], s, k == 1, SC, 5, .55f); }
   g_gloss = g0;
@@ -174,8 +166,16 @@ static bool sk3Draw(const Skater *p, const Sk3Pose &P, const Kit &K, double s, b
         break; }
       case 1: number(skNum(const_cast<Skater *>(p)), c, r, u, n, .42 * s, K.num); break;
       case 2: nameBar(p->nm, c, r, u, n, .15 * s, K.num, .82 * s); break;
-      case 3: { V3 o = c + n * (.008 * s);
-        V3 a = o + u * (.06 * s) - r * (.1 * s), b = o + u * (.06 * s) + r * (.1 * s), cc = o - u * (.1 * s); V3 tri[3] = {a, b, cc}; patch(tri, 3, K.trim, n);
-        V3 o2 = o + n * (.004 * s), a2 = o2 + u * (.06 * s) - r * (.06 * s), b2 = o2 + u * (.06 * s) + r * (.06 * s), c2 = o2 - u * (.045 * s); V3 t2[3] = {a2, b2, c2}; patch(t2, 3, K.stripe, n); break; }
+      case 3: {   // the V of the collar: the league's shield at its top, its lace crossed in an X below
+        const Col lace = K.lace;
+        V3 o = c + n * (.006 * s) - u * (.075 * s); const double lw = .011 * s, lh = .048 * s, lx = .042 * s;
+        for (int e = -1; e <= 1; e += 2) { V3 a0 = o - r * (e * lx) - u * lh, a1 = o + r * (e * lx) + u * lh, sd = norm(a1 - a0), w = norm(cross(n, sd)) * lw; V3 q[4] = {a0 - w, a0 + w, a1 + w, a1 - w}; patch(q, 4, lace, n); }
+        // the shield: silver rim, black field, CHL across it (front-on, so it reads the right way round: see nameBar)
+        static const float SH[9][2] = {{-.5f, .46f}, {0, .5f}, {.5f, .46f}, {.49f, .05f}, {.42f, -.22f}, {.24f, -.41f}, {0, -.5f}, {-.24f, -.41f}, {-.42f, -.22f}};   // (convex: patch fans it)
+        const V3 sc = c + n * (.01 * s) + u * (.025 * s); const double sw = .08 * s, shh = .095 * s;
+        for (int ring = 0; ring < 2; ring++) { const double k = ring ? .8 : 1; V3 q[9]; for (int i = 0; i < 9; i++) q[i] = sc + n * (ring * .002 * s) + r * (SH[i][0] * sw * k) + u * (SH[i][1] * shh * k);
+          patch(q, 9, ring ? hex("#14171d") : hex("#c9ced6"), n); }
+        if (g_portrait || g_lod > .8) nameBar("CHL", sc + n * (.005 * s) + u * (.12 * shh), r * -1.0, u, n, .36 * shh, hex("#f1f4f8"), .62 * sw);
+        break; }
       default: if (g_lod > .8) { V3 rt = norm(cross(n, u)); number(skNum(const_cast<Skater *>(p)), c + n * (.014 * s), rt, u, n, .17 * s, K.num); } break; } }
   return true; }

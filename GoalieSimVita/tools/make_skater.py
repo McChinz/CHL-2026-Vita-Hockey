@@ -14,9 +14,9 @@ What's in him:
   KIT     the hem's three stripes, the sleeve stripes below the elbow and the cuff, the collar, the sock stripes and the
           pants' leg hem cut into the surface along their exact lines, and the colour of every triangle
   CLOTH   how loose each point is (the hem, the sleeves under the arm): the game sways them with the skater's motion
-  GEAR    rigid pieces with their own frames: the glove (cuff, gauntlet, the fist closed round the shaft with its finger
-          rolls and thumb) and the skate (boot with toe cap, heel cup, tendon guard, tongue and laces, the white holder
-          and the steel)
+  GEAR    rigid pieces with their own frames: the glove (a flared cuff with its roll, the backhand in padded pieces,
+          four finger rolls in three pieces closed round the shaft, the thumb and its lock, the palm) and the skate (boot
+          with toe cap, heel cup, tendon guard, tongue and laces, the white holder and the steel)
 Units: the game's player size s (1 = 1.6 ft); the bind pose's feet at the origin, x forward, y to his left, z up.
 Usage: imported by make_pack.py (build), or  python3 tools/make_skater.py OUTDIR
 """
@@ -238,7 +238,26 @@ def owner(V, D, names, F_):
     return own
 
 # ------------------------------------------------------------------ materials
-MAT = {'jersey': 0, 'stripe': 1, 'trim': 2, 'pants': 3, 'sock': 4, 'collar': 5, 'pantstrim': 6, 'inner': 7}
+MAT = {'jersey': 0, 'stripe': 1, 'trim': 2, 'pants': 3, 'sock': 4, 'collar': 5, 'pantstrim': 6, 'inner': 7,
+       'yoke': 8, 'yokeedge': 9, 'forearm': 10, 'cuff': 11, 'vneck': 12}
+# the sweater's design, as NHL sweaters are cut (the game colours each part per team: a yoke and dark forearms in one
+# style, the body's colour in another): chest-frame heights. The yoke's edge: Y0 at the front's middle, lower over the
+# shoulders and down the upper arm, higher across the back (over the nameplate); a stripe just under it. The collar,
+# with a V notched down the front: its insert (the body's colour on a yoked sweater) holds the league's shield and the laces
+Y0, YEDGE, COLLAR_Z = 1.1, .055, 1.37
+HEM_TH = [-.27, -.2, -.11, -.04]                         # body | stripe | trim | stripe, up from the hem (1.3", 1.7", 1.3")
+SLV_TH = [1.08, 1.24, 1.42, 1.58, 1.88]                  # (along the arm, 1 at the elbow) stripe | trim | stripe | forearm | cuff
+def yoke_scalar(V, F_):
+    """>= Y0 on the yoke: the chest frame's height, raised .2 over the shoulders and arms, lowered .11 across the back
+    (so the yoke's edge runs well above the crest, down a third of the upper arm, and over the nameplate behind)"""
+    q = loc(V, *F_['CHEST']); xc, yc, zc = q[:, 0], q[:, 1], q[:, 2]
+    sides = smooth01((np.abs(yc) - .25) / .4); back = smooth01(-xc / .2) * (1 - smooth01((np.abs(yc) - .3) / .25))
+    return zc + .2 * sides - .11 * back
+VDIP, VW = .25, .15
+def collar_scalar(V, F_):
+    """>= COLLAR_Z on the collar and its V: the chest frame's height, with a V notched VDIP down the front"""
+    q = loc(V, *F_['CHEST']); xc, yc, zc = q[:, 0], q[:, 1], q[:, 2]
+    return zc + VDIP * np.clip(1 - np.abs(yc) / VW, 0, 1) * smooth01(xc / .1)
 def build(S, vox):
     t0 = time.time(); ps = parts(S); F_ = bone_frames(S)
     pts = np.array([S[k] for k in ('HC', 'T0', 'NK', 'SHL', 'SHR', 'GRL', 'GRR', 'AL', 'AR')]); lo = pts.min(0) - .45; hi = pts.max(0) + .45
@@ -294,16 +313,24 @@ def build(S, vox):
         under = np.clip(-(V[m] - (SH + EL) / 2) @ (Rc @ [0, 0, 1.0]) / .2, 0, 1)
         loose[m] = .35 * under * smooth01(1 - np.abs(f[m] - (10 + (0 if nm == 'L' else 10) + .5)) / .5)
     for _ in range(3): loose = .5 * loose + .5 * (L @ loose)
-    # cut the stripes in
-    TH = [-.25, -.2, -.155, -.11, 1.37] + [o + x for o in (10, 20) for x in (1.22, 1.3, 1.38, 1.46, 1.88)] + [o + x for o in (30, 40) for x in (.56, .62)] + [o + x for o in (50, 60) for x in (.3, .37, .42, .49)]
+    # cut the yoke's edge (and its stripe) and the collar in, along their own lines; then the stripes
+    gy = yoke_scalar(V, F_); gc = collar_scalar(V, F_)
+    attrs = [vnormals(V, F), bi[:, 0].astype(float), bi[:, 1].astype(float), bi[:, 2].astype(float), bi[:, 3].astype(float), bw[:, 0], bw[:, 1], bw[:, 2], bw[:, 3], regn.astype(float), loose, seam.astype(float)]
+    def cut(V, F, attrs, sc, TH, regs):
+        rg = list(attrs[9]); sm = list(attrs[11]); n0 = len(rg)
+        def ok(t, k): return k >= n0 or (sm[k] < .5 and int(round(rg[k])) in regs)
+        return split_by(V, F, attrs, sc, TH, ok, disc=(1, 2, 3, 4, 9, 11))
+    V, (*attrs, f, gc), gy, F = cut(V, F, attrs + [f, gc], gy, [Y0 - YEDGE, Y0], (1, 3, 4))
+    V, (*attrs, f, gy), gc, F = cut(V, F, attrs + [f, gy], gc, [COLLAR_Z], (1,))
+    TH = HEM_TH + [o + x for o in (10, 20) for x in SLV_TH] + [o + x for o in (30, 40) for x in (.56, .62)] + [o + x for o in (50, 60) for x in (.3, .37, .42, .49)]
     def group(t): return (1,) if t < 5 else (3, 4) if t < 28 else (5, 6) if t < 48 else (7, 8)
-    rg = list(regn); sm = list(seam)
+    rg = list(attrs[9]); sm = list(attrs[11])
     def ok(t, k):
         if k >= len(rg): return True
-        if sm[k]: return False
-        return rg[k] in group(t)
-    attrs = [vnormals(V, F), bi[:, 0].astype(float), bi[:, 1].astype(float), bi[:, 2].astype(float), bi[:, 3].astype(float), bw[:, 0], bw[:, 1], bw[:, 2], bw[:, 3], regn.astype(float), loose]
-    V2, (N2, b0, b1, b2, b3, w0, w1, w2, w3, rgv, lo2), f2, F2 = split_by(V, F, attrs, f, TH, ok, disc=(1, 2, 3, 4, 9))
+        if sm[k] > .5: return False
+        return int(round(rg[k])) in group(t)
+    seam = attrs[11] > .5
+    V2, (N2, b0, b1, b2, b3, w0, w1, w2, w3, rgv, lo2, _sm, gy2, gc2), f2, F2 = split_by(V, F, attrs + [gy, gc], f, TH, ok, disc=(1, 2, 3, 4, 9, 11))
     N2 = nrm(N2); bi2 = np.stack([b0, b1, b2, b3], 1).round().astype(int); bw2 = np.stack([w0, w1, w2, w3], 1); bw2 /= np.maximum(bw2.sum(1, keepdims=True), 1e-9)
     rgv = np.round(rgv).astype(int)
     seamF = np.concatenate([seam, np.zeros(len(V2) - len(seam), bool)])[F2]
@@ -312,12 +339,18 @@ def build(S, vox):
     cen = (fv * sel).sum(1) / np.maximum(sel.sum(1), 1)
     mat = np.full(len(F2), MAT['jersey'])
     j = creg == 1
-    mat[j & (cen < -.25)] = MAT['jersey']; mat[j & (cen >= -.25) & (cen < -.2)] = MAT['stripe']; mat[j & (cen >= -.2) & (cen < -.155)] = MAT['trim']
-    mat[j & (cen >= -.155) & (cen < -.11)] = MAT['stripe']; mat[j & (cen >= 1.37)] = MAT['collar']
+    a, b_, c_, d_ = HEM_TH
+    mat[j & (cen >= a) & (cen < b_)] = MAT['stripe']; mat[j & (cen >= b_) & (cen < c_)] = MAT['trim']; mat[j & (cen >= c_) & (cen < d_)] = MAT['stripe']
     for o in (10, 20):
-        m = (creg >= 3) & (creg <= 4) & (cen > o - 2) & (cen < o + 8); p = cen - o
-        mat[m & (p >= 1.22) & (p < 1.3)] = MAT['stripe']; mat[m & (p >= 1.3) & (p < 1.38)] = MAT['trim']; mat[m & (p >= 1.38) & (p < 1.46)] = MAT['stripe']
-        mat[m & (p >= 1.88)] = MAT['trim']
+        m = (creg >= 3) & (creg <= 4) & (cen > o - 2) & (cen < o + 8); p = cen - o; s0_, s1_, s2_, s3_, s4_ = SLV_TH
+        mat[m & (p >= s0_) & (p < s1_)] = MAT["stripe"]; mat[m & (p >= s1_) & (p < s2_)] = MAT["trim"]; mat[m & (p >= s2_) & (p < s3_)] = MAT["stripe"]
+        mat[m & (p >= s3_) & (p < s4_)] = MAT["forearm"]; mat[m & (p >= s4_)] = MAT["cuff"]
+    # the yoke and its stripe (over the body's colour only: never the bands), then the collar over everything
+    cg = gy2[F2].mean(1); cc = gc2[F2].mean(1); up = (creg == 1) | (creg == 3) | (creg == 4)
+    mat[up & (mat == MAT['jersey']) & (cg >= Y0)] = MAT['yoke']; mat[up & (mat == MAT['jersey']) & (cg >= Y0 - YEDGE) & (cg < Y0)] = MAT['yokeedge']
+    mat[j & (cc >= COLLAR_Z)] = MAT['collar']
+    cz_ = (V2[F2].mean(1) - F_['CHEST'][0]) @ F_['CHEST'][1][:, 2]          # (the chest frame's own height)
+    mat[j & (cc >= COLLAR_Z) & (cz_ < COLLAR_Z - .03)] = MAT['vneck']
     mat[creg == 2] = MAT['pants']
     for o in (30, 40):
         m = (creg >= 5) & (creg <= 6) & (cen > o - 3) & (cen < o + 3); p = cen - o
@@ -355,34 +388,58 @@ def anchors(S, lod):
         p, n = ray_hit(ps, o, d); u = nrm(upv - n * (upv @ n)); r = nrm(np.cross(u, n))
         k = int(np.argmin(np.linalg.norm(lod['V'] - p, axis=1))); out.append((kind, lod['bi'][k], lod['bw'][k], p, n, r, u))
     tor = lambda q: Oc + Rc @ np.asarray(q, float)
-    put(0, tor([0, 0, .72]), fx, up); put(1, tor([0, 0, .68]), -fx, up); put(2, tor([0, 0, 1.0]), -fx, up); put(3, tor([0, 0, 1.25]), fx, up)
+    put(0, tor([0, 0, .72]), fx, up); put(1, tor([0, 0, .62]), -fx, up); put(2, tor([0, 0, .965]), -fx, up); put(3, tor([0, 0, 1.27]), fx, up)
     for k, nm in enumerate('LR'):
         sg = 1 if nm == 'L' else -1; SH, EL = S['SH' + nm], S['EL' + nm]; c = SH + (EL - SH) * .42; du = nrm(EL - SH)
         out_d = nrm(np.cross(du, [1.0, 0, 0]) * -sg); put(4 + k, c, out_d, du * -1)
     return out
 
 # ------------------------------------------------------------------ the gear: glove and skate (rigid, their own frames)
+def _rrect(y, z, hy, hz, rc):
+    qy = np.abs(y) - (hy - rc); qz = np.abs(z) - (hz - rc)
+    return np.sqrt(np.maximum(qy, 0) ** 2 + np.maximum(qz, 0) ** 2) + np.minimum(np.maximum(qy, qz), 0) - rc
+def _arc(Q, R, a0, a1, r0, r1, yc):
+    """a piece of a finger roll curled round the shaft (the y axis): from angle a0 to a1 (degrees, from +x toward +z)"""
+    p0 = np.array([R * np.cos(np.radians(a0)), yc, R * np.sin(np.radians(a0))]); p1 = np.array([R * np.cos(np.radians(a1)), yc, R * np.sin(np.radians(a1))])
+    return sd_cone(Q, p0, p1, r0, r1)
 def glove_field(Q):
     """the left glove in its grip frame: x along the forearm toward the knuckles, y along the stick through the fist,
-    z the back of the hand (up). The shaft runs along y through the origin"""
+    z the back of the hand (up). The shaft runs along y through the origin; the forearm comes in along -x through it.
+    As an NHL glove is made: a wide cuff round the sleeve, a little flared, rolled at its mouth; the backhand in puffy
+    pads, two across and three down; four big finger rolls, each in three padded pieces, curled round the shaft; a
+    two-piece thumb with its lock; the palm's leather under the shaft"""
     x, y, z = Q[..., 0], Q[..., 1], Q[..., 2]
-    cuff = np.maximum(sd_cone(Q, [-.46, 0, .02], [-.18, 0, .03], .215, .2), -.46 - x)            # the cuff, flared at its mouth
-    cuff = smax(cuff, -(sd_cone(Q, [-.52, 0, .02], [-.4, 0, .02], .17, .17)), .01)                # (hollow at the mouth: the sleeve goes in)
-    back = sd_box(Q, [-.05, 0, .045], [.16, .125, .105], .06)                                    # the gauntlet over the back of the hand
-    roll = np.maximum(np.abs(np.sqrt((x - .02) ** 2 + z ** 2) - .085) - .052, np.abs(y) - .115)   # the fingers rolled round the shaft
-    roll = np.maximum(roll, -(x - .02) - .01 * 0 - .02)                                          # (only the front half: the palm's behind)
-    for yy in (-.058, 0, .058):                                                                    # the grooves between the finger rolls
-        roll = smax(roll, -(np.maximum(np.abs(y - yy) - .004, np.sqrt((x - .02) ** 2 + z ** 2) - .2)), .008) if yy != 0 else roll
-    thumb = sd_cone(Q, [-.02, -.09, .07], [.06, -.14, .02], .05, .042)
-    d = smin(cuff, back, .05); d = smin(d, roll, .03); d = smin(d, thumb, .03)
-    d = smax(d, -(np.sqrt(x ** 2 + z ** 2) - .044), .006)                                       # (the shaft's hole)
+    # the cuff: round the forearm's line (the sleeve, about .2 across, goes in under it), wider toward its mouth, closed
+    k = 1 + .09 * smooth01((-.22 - x) / .25)
+    cuff = np.maximum(_rrect(y, z, .226 * k, .218 * k, .1), np.maximum(-.47 - x, x + .15))
+    roll = np.maximum(_rrect(y, z, .244 * k, .236 * k, .11), np.abs(x + .447) - .026)
+    cuff = smin(cuff, roll, .012)
+    wrist = np.maximum(_rrect(y, z - .02, .2, .185, .09), np.maximum(-.24 - x, x + .08))
+    # the backhand: a base, and over it the puffy pads (two across, three down: creased between them)
+    back = sd_box(Q, [-.09, 0, .06], [.12, .175, .075], .05)
+    for xc in (-.17, -.098, -.026):
+        for yc in (-.088, .088):
+            back = np.minimum(back, sd_box(Q, [xc, yc, .122], [.034, .084, .088], .032))
+    palm = sd_box(Q, [-.08, 0, -.05], [.1, .175, .07], .05)
+    d = smin(cuff, wrist, .04); d = smin(d, back, .02); d = smin(d, palm, .03)
+    # the four fingers: big padded rolls, each in three pieces curled round the shaft, side by side
+    for yc in (-.138, -.046, .046, .138):
+        R = .116
+        f = np.minimum(np.minimum(_arc(Q, R, 84, 40, .05, .047, yc), _arc(Q, R, 33, -11, .047, .045, yc)), _arc(Q, R, -18, -60, .045, .04, yc))
+        d = np.minimum(d, np.maximum(f, np.abs(y - yc) - .045))
+    # the thumb: two pieces from the side of the hand round over the first finger, and the lock at its root
+    t1 = sd_cone(Q, [-.13, -.19, .09], [-.035, -.222, .07], .056, .05)
+    t2 = sd_cone(Q, [-.028, -.224, .064], [.062, -.2, .002], .048, .042)
+    lock = sd_ell(Q, [-.15, -.17, .125], [.065, .05, .045])
+    d = smin(d, np.minimum(t1, t2), .015); d = smin(d, lock, .03)
+    d = smax(d, -(np.sqrt(x ** 2 + z ** 2) - .044), .006)          # (the shaft's hole)
     return d
 def glove_mats(V):
     x, y, z = V[:, 0], V[:, 1], V[:, 2]
-    m = np.zeros(len(V), int)                                       # 0 glove colour
-    m[x < -.2] = 1                                                  # 1 the cuff (the team's second colour)
-    m[(x < -.3) & (x > -.38)] = 2                                   # 2 a band round the cuff
-    m[(z < -.04) & (x < .0) & (x > -.2)] = 3                        # 3 the palm (tan)
+    m = np.zeros(len(V), int)                                       # 0 the glove's colour
+    m[x < -.42] = 1                                                # 1 the roll round the cuff's mouth (the trim)
+    m[(x > -.4) & (x < -.24) & (np.abs(y) > .2) & (np.abs(z) < .13)] = 2   # 2 the panels on the cuff's sides (the maker's name)
+    m[(z < -.07) & (x < .0) & (x > -.2)] = 3                        # 3 the palm (leather)
     return m
 def skate_field(Q):
     """the left skate at the ankle: x toward the toe, z up; the ice 0.3 below"""
@@ -447,7 +504,7 @@ def build_skater(outdir):
     import human_body; BODY = human_body.pose(S); print('  BaseHuman posed into the bind pose (%.1fs)' % (time.time() - t0))
     lods = [build(S, v) for v in (.036, .06, .095, .14)]
     anc = anchors(S, lods[0])
-    gl = [rigid(glove_field, glove_mats, [-.55, -.2, -.2], [.18, .2, .2], v) for v in (.015, .026, .05)]
+    gl = [rigid(glove_field, glove_mats, [-.52, -.31, -.29], [.2, .31, .3], v) for v in (.015, .026, .045)]   # (the box holds all of it: the cuff is .25 across at its mouth)
     sk = [rigid(skate_field, skate_mats, [-.26, -.12, -.32], [.48, .12, .35], v) for v in (.013, .024, .05)]
     print('  glove %d / %d, skate %d / %d triangles' % (len(gl[0][2]), len(gl[1][2]), len(sk[0][2]), len(sk[1][2])))
     write(os.path.join(outdir, 'skater3.bin'), S, lods, anc, gl, sk)

@@ -1767,13 +1767,13 @@ This builds `chl_glcheck`: the same test modes as `chl_host`, but drawn by `plat
 
 ### The data pack (`CHL2026_pack.zip`)
 
-The big extras live beside the app instead of inside it. GitHub only builds the code, so the APK stays small.
+The big extras live beside the app instead of inside it, so the APK stays small. GitHub builds the pack too: it's the `CHL2026-pack` artifact of each "Build Android" run, next to `CHL2026-apk`.
 
 **Installing it:**
-1. Unzip `CHL2026_pack.zip` into the game's data folder, so you end up with `/storage/emulated/0/CHL2026/pack/`.
+1. Unzip `CHL2026_pack.zip` into the game's data folder, so you end up with `/storage/emulated/0/CHL2026/pack/`. With GitHub's `CHL2026-pack.zip`, the files sit at the top of the zip, so unzip them into that `pack/` folder, replacing what's there.
 2. Restart the game.
 
-`log.txt` in the data folder says `data pack: pack 1 in use` when the game has found it.
+`log.txt` in the data folder says `data pack: pack 2 in use` when the game has found it. The game and the pack must match: a game that wants pack 2 won't use a pack 1, and the log says which it has (`pack version 1, this game needs 2`). Players then fall back to the simpler built-in look until the right pack is in.
 
 **What's in it:**
 
@@ -2051,3 +2051,25 @@ Creating a player is now two screens.
 - **Gloves**: the pack's glove model was built in a box narrower than its cuff, so the cuff's sides were cut off. It showed as open white slivers round the wrist in close-ups. The cuff is now drawn round and closed, in the glove's colour with a stripe and a roll of trim at its mouth, wide enough to go over the sleeve. The data pack is unchanged.
 - **Be a Pro's player screen**: a new standing pose (see above). Right shots are shown turned the other way, so his top hand faces you.
 - **Checks**: a `celeb` render (sticks up, the pile at the boards), the stance from six sides and skating (`skcloth`), and the creator. ASAN runs of `creator` and `skcloth` are clean, and scoring is unchanged (561 in `games 150`).
+
+## Sweaters and gloves like the NHL's (data pack 2)
+These need the new data pack: install it with the new APK (see "The data pack" above).
+- **The sweater's cut.** Like the NHL's current sweaters. Each part of the skater is now its own colour slot in the pack, cut along exact lines (`tools/make_skater.py`):
+  - **Yoke:** over the shoulders and a third of the way down the upper arm. Its edge runs above the crest in front, curves down toward the armpits, and rises over the nameplate behind. A stripe runs along it.
+  - **Elbow stripes:** wider, in three bands (stripe, third colour, stripe) just below the elbow, then the forearm, then a band at the cuff.
+  - **Hem stripes:** wider, in three bands.
+  - **Collar:** with a V notched down the front.
+- **Three styles,** set per team in the game (`kitDesign`):
+  - **Classic** (like Vancouver's skate sweater): the body's colour all over, striped at the elbows and hem.
+  - **Yoke** (like Florida's remix): a dark yoke edged with the stripe colour; the collar and forearms dark too.
+  - **Contrast:** the yoke in the stripe colour, edged with the third colour (like Buffalo's gold shoulders). A team whose stripe is white goes classic instead.
+  - Florida is yoke and Vancouver classic; the rest follow a hash of their abbreviation. Road whites use the same cut.
+  - Your Be a Pro player wears the yoke style: red with a black yoke and white trim. The face screen's shoulders match it.
+- **The collar.** The V is an insert in the body's colour on yoked sweaters, laced with an X in the collar's colour. The league's shield sits at the top of the V: CHL in white on a black shield with a silver rim, where the NHL's would be. The back number and the nameplate moved down a little to sit under the yoke.
+- **Gloves, rebuilt** after real Bauer, CCM and Sherwood gloves:
+  - a wide cuff over the sleeve, a little flared, with a roll of the trim colour round its mouth and the maker's panels on its sides
+  - the backhand in puffy padded pieces, two across and three down
+  - four big finger rolls, each in three padded pieces, curled round the shaft
+  - a two-piece thumb with its lock, and a leather palm
+  - The old glove was built in a box narrower than its own cuff, which left the cuff's sides open. The new one fits its box, so the game no longer draws a cuff of its own.
+- **Checks:** renders of the creator, the stance and skating (`skcloth`) for Florida, Buffalo and Vancouver, and a goal celebration. ASAN runs of `creator` and `skcloth` with the new pack are clean, and scoring is unchanged (561 in `games 150`).

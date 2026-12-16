@@ -4,7 +4,7 @@
     python3 tools/make_pack.py OUTDIR        (needs Pillow, numpy; the bodies also need scipy and scikit-image)
 
 writes OUTDIR/pack/:
-    pack.txt            "CHL2026 PACK 1" - the game checks this before it uses anything here
+    pack.txt            "CHL2026 PACK 2" - the game checks this before it uses anything here
     font.png            the font atlas at twice the size: every letter in the same place (so the game's letter table
                         still fits), drawn from the font at 96 px instead of 48 - crisp text at 1080p
     arena.png           the arena atlas (crowd, boards, ads, ice) drawn again at twice the size
@@ -21,7 +21,7 @@ from PIL import Image, ImageFont, ImageDraw
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-PACK_VERSION = 1
+PACK_VERSION = 2
 
 
 def font2x(out):
