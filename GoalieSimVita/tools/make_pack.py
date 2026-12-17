@@ -21,7 +21,7 @@ from PIL import Image, ImageFont, ImageDraw
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-PACK_VERSION = 3
+PACK_VERSION = 4
 
 
 def font2x(out):

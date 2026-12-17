@@ -1095,6 +1095,11 @@ static void drawHair(const M3 &f, double H, int seg, Col skin, bool helmet) {
       for (int k = 0; k < 11; k++) { V3 pk = p0 - f.Z * (k * .06 * H) + f.X * (-.012 * k * H); ball(pk, (.062 - k * .0025) * H, shade(c, k % 2 ? -.12 : 0), 3, 7); } } }
   g_gloss = g0;
 }
+// a goalie's mask art, set while his head is drawn (style < 0: a plain shell): the club's colours in one of the
+// classic designs, its crest on both sides, the cage white or black
+struct MaskArt { int style = -1, team = -1; Col base, a, b, line, cage; };
+static MaskArt g_mask;
+static void emblem3D(V3 c, V3 right, V3 up, V3 n, double r, int team, Col bg);
 #include "gmesh.inc"
 // BROWS AND MOUTH, laid on the head as their own pieces (so any brow style and any expression goes with any face):
 // a point on the head's surface exactly as the mesh has it (between its rings and columns), and its outward normal.
@@ -1266,10 +1271,10 @@ static void drawHead(const M3 &f, V3 neckBase, Col skin, int kind, Col helm, Col
     // the cage: real wire, a cat-eye pattern bowed out in front of the opening - the frame round it, bars across and down
     if (g_lod <= .7 && g_tex) {   // (far off: the cage as its picture, a dozen quads; close up: real wire)
       auto cg = [&](double a, double z) { double k = (z - .42) / .32; return f.ap({(.03 + std::cos(a) * (.52 - .07 * k * k)) * H, std::sin(a) * .4 * H, z * H}); };
-      const double A0 = -.9, A1 = .9, Z0 = .11, Z1 = .71; Col wire = hex("#e9edf2");
+      const double A0 = -.9, A1 = .9, Z0 = .11, Z1 = .71; Col wire = g_mask.style >= 0 ? g_mask.cage : hex("#e9edf2");
       for (int c = 0; c < 4; c++) for (int r = 0; r < 3; r++) { double a0 = A0 + (A1 - A0) * c / 4, a1 = A0 + (A1 - A0) * (c + 1) / 4, z1 = Z1 - (Z1 - Z0) * r / 3, z0 = Z1 - (Z1 - Z0) * (r + 1) / 3, am = (a0 + a1) / 2;
         decal(cg(a0, z0), cg(a1, z0), cg(a1, z1), cg(a0, z1), cell(TP_CAGE, c / 4.0, r / 3.0, (c + 1) / 4.0, (r + 1) / 3.0), wire, f.X * std::cos(am) + f.Y * std::sin(am)); } }
-    else { Col wire = hex("#e9edf2"); const double wr = .011 * H; const int cs = g_lod > .85 ? 6 : 3;
+    else { Col wire = g_mask.style >= 0 ? g_mask.cage : hex("#e9edf2"); const double wr = .011 * H; const int cs = g_lod > .85 ? 6 : 3;
       auto cg = [&](double a, double z) { double k = (z - .42) / .32; return f.ap({(.03 + std::cos(a) * (.52 - .07 * k * k)) * H, std::sin(a) * .4 * H, z * H}); };
       auto bar = [&](double a0, double z0, double a1, double z1, double r) { V3 pv = cg(a0, z0); for (int k = 1; k <= cs; k++) { double t = (double)k / cs; V3 pn = cg(a0 + (a1 - a0) * t, z0 + (z1 - z0) * t); tube(pv, pn, r, r, wire, 4, false); pv = pn; } };
       const double A0 = -.9, A1 = .9, Z0 = .11, ZB = .71, ZE = .5;   // (chin, brow, the line under the eyes)
@@ -1281,8 +1286,11 @@ static void drawHead(const M3 &f, V3 neckBase, Col skin, int kind, Col helm, Col
         bar(sd * .52, Z0 + .03, sd * .55, ZE, wr); bar(sd * .55, ZE, sd * .72, ZB - .08, wr);      //  the one outside it,
         bar(sd * .02, ZE, sd * A1, ZE + .02, wr); bar(sd * .02, .31, sd * A1, .33, wr); } }         //  and across: under the eyes, the mouth
     // the throat guard (the dangler) hanging from under the chin, and the back plate with its strap
-    { M3 dg = pitch(moveTo(f, {.22 * H, 0, -.3 * H}), -.2); rbox(dg, {0, 0, 0}, {.012 * H, .13 * H, .085 * H}, hex("#b9c6d3"), .8); rbox(dg, {.013 * H, 0, -.075 * H}, {.004 * H, .125 * H, .01 * H}, acc, .5);
-    }
+    // (clear polycarbonate, as they're made: you see his jersey through it, a dark edge round it and the clip at the chin)
+    { M3 dg = pitch(moveTo(f, {.2 * H, 0, -.29 * H}), -.25); const double hw = .12 * H, hh = .08 * H; Col clr = rgba(225, 236, 248, .28f), edge = hex("#1d2129");
+      quad(dg.ap({0, -hw, hh}), dg.ap({0, hw, hh}), dg.ap({0, hw, -hh}), dg.ap({0, -hw, -hh}), clr, nullptr, 1, false);
+      rbox(dg, {0, 0, -hh}, {.006 * H, hw, .006 * H}, edge, .5); rbox(dg, {0, -hw, 0}, {.006 * H, .006 * H, hh}, edge, .5); rbox(dg, {0, hw, 0}, {.006 * H, .006 * H, hh}, edge, .5);
+      rbox(dg, {0, 0, hh}, {.01 * H, .05 * H, .012 * H}, g_mask.style >= 0 ? g_mask.b : acc, .5); }
   }
   g_gloss = g0; g_limbTex = lt0;
 }
@@ -1573,7 +1581,7 @@ static void drawSkater3(Skater *p) {
 // The frame is mirrored (local +y is the goalie's LEFT: he catches left-handed, the glove on the same side the sim uses).
 struct GBody {
   M3 base, base0; double s = GSCL, k = 1, low = 0, drop = 0, split = 0, flat = 0, lay = 0, aty = 0, atz = 0, side = 1; int sj = 1; bool aim = false, useHand = false, useG = true; Pose P = GP_NONE;
-  V3 FX, UP; V3 ank[2], kn[2], hip[2], D[2], F[2], Wd[2], bot[2], top[2];
+  V3 FX, UP; V3 ank[2], kn[2], hip[2], D[2], F[2], Wd[2], bot[2], top[2], Du[2]; double tk[2] = {.65, .65};   // (the pad: bot to the knee along D, then its thigh rise along Du to top; tk: the knee along it)
   V3 pel, neck, sp, SD, SF, SW, hc; V3 shL, shR, gH, bH, elG, elB; M3 gm, bm, hm; double yaw = 0;   // hm: the mask's frame (drawn and hit the same)
   V3 heel, S, Bd, Hh; double HL = 0, pl = 0, shEnd = 0;
   V3 nb, nt;   // the neck: its base between the shoulders, its top where the head sits on it
@@ -1658,7 +1666,12 @@ static void gBody(Goalie &g, int ti, GBody &B, bool gait = true) {
       ank = ank + base.X * (off.x * s * gAmt) + base.Y * (off.y * s * gAmt) + base.Z * (off.z * s * gAmt);
       kn = kn + base.X * (off.x * .5 * s * gAmt) + base.Y * (off.y * .45 * s * gAmt) + base.Z * (off.z * .6 * s * gAmt); }
     V3 D = norm(kn - ank), F = norm(FX - D * dot(FX, D)), Wd = norm(cross(D, F)); if (dot(Wd, base.Y * (double)j) < 0) Wd = Wd * -1;
-    B.ank[li] = ank; B.kn[li] = kn; B.hip[li] = hip; B.D[li] = D; B.F[li] = F; B.Wd[li] = Wd; B.bot[li] = ank - D * ((.17 + .13 * B.low) * s * G_ICE);   /* standing: the pad's bottom edge sits on the skate, about 2" up (the toe bridge lower still, the skate itself under it); down in the butterfly it's on the ice */ B.top[li] = kn + D * (.72 * s);   /* (a 34" pad: the thigh rise ends ten inches above the knee) */ }
+    B.ank[li] = ank; B.kn[li] = kn; B.hip[li] = hip; B.D[li] = D; B.F[li] = F; B.Wd[li] = Wd; B.bot[li] = ank - D * ((.17 + .13 * B.low) * s * G_ICE);   /* standing: the pad's bottom edge sits on the skate, about 2" up (the toe bridge lower still, the skate itself under it); down in the butterfly it's on the ice */
+    // the thigh rise (a 34" pad: it ends ten inches above the knee) is strapped to the thigh, so above the knee it turns to
+    // follow it - a little in his stance; down in the butterfly nearly all the way, so the two thigh rises stand up
+    // together in the middle and the pads run out flat along the ice either side, their faces to the shooter
+    { const double bend = .3 + .6 * low; V3 th = norm(hip - kn); B.Du[li] = norm(D * (1 - bend) + th * bend);
+      const double Lk = std::sqrt(dot(kn - B.bot[li], kn - B.bot[li])); B.top[li] = kn + B.Du[li] * (.72 * s); B.tk[li] = Lk / (Lk + .72 * s); } }
   V3 pel = J({-.27, 0, 2.07}, {-.12, 0, 1.45}), neck = J({.55, 0, 3.15}, {.2, 0, 2.95}); neck = pel + norm(neck - pel) * (G_TL * s);   // (the spine is one length: he leans, he doesn't stretch)
   if (gAmt > 0) { double bob = std::fabs(std::sin(g.gPh)) * .07 * s * gAmt; pel.z -= bob; neck.z -= bob; if (fwdSk) neck = neck + base.X * (.4 * s * gAmt) - base.Z * (.15 * s * gAmt); }   // skating: a little bob each push; leaning into a real stride
   V3 sp = neck - pel; V3 SD = norm(sp), SF = norm(FX - SD * dot(FX, SD)), SW = base.Y;
@@ -1696,22 +1709,23 @@ static void gBody(Goalie &g, int ti, GBody &B, bool gait = true) {
         if (dot(Xn, Xn) > 1e-6) { Xn = norm(Xn); gm.Z = Zn; gm.X = Xn; gm.Y = cross(Zn, Xn); } } }
     gm.Y = gm.Y * -1.0; B.gm = gm;
     M3 bm = yawFrame(bH, yaw - .22); bm = pitch(bm, -.1); bm.Y = bm.Y * -1.0; B.bm = bm; }
-  // the stick: a real goalie stick has a fixed length. The blocker holds it right at the top of the paddle, the paddle
-  // runs down to the heel, the shaft carries on well above the hand (to about the shoulder), and the long flat blade lies
-  // on the ice pointing to the glove side. A low blocker save takes the stick down with it, paddle along the ice in
-  // front of the pad; a high blocker lifts the blade off the ice
-  { V3 hand = bH; const double HL = 2.2 * s;
-    double bLow = useHand && !useG ? clamp((2.2 - dot(hand - base0.O, UP) / s) / 1.6, 0, 1) * k : 0;
-    double lay = std::max(flat, bLow);
-    V3 ideal = L(lerp3(lerp3(V3{2.4, .1, 0}, V3{1.5, -.2, 0}, low), V3{2.1, .25, 0}, flat));
-    if (SK && g.stkOff > SK->gt) ideal = L(V3{1.2, -1.3, 0});   // caught with his stick out of position (a misread five-hole shot)
-    { V3 hg = {hand.x, hand.y, 0}; V3 lowH = hg + norm(V3{FX.x, FX.y, 0}) * (1.1 * s) + norm(V3{base.Y.x, base.Y.y, 0}) * (.6 * s); ideal = lerp3(ideal, lowH, bLow); }
-    V3 heel = hand + norm(ideal - hand) * HL;
-    if (heel.z < .03 * s) { double hz = std::max(0.0, hand.z - .03 * s); V3 hd = {ideal.x - hand.x, ideal.y - hand.y, 0}; double hl = std::sqrt(dot(hd, hd));
-      hd = hl > 1e-4 ? hd * (1 / hl) : norm(V3{FX.x, FX.y, 0}); heel = V3{hand.x, hand.y, .03 * s} + hd * std::sqrt(std::max(0.0, HL * HL - hz * hz)); }
-    V3 S = norm(hand - heel), Bd = norm(base.Y * (1 - .4 * lay) + base.X * (.12 + .68 * lay));
-    V3 hp = cross(UP, Bd); if (dot(hp, S) < 0) hp = hp * -1;
-    B.heel = heel; B.S = S; B.Bd = Bd; B.Hh = norm(lerp3(UP, hp, lay)); B.lay = lay; B.HL = HL; B.pl = HL - .12 * s; B.shEnd = HL + 1.65 * s; }
+  // the stick: ONE rigid piece, as a real goalie stick is - a 26.5" paddle, the blade (15.5") off its heel at the stick's
+  // lie (the paddle rises 58 degrees off a flat blade), the shaft on up to the knob, 62" from the heel. The blocker grips
+  // it at the top of the paddle, and wherever his hand goes the whole stick goes with it. Held there, it tips back about
+  // the blade's line (the paddle leaning back toward him) just as far as it must for the blade to rest on the ice: near
+  // upright in his stance, leaned back as his hand comes down in the butterfly, and as the hand gets down to the ice it
+  // turns along the ice too until it lies flat, the paddle across in front of his pads (a paddle-down). A hand higher than
+  // the paddle is long lifts the whole stick off the ice (a high blocker save, skating)
+  { const double LIE = 58 * PI / 180, CL = std::cos(LIE), SL = std::sin(LIE), HL = 1.7 * s;
+    const V3 hand = bH, Fh = norm(V3{FX.x, FX.y, 0}), Yh = norm(V3{base0.Y.x, base0.Y.y, 0});   // (along the ice; +y his glove side - the frame is mirrored)
+    const double ch = clamp(hand.z / (SL * HL), 0, 1), sn = std::sqrt(1 - ch * ch);   // how far it tips back: cos and sin
+    double al = -1.01 * (1 - ch) * (1 - ch);                                           // its turn along the ice, as it goes flat
+    if (P == GP_POKE) al += .45 * k;                                                    // (a poke: the blade out at the puck)
+    if (SK && g.stkOff > SK->gt) al -= .8;                                              // (caught with it out of position: a misread five-hole shot)
+    const V3 Bl = Yh * std::cos(al) + Fh * std::sin(al), Pf = Fh * std::cos(al) - Yh * std::sin(al);   // the blade, heel to toe; square to it along the ice, forward
+    const V3 Up = V3{0, 0, 1} * ch - Pf * sn;                                           // the blade's height (its face's other way), tipped back
+    const V3 S = Bl * (-CL) + Up * SL;                                                  // the paddle, heel to hand: 122 degrees round from the blade
+    B.heel = hand - S * HL; B.S = S; B.Bd = Bl; B.Hh = Up; B.lay = 1 - ch; B.HL = HL; B.pl = 1.6 * s; B.shEnd = 3.76 * s; }
 }
 
 // ---------------------------------------------------------------- the puck against the goalie (physics)
@@ -1737,14 +1751,29 @@ static void padSec(double t, double s, double &w, double &dpt, double &off) {
   bool cz = i == 2 || i == 3 || i == 5 || i == 6 || i == 7 || i == 8; double kb = std::exp(-std::pow((t - .6) / .13, 2));
   double bt = std::max(0.0, 1 - t / .16);   // the boot: it cuts back over his instep and thins, so the skate's toe sticks out in front
   w = (t > .8 ? .333 - (t - .8) * .33 : t < .06 ? .3 + t * .55 : .333) * s; dpt = (.3 - .05 * t + .09 * kb - (cz ? .018 : 0) - (i == 11 ? .08 : 0) - .07 * bt * bt) * s; off = dpt * .62 + .05 * s * (1 - t) - .12 * s * bt; }
-static bool padHit(V3 p, V3 bot, V3 top, V3 F, V3 Wd, double s, double r, V3 &n, double *edge) {
+// where along the pad (t: 0 its bottom, 1 the top of the thigh rise) and which way it faces: along the shin to the knee,
+// then up the thigh rise; the frame turns through the knee over a few inches, so the shell bends rather than kinks
+static void padAxis(const GBody &B, int li, double t, V3 &c, V3 &Dr, V3 &Fr, V3 &Wr) {
+  const V3 bot = B.bot[li], kn = B.kn[li], D = B.D[li], Du = B.Du[li]; const double tk = B.tk[li], Lk = std::sqrt(dot(kn - bot, kn - bot)), L = Lk / std::max(1e-6, tk), d = t * L;
+  c = d <= Lk ? bot + D * d : kn + Du * (d - Lk);
+  double u = clamp((d - (Lk - .14 * B.s)) / (.28 * B.s), 0, 1); u = u * u * (3 - 2 * u); Dr = norm(D * (1 - u) + Du * u);
+  // (its width keeps the same hand as the shin's frame all the way round the bend - turned 90 degrees in the butterfly,
+  // comparing it with the shin's width would flip it at random and turn the shell inside out)
+  const double hs = dot(cross(D, B.F[li]), B.Wd[li]) > 0 ? 1 : -1;
+  Fr = norm(B.F[li] - Dr * dot(B.F[li], Dr)); Wr = norm(cross(Dr, Fr)) * hs; }
+static bool padHitSeg(V3 p, V3 bot, V3 top, double t0, double t1, V3 F, V3 Wd, double s, double r, V3 &n, double *edge);
+// the pad as drawn, in its two pieces (the shin, the thigh rise): what the puck hits
+static bool padHit(const GBody &B, int li, V3 p, double r, V3 &n, double *edge) {
+  const double tk = B.tk[li], hs = dot(cross(B.D[li], B.F[li]), B.Wd[li]) > 0 ? 1 : -1; const V3 Fu = norm(B.F[li] - B.Du[li] * dot(B.F[li], B.Du[li])), Wu = norm(cross(B.Du[li], Fu)) * hs;
+  return padHitSeg(p, B.bot[li], B.kn[li], 0, tk, B.F[li], B.Wd[li], B.s, r, n, edge) || padHitSeg(p, B.kn[li], B.top[li], tk, 1, Fu, Wu, B.s, r, n, edge); }
+static bool padHitSeg(V3 p, V3 bot, V3 top, double t0, double t1, V3 F, V3 Wd, double s, double r, V3 &n, double *edge) {
   static const double PT[] = {0, .06, .15, .17, .33, .49, .51, .63, .65, .8, .93, 1.0};
   V3 ax = top - bot; double L = std::sqrt(dot(ax, ax)); if (L < 1e-6) return false; V3 A = ax * (1 / L);
-  double t = dot(p - bot, A) / L; if (t < -r / L || t > 1 + r / L) return false; double tc = clamp(t, 0, 1);
+  double tl = dot(p - bot, A) / L; if (tl < (t0 > 0 ? 0 : -r / L) || tl > (t1 < 1 ? 1 : 1 + r / L)) return false; double tlc = clamp(tl, 0, 1), tc = t0 + (t1 - t0) * tlc, t = t0 + (t1 - t0) * tl;
   int k = 0; while (k < 10 && PT[k + 1] < tc) k++; double u = (tc - PT[k]) / std::max(1e-6, PT[k + 1] - PT[k]);
   double w0, d0, o0, w1, d1, o1; padSec(PT[k], s, w0, d0, o0); padSec(PT[k + 1], s, w1, d1, o1);
   double w = w0 + (w1 - w0) * u + r, dp = d0 + (d1 - d0) * u + r, off = o0 + (o1 - o0) * u;
-  V3 c = bot + A * (tc * L) + F * off, q = p - c; double a = dot(q, F) / dp, b = dot(q, Wd) / w;
+  V3 c = bot + A * (tlc * L) + F * off, q = p - c; double a = dot(q, F) / dp, b = dot(q, Wd) / w;
   double v = std::pow(std::fabs(a), 4.5) + std::pow(std::fabs(b), 4.5); if (v > 1) return false;
   n = norm(F * (sgn(a) * std::pow(std::fabs(a), 3.5) / dp) + Wd * (sgn(b) * std::pow(std::fabs(b), 3.5) / w)); if (t < 0) n = A * -1.0; else if (t > 1) n = A;
   if (edge) *edge = std::max(std::fabs(b), std::fabs(2 * tc - 1));
@@ -1780,15 +1809,14 @@ int skGoalieTouch(Goalie &g, double x, double y, double zp, double r, double *nr
     if (part < 0 && (boxHit(p, m.ap({.115 * s, -.08 * s, .06 * s}), m.X, m.Y, m.Z, {.065 * s, .243 * s, .455 * s}, r, n) || boxHit(p, m.ap({.04 * s, .15 * s, 0}), m.X, m.Y, m.Z, {.1 * s, .035 * s, .24 * s}, r, n)
         || ellHit(p, m, {-.07 * s, 0, 0}, {.15 * s, .13 * s, .17 * s}, r, n))) part = GT_BLOCKER; }
   // the stick: paddle and blade
-  if (part < 0) { V3 by = norm(cross(B.Hh, B.Bd));
-    // the paddle, the shaft up past his hand (it deflects pucks too) and the blade, each the box it's drawn as
-    V3 Np = norm(lerp3(B.FX, B.UP, B.lay)), Wp = norm(cross(Np, B.S)); if (dot(Wp, B.Bd) < 0) Wp = Wp * -1; V3 Yp = cross(B.S, Wp);
-    if (boxHit(p, B.heel + Wp * (.03 * s) + B.S * (B.pl / 2 + .06 * s), Wp, Yp, B.S, {.128 * s, .047 * s, B.pl / 2 - .06 * s}, r, n)
-        || boxHit(p, B.heel + B.S * ((B.pl + B.shEnd) / 2), Wp, Yp, B.S, {.065 * s, .05 * s, (B.shEnd - B.pl) / 2}, r, n)
-        || boxHit(p, B.heel + B.Bd * (.52 * s) + B.Hh * (.14 * s), B.Bd, by, B.Hh, {.6 * s, .038 * s, .132 * s}, r, n)) part = GT_STICK; }
+  if (part < 0) {   // the paddle, the shaft up past his hand (it deflects pucks too) and the blade: each the box it's drawn as, off the same frames
+    const V3 Wp = norm(B.Bd - B.S * dot(B.Bd, B.S)), Yp = cross(B.S, Wp), by = cross(B.Hh, B.Bd);
+    if (boxHit(p, B.heel + B.S * (B.pl / 2), Wp, Yp, B.S, {.115 * s, .034 * s, B.pl / 2}, r, n)
+        || boxHit(p, B.heel + B.S * ((B.pl + B.shEnd) / 2), Wp, Yp, B.S, {.04 * s, .03 * s, (B.shEnd - B.pl) / 2}, r, n)
+        || boxHit(p, B.heel + B.Bd * (.47 * s) + B.Hh * (.105 * s), B.Bd, by, B.Hh, {.47 * s, .025 * s, .105 * s}, r, n)) part = GT_STICK; }
   // the leg pads (the walls): face, depth and width along each shin, from the boot to the thigh rise
   for (int li = 0; li < 2 && part < 0; li++) { double eg = 0;
-    bool h = padHit(p, B.bot[li], B.top[li], B.F[li], B.Wd[li], s, r, n, &eg);
+    bool h = padHit(B, li, p, r, n, &eg);
     if (!h) { h = ellHit(p, frameAt(B.bot[li].x, B.bot[li].y, B.bot[li].z, B.yaw), {.16 * s, 0, .04 * s}, {.2 * s, .25 * s, .1 * s}, r, n); if (h) eg = .8; }   // the toe bridge over the boot
     if (!h && B.low < .5) { int j = li ? 1 : -1; V3 a = B.ank[li], d = norm(V3{B.FX.x, B.FX.y, 0}); M3 sk = frameAt(a.x, a.y, .0, std::atan2(d.y, d.x) - j * .25 * (1 - B.low));   // the skate under it: boot and cowling stop a puck too
       h = boxHit(p, sk.ap({.08 * s, 0, .2 * s}), sk.X, sk.Y, sk.Z, {.34 * s, .13 * s, .085 * s}, r, n) || boxHit(p, sk.ap({.12 * s, 0, .065 * s}), sk.X, sk.Y, sk.Z, {.44 * s, .1 * s, .065 * s}, r, n); if (h) eg = .5; }
@@ -1863,12 +1891,12 @@ static void drawGoalie3(Goalie &g, int ti) {
   Col pad = hex("#f4f6f9"), padS = shade(pad, -.14);
   Col acc = lum(K.jersey) > .82 ? K.stripe : K.jersey, acc2 = lum(K.stripe) > .82 ? shade(K.jersey, -.3) : K.stripe;
   Col pants = K.pants, sleeve2 = lum(K.stripe) > .8 ? hex("#f8fafc") : K.stripe;
-  GCols GC{K.jersey, K.stripe, sleeve2, acc2, pants, shade(pants, -.25), hex("#15181e"), shade(K.jersey, -.42)};
+  GCols GC{K.jersey, K.stripe, sleeve2, kitApart(K.yoke, K.jersey) ? K.yoke : acc2, pants, shade(pants, -.25), hex("#15181e"), shade(K.jersey, -.42)};
   g_gloss = .22f;
   for (int li = 0; li < 2; li++) { int j = li ? 1 : -1;
     V3 ank = B.ank[li], kn = B.kn[li], hip = B.hip[li], F = B.F[li], Wd = B.Wd[li], bot = B.bot[li], top = B.top[li];
     // the thigh (pants) down to the knee
-    shCap(hip, kn, .34 * s, .28 * s); shCap(bot, top, .4 * s, .4 * s); (void)ank; (void)F; (void)Wd; (void)j; (void)yaw;
+    shCap(hip, kn, .34 * s, .28 * s); shCap(bot, kn, .4 * s, .4 * s); shCap(kn, top, .4 * s, .4 * s); (void)ank; (void)F; (void)Wd; (void)j; (void)yaw;
     if (!gbody) gPantLeg(B, li, GC);
     gPad(B, li, pad, padS, acc, acc2, GC);
   }
@@ -1929,30 +1957,39 @@ static void drawGoalie3(Goalie &g, int ti) {
     if (g_portrait || !decal(bm.ap({x, -.3 * s, -.36 * s}), bm.ap({x, .14 * s, -.36 * s}), bm.ap({x, .14 * s, .48 * s}), bm.ap({x, -.3 * s, .48 * s}), TP_BLOCKER, hex("#ffffff"), bm.X)) {
       rbox(bm, {.18 * s, -.08 * s, .16 * s}, {.013 * s, .19 * s, .06 * s}, acc, .5); rbox(bm, {.18 * s, -.08 * s, .02 * s}, {.013 * s, .19 * s, .025 * s}, acc2, .5); }
     else rbox(bm, {.18 * s, -.08 * s, .32 * s}, {.011 * s, .18 * s, .03 * s}, acc, .5); }                  // a band of his colour across the top
-  // the stick: a real goalie stick has a fixed length. The blocker holds it right at the top of the paddle, the
-  // paddle runs down to the heel, the shaft carries on well above the hand (to about the shoulder), and the blade
-  // (long and flat) lies on the ice pointing to the glove side. When the blocker goes down for a low save the stick
-  // goes down with it, paddle along the ice in front of the pad; when the blocker goes high the blade comes off the ice.
-  { V3 heel = B.heel, S = B.S, Bd = B.Bd; double lay = B.lay, pl = B.pl, sh = B.shEnd;
-    shCap(heel, heel + S * sh, .1 * s, .07 * s); shCap(heel, heel + Bd * (1.1 * s), .1 * s, .1 * s);
-    V3 Np = norm(lerp3(FX, UP, lay)), W = norm(cross(Np, S)); if (dot(W, Bd) < 0) W = W * -1;     // the paddle's width
-    M3 st; st.X = W; st.Z = S; st.Y = cross(S, W); st.O = heel;
-    Col stk = hex("#eef2f6"), tape = hex("#111827"); g_gloss = .45f;
-    rbox(st, {.03 * s, 0, pl / 2 + .06 * s}, {.125 * s, .045 * s, pl / 2 - .06 * s}, stk, .6);          // the paddle
-    rbox(st, {.03 * s, .047 * s, pl * .62}, {.128 * s, .006 * s, .32 * s}, tape, .3);                    // its lettering band
-    rbox(st, {0, 0, (pl + sh) / 2}, {.06 * s, .045 * s, (sh - pl) / 2}, stk, .6);                         // the shaft, through the hand
-    rbox(st, {0, 0, sh - .15 * s}, {.065 * s, .05 * s, .15 * s}, tape, .6);                               // the knob
-    rbox(st, {.03 * s, 0, pl * .3}, {.13 * s, .05 * s, .05 * s}, acc, .4);                              // a colour band low on the paddle
-    // the blade: from the heel toward the glove side, its bottom edge on the ice (or flat when the stick lies down)
-    V3 Hh = B.Hh; M3 bl; bl.X = Bd; bl.Z = Hh; bl.Y = cross(Hh, Bd); bl.O = heel;
-    rbox(bl, {.52 * s, 0, .14 * s}, {.6 * s, .035 * s, .13 * s}, stk, .5);
-    rbox(bl, {.62 * s, 0, .14 * s}, {.42 * s, .038 * s, .132 * s}, hex("#e2e6ec"), .4);                  // white tape on the blade
-    rbox(bl, {.52 * s, 0, .03 * s}, {.6 * s, .037 * s, .03 * s}, tape, .4);
-    rbox(bl, {-.02 * s, 0, .15 * s}, {.1 * s, .045 * s, .15 * s}, stk, .5); }
+  // the stick: one rigid piece (gBody) - the paddle, the shaft on through his hand to the knob, the blade off the heel.
+  // Every part hangs off the same two frames, so it moves as one whatever his hand does. Dressed as the real ones: a
+  // white or black stick, the maker's graphics up the paddle in his colours, the blade taped, the knob taped
+  { const double pl = B.pl, sh = B.shEnd; const V3 heel = B.heel, S = B.S, Bl = B.Bd, Up = B.Hh;
+    shCap(heel, heel + S * sh, .1 * s, .07 * s); shCap(heel, heel + Bl * (.94 * s), .1 * s, .1 * s);
+    M3 st; st.Z = S; st.X = norm(Bl - S * dot(Bl, S)); st.Y = cross(st.Z, st.X); st.O = heel;   // the paddle's frame (x across it, toward the blade)
+    M3 bl; bl.X = Bl; bl.Z = Up; bl.Y = cross(bl.Z, bl.X); bl.O = heel;                         // the blade's (z up its face)
+    const bool dark = (kitHash(SK ? SK->T[ti].ab : std::string("CHL")) >> 5) & 1;
+    const Col stk = dark ? hex("#1a1d23") : hex("#eef2f6"), gfx = dark ? hex("#e5e7eb") : hex("#1b1f27"), tape = hex("#f1f3f5"), knob = hex("#111318");
+    g_gloss = .45f;
+    rbox(st, {0, 0, pl / 2}, {.115 * s, .034 * s, pl / 2}, stk, .55);                                       // the paddle, heel to the top
+    rbox(st, {0, 0, (pl + sh) / 2}, {.037 * s, .028 * s, (sh - pl) / 2}, stk, .55);                          // the shaft, through his hand to the knob
+    rbox(st, {0, 0, sh - .1 * s}, {.042 * s, .033 * s, .1 * s}, knob, .5);                                   // the knob, taped
+    if (fine) {   // the maker's look: a long panel up the paddle, his colour across it, a band at its foot
+      for (int sd = -1; sd <= 1; sd += 2) { const double y = sd * .0345 * s;
+        rbox(st, {0, y, pl * .58}, {.09 * s, .002 * s, pl * .3}, gfx, .4);
+        rbox(st, {0, y * 1.01, pl * .58}, {.092 * s, .0022 * s, .045 * s}, acc, .4);
+        rbox(st, {0, y, pl * .14}, {.112 * s, .002 * s, .04 * s}, acc2, .4); } }
+    rbox(bl, {.47 * s, 0, .105 * s}, {.47 * s, .022 * s, .105 * s}, stk, .5);                               // the blade
+    rbox(bl, {.5 * s, 0, .1 * s}, {.42 * s, .025 * s, .085 * s}, tape, .35);                                 //  taped white
+    rbox(bl, {.02 * s, 0, .12 * s}, {.09 * s, .032 * s, .12 * s}, stk, .5); }                                // the heel, paddle into blade
   // the head: the same human head as everyone, inside his mask
   gNeck(B, hex("#1c2129"));
   { V3 nb = B.nb; M3 hd = B.hm; g_limbTex = nullptr;
-    drawHead(hd, nb, K.skin, 1, hex("#f1f5f9"), acc, acc2, GHEAD * (s / GSCL)); }
+    // his mask painted in the club's colours (its home colours, whichever sweater he's in): one of four designs, the
+    // crest on each side, a white cage or (on some dark masks) a black one
+    { const Team *T = SK && !g_kitOv ? &SK->T[ti] : nullptr; const std::string ab = T ? T->ab : std::string("CHL"); const uint32_t h = kitHash(ab);
+      const Kit H = T ? kitFor(T->ab, T->col, T->stripe, false) : K; MaskArt M; M.style = (int)((h >> 13) % 4); M.team = T ? ti : -1;
+      M.a = H.jersey; M.b = H.stripe; if (lum(M.a) > .8) { M.a = H.stripe; M.b = H.trim; }
+      if (!kitApart(M.b, M.a)) M.b = kitApart(H.trim, M.a) ? H.trim : shade(M.a, lum(M.a) > .5 ? -.4 : .4);
+      M.line = lum(M.a) < .55 ? hex("#f4f6f9") : hex("#151a22"); if (!kitApart(M.line, M.b)) M.line = lum(M.b) > .5 ? hex("#151a22") : hex("#f4f6f9");
+      M.base = hex("#eef1f5"); M.cage = lum(M.a) < .35 && ((h >> 17) & 1) ? hex("#1d2026") : hex("#e9edf2"); g_mask = M; }
+    drawHead(hd, nb, K.skin, 1, hex("#f1f5f9"), acc, acc2, GHEAD * (s / GSCL)); g_mask = MaskArt(); }
   g_gloss = .3f;
 }
 // the referee: black trousers and helmet, the striped sweater (the stripes are the jersey's own panels) with orange

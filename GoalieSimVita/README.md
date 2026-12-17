@@ -1773,7 +1773,7 @@ The big extras live beside the app instead of inside it, so the APK stays small.
 1. Unzip `CHL2026_pack.zip` into the game's data folder, so you end up with `/storage/emulated/0/CHL2026/pack/`. With GitHub's `CHL2026-pack.zip`, the files sit at the top of the zip, so unzip them into that `pack/` folder, replacing what's there.
 2. Restart the game.
 
-`log.txt` in the data folder says `data pack: pack 3 in use` when the game has found it. The game and the pack must match: a game that wants pack 3 won't use an older one, and the log says which it has (`pack version 2, this game needs 3`). Players then fall back to the simpler built-in look until the right pack is in.
+`log.txt` in the data folder says `data pack: pack 4 in use` when the game has found it. The game and the pack must match: a game that wants pack 4 won't use an older one, and the log says which it has (`pack version 3, this game needs 4`). Players then fall back to the simpler built-in look until the right pack is in.
 
 **What's in it:**
 
@@ -2101,3 +2101,27 @@ Install the new data pack with this APK: pack 2 won't load.
 - **Shoulder numbers** take their colour from what's under them: the yoke where there is one, else the upper arm.
 - **New test:** `chl_host kits DIR` draws every club standing, eight to a page, home on top and road below, with each style's name.
 - **Checks:** `kits`, `skcloth` (Rangers), `creator` and `celeb` render as they should. ASAN runs of `kits`, `creator` and `skcloth` are clean, and scoring is unchanged (561 in `games 150`).
+
+## The goalie rebuilt: one-piece stick, bending pads, painted masks (data pack 4)
+Install the new data pack with this APK: pack 3 won't load.
+- **The stick is one rigid piece.** The old one was built the Vita way, with the blade kept on the ice and the paddle bent to reach his hand. Now the stick is a fixed shape (paddle, shaft, knob and blade at a 58 degree lie) carried by the blocker hand.
+  - In his stance the paddle runs down from the blocker and the blade sits flat in front of the five-hole.
+  - On a poke it reaches out along the ice. On a high blocker save the whole stick comes up and the blade leaves the ice.
+  - The puck hits the same paddle, shaft and blade boxes that are drawn.
+  - Sticks are dark or light by club, with a maker's panel up the paddle in the club's colours and white tape on the blade.
+- **Pads bend at the knee.** Each pad is two pieces: the shin part along his shin, and the thigh rise strapped to his thigh above the knee.
+  - Standing, the bend is slight.
+  - In the butterfly the thigh rises turn almost straight up and meet in the middle, sealing the five-hole, while the pads lie flat along the ice either side with their faces to the shooter.
+  - The puck, the cloth and the shadows all use the same two pieces.
+- **Masks in the club's colours.** Each club gets one of four classic designs:
+  - a sweep: a band back along the jaw, edged, with a stripe over the crown
+  - two-tone: the crown and jaw in different colours with a pinstripe between
+  - teeth: a light shell with the club's colour rising from the jaw in points
+  - racing stripes over the top
+  - The club's crest is on both sides. Some dark masks get a black cage.
+  - The throat guard is clear, the way real ones are, instead of a white square.
+- **The goalie wears his club's sweater design,** the same as the skaters: the six hem bands, six elbow bands, the upper arm, forearm, cuff, and the yoke with its edge stripe. The yoke is cut along one straight line round his body and both sleeves, so its edge no longer zigzags at the shoulder. The collar has the V insert, the laces and the CHL shield.
+- **Squarer chest protector.** The chest is flatter at the front and the shoulders are carried out high and level before they turn in to the collar, so he looks broad and square instead of round. The puck hits the same shape.
+- **Scoring:** goalies stop a little more now, because the stick actually covers the five-hole. A 150-game test gave 3.41 goals a game (was 3.74) and a .925 save percentage.
+- **Checks:** close-ups of the stance, butterfly, poke and high saves for several clubs. ASAN runs of the stance poses, `gflap` and `celeb` are clean. The full `make_pack` builds pack 4.
+

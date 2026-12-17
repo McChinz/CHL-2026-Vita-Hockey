@@ -209,9 +209,9 @@ def goalie_skel():
     return S
 # the jersey's sections up his spine (goalie3d.inc G_TK: h, F ahead, Bk behind, W half-width, n) - the same numbers the
 # puck's collisions use, so the body you see is the body that stops it
-G_TK = [(-.1, .57, .54, .79, 2.15), (-.07, .565, .535, .78, 2.15), (-.03, .56, .53, .77, 2.2), (.005, .555, .525, .76, 2.2), (.04, .545, .515, .745, 2.25), (.2, .48, .44, .65, 2.35),
-        (.36, .465, .415, .625, 2.5), (.56, .48, .42, .645, 2.75), (.72, .47, .445, .7, 2.8), (.82, .43, .45, .765, 2.9), (.9, .37, .41, .785, 2.9), (.95, .29, .33, .73, 2.6),
-        (.99, .205, .245, .5, 2.4), (1.015, .165, .2, .26, 2.1), (1.05, .145, .17, .19, 2.0)]
+G_TK = [(-.1, .57, .54, .79, 2.15), (-.07, .565, .535, .78, 2.15), (-.03, .56, .53, .77, 2.2), (.005, .555, .525, .76, 2.2), (.04, .545, .515, .745, 2.25), (.2, .48, .44, .65, 2.4),
+        (.36, .47, .415, .63, 2.6), (.56, .49, .425, .655, 3.0), (.72, .48, .45, .71, 3.1), (.82, .45, .455, .775, 3.1), (.9, .4, .425, .8, 3.0), (.95, .34, .37, .78, 2.9),
+        (.99, .26, .29, .62, 2.7), (1.015, .17, .2, .3, 2.2), (1.05, .145, .17, .19, 2.0)]
 G_PANTS = dict(h=[.62, .36, .14, -.08, -.22, -.33, -.4, -.44], F=[.36, .37, .41, .43, .4, .33, .22, .1], B=[.33, .34, .41, .47, .46, .4, .27, .12], W=[.5, .5, .52, .58, .57, .51, .34, .14])
 G_LEG = [(-.34, .3, .32, .32, 2.3), (-.12, .37, .4, .4, 2.3), (.15, .41, .44, .43, 2.4), (.36, .4, .42, .42, 2.4), (.46, .385, .4, .405, 2.4), (.51, .38, .395, .4, 2.4), (.58, .35, .365, .37, 2.3), (.66, .24, .25, .25, 2.1)]
 def crs(v, k, t):
@@ -359,7 +359,13 @@ def mats_skater(creg, cen, V2, F2):
         mat[sk] = MAT['sock']; mat[sk & (tt >= .3) & (tt < .39)] = MAT['stripe']; mat[sk & (tt >= .39) & (tt < .45)] = MAT['trim']; mat[sk & (tt >= .45) & (tt < .55)] = MAT['stripe']
     mat[creg == 0] = MAT['pants']
     return mat
-GMAT = {'jersey': 0, 'stripe': 1, 'sleeve2': 2, 'pants': 3, 'yoke': 6, 'collar': 7, 'pantsS': 8}
+GMAT = {'jersey': 0, 'stripe': 1, 'sleeve2': 2, 'pants': 3, 'yoke': 6, 'collar': 7, 'pantsS': 8, 'yedge': 9, 'upper': 10, 'fore': 11, 'cuff': 12, 'hem': 13, 'elb': 19}
+# the sweater's bands, as the skater's (make_skater.py) so a club's goalie wears its design: six at the hem (h, up his
+# spine), six below the elbow (the sleeve's path: 4 the elbow, 10 the wrist), the forearm, the cuff; the yoke over the
+# shoulders and down the top of the arms (height, in his rest pose: one straight line round him), a stripe on its edge
+G_HEM = [-.085 + .03 * i for i in range(7)]
+G_ELB = [5 + .5 * i for i in range(7)]; G_CUFF = 9.4
+G_YOKE, G_YEDGE = .82, .035
 def label_goalie(sp, V, N, pname, pbone):
     S = sp.S; z = V[:, 2]; reg = np.zeros(len(V), int); f = np.full(len(V), -100.0); loose = np.zeros(len(V)); sp.gpar = np.full(len(V), -100.0)
     jer = pname == 'jersey'; reg[jer | (pname == 'pants')] = 1; f[reg == 1] = z[reg == 1]
@@ -382,21 +388,24 @@ def label_goalie(sp, V, N, pname, pbone):
         H, K = S['H' + side], S['K' + side]; f[ml] = (V[ml] - H) @ nrm(K - H) / np.linalg.norm(K - H) + 40 + 30 * si; reg[ml] = 4 + si
     reg[pname == 'base'] = 6
     gz = lambda hh: hh * G_SPL
-    TH = [gz(x) for x in (-.1, -.07, -.03, .005, .04, .82, 1.015)] + [x + o for o in (10, 30) for x in (2.0, 5.0, 6.0, 7.0)] + [x + o for o in (40, 70) for x in (.46, .51)]
+    TH = [gz(x) for x in G_HEM + [1.015]] + [x + o for o in (10, 30) for x in G_ELB + [G_CUFF]] + [x + o for o in (40, 70) for x in (.46, .51)]
     def group(t): return 1 if t < 5 else (2, 3) if t < 38 else (4, 5)
     clreg = np.where(jer, 1, np.where(reg == 2, 2, np.where(reg == 3, 3, 0)))
     return reg, f, TH, group, loose, clreg
 def mats_goalie(creg, cen, V2, F2):
     mat = np.full(len(F2), GMAT['jersey']); j = creg == 1; h = cen / G_SPL
     mat[j & (h < -.1)] = GMAT['pants']
-    mat[j & (h >= -.07) & (h < -.03)] = GMAT['stripe']; mat[j & (h >= -.03) & (h < .005)] = GMAT['sleeve2']; mat[j & (h >= .005) & (h < .04)] = GMAT['stripe']
-    yc = np.abs(V2[F2].mean(1)[:, 1])
-    mat[j & (h >= .82)] = GMAT['yoke']; mat[j & (h >= 1.015) & (yc < .3)] = GMAT['collar']   # (the collar: round his neck only, not the tops of his shoulders)
-    zc = V2[F2].mean(1)[:, 2]
+    for i in range(6): mat[j & (h >= G_HEM[i]) & (h < G_HEM[i + 1])] = GMAT['hem'] + i
+    yc = np.abs(V2[F2].mean(1)[:, 1]); zc = V2[F2].mean(1)[:, 2] / G_SPL
     for o in (10, 30):
         sl = (creg >= 2) & (creg <= 3) & (cen > o - 1) & (cen < o + 12); p = cen - o
-        mat[sl & (p < 2.0)] = GMAT['yoke'];   # (the sleeve's yoke: round the top of the arm, as the game cuts it)
-        mat[sl & (p >= 5) & (p < 6)] = GMAT['stripe']; mat[sl & (p >= 6) & (p < 7)] = GMAT['sleeve2']; mat[sl & (p >= 7) & (p < 8)] = GMAT['stripe']
+        mat[sl] = GMAT['upper']
+        for i in range(6): mat[sl & (p >= G_ELB[i]) & (p < G_ELB[i + 1])] = GMAT['elb'] + i
+        mat[sl & (p >= G_ELB[-1])] = GMAT['fore']; mat[sl & (p >= G_CUFF)] = GMAT['cuff']
+    # the yoke and its edge: on the body and the sleeves alike, by height (the line the build cut them along)
+    js = (creg >= 1) & (creg <= 3)
+    mat[js & (zc >= G_YOKE - G_YEDGE) & (zc < G_YOKE)] = GMAT['yedge']; mat[js & (zc >= G_YOKE)] = GMAT['yoke']
+    mat[j & (h >= 1.015) & (yc < .3)] = GMAT['collar']   # (the collar: round his neck only, not the tops of his shoulders)
     for o in (40, 70):
         pl = (creg >= 4) & (creg <= 5) & (cen > o - 5) & (cen < o + 5); t = cen - o
         mat[pl] = GMAT['pants']; mat[pl & (t >= .46) & (t < .51)] = GMAT['stripe']
@@ -459,9 +468,9 @@ def build(sp, voxel):
         w2 = np.stack([w0a, 1 - w0a], 1); top2 = np.stack([np.round(t0a), np.round(t1a)], 1).astype(int); reg = np.round(rga).astype(int); clreg = np.round(clr).astype(int)
         seam = np.concatenate([seam, np.ones(len(V) - n0, bool)])
     if sp.kind == 1:   # (the goalie's yoke: one straight line across his chest, back and both sleeves - cut first, on height, as his torso's sections are stacked)
-        rg0 = list(reg); yz = .82 * G_SPL
+        rg0 = list(reg)
         V, (N0, w0a, t0a, t1a, rga, loose, clr, f), _, F = split_by(V, F, [N0, w2[:, 0], top2[:, 0].astype(float), top2[:, 1].astype(float), reg.astype(float), loose, clreg.astype(float), f],
-                                                                    V[:, 2], [yz], lambda t, k: k >= len(rg0) or rg0[k] in (1, 2, 3), disc=(1, 2, 3, 4, 6))
+                                                                    V[:, 2], [(G_YOKE - G_YEDGE) * G_SPL, G_YOKE * G_SPL], lambda t, k: k >= len(rg0) or rg0[k] in (1, 2, 3), disc=(1, 2, 3, 4, 6))
         w2 = np.stack([w0a, 1 - w0a], 1); top2 = np.stack([np.round(t0a), np.round(t1a)], 1).astype(int); reg = np.round(rga).astype(int); clreg = np.round(clr).astype(int)
         seam = np.concatenate([seam, np.ones(len(V) - len(seam), bool)])
     rg = list(reg); sm = list(seam)
@@ -499,7 +508,7 @@ def build(sp, voxel):
             SH, EL = S['SH' + nm], S['EL' + nm]; c = SH + (EL - SH) * .45; du = nrm(EL - SH)
             out = nrm(np.array([0, sg, 0]) - du * (du[1] * sg)); anch(4 if sg > 0 else 5, c, out, -du)
     else:
-        anch(0, [0, 0, .5 * G_SPL], [1, 0, 0], Zv); anch(1, [0, 0, .52 * G_SPL], [-1, 0, 0], Zv); anch(2, [0, 0, .78 * G_SPL], [-1, 0, 0], Zv)
+        anch(0, [0, 0, .5 * G_SPL], [1, 0, 0], Zv); anch(1, [0, 0, .52 * G_SPL], [-1, 0, 0], Zv); anch(2, [0, 0, .78 * G_SPL], [-1, 0, 0], Zv); anch(3, [0, 0, .985 * G_SPL], [1, 0, 0], Zv)
     print('  %s voxel %.3f: %d points, %d triangles, %.1fs' % (['skater', 'goalie'][sp.kind], voxel, len(V2), len(F2), time.time() - t0))
     return dict(V=V2, N=N2, b0=b0, b1=b1, w0=wa, ao=ao, F=F2, mat=mat, anchors=anchors, skel=S, loose=np.clip(lo2, 0, 1), clreg=cl2)
 

@@ -52,6 +52,26 @@ static void gBand(V3 a, V3 b, V3 up, double hw, double th, Col c) {   // a flat 
 // wrap forward round the sides of the cage (so the cage sits in the shell, not stuck on it), up over the dome; its bottom
 // edge climbs from the chin to the jaw line to behind the ears, where the separate back plate covers the back of the head.
 // f: the head's frame (x forward, z up, origin at the chin line); H: chin to crown
+// the mask's paint at a point of the shell (z up it, phi round it from the front): see MaskArt
+static Col maskPaint(double z, double phi, int r) {
+  const MaskArt &M = g_mask; const double ap = std::fabs(phi), bk = PI - ap;   // (ap: round from the front; bk: from the back)
+  if (r == 0) return M.b;                                                      // (the rim at its lower edge)
+  switch (M.style) {
+  case 0: {   // the sweep: a band from the chin back along the jaw and up behind the ear, edged; a stripe over the crown
+    if (z > .8 && (ap < .17 || bk < .17)) return M.line;
+    const double zc = .12 + .46 * clamp((ap - .5) / 2.3, 0, 1), d = std::fabs(z - zc);
+    return d < .085 ? M.b : d < .125 ? M.line : M.a; }
+  case 1: {   // two-tone: the crown in one colour, the jaw in the other, a pinstripe between (high at the front, dipping behind)
+    const double d = z - (.6 + .1 * std::cos(phi));
+    return std::fabs(d) < .035 ? M.line : d > 0 ? M.a : M.b; }
+  case 2: {   // teeth: a light shell, the club's colour coming up from the jaw in points, edged; its stripe over the crown
+    double t = ap / PI * 5; t -= std::floor(t); const double zc = .2 + .32 * std::fabs(2 * t - 1);
+    if (z > .82 && (ap < .17 || bk < .17)) return M.a;
+    return z < zc ? M.a : z < zc + .045 ? M.b : M.base; }
+  default: {  // racing stripes over the top, front to back, the chin in the second colour
+    if (z < .2) return M.b;
+    if (z > .45) { const double q = std::min(ap, bk); if (q < .1) return M.line; if (q > .24 && q < .4) return M.b; }
+    return M.a; } } }
 static void gMaskShell(const M3 &f, double H, Col helm, Col acc, Col acc2) {
   // (fine where it can show: from its size on screen - a mask 15 px tall gains nothing from the fine mesh)
   const double ppx = H * C3.F / std::max(1.0, (double)dot(f.O - C3.e, C3.f));
@@ -76,11 +96,18 @@ static void gMaskShell(const M3 &f, double H, Col helm, Col acc, Col acc2) {
       V3 m = (P[(size_t)(r * cols + c)] + P[(size_t)((r + 1) * cols + (c + 1) % cols)]) * .5; double z = dot(m - f.O, f.Z) / H, phi = 2 * PI * (c + .5) / cols; if (phi > PI) phi -= 2 * PI;
       double po = .6 + .26 * clamp((z - .1) / .25, 0, 1) - .12 * clamp((z - .62) / .12, 0, 1);
       if (z > .1 && z < .74 && std::fabs(phi) < po) return Col(0, 0, 0, 0);   // the opening behind the cage
+      if (g_mask.style >= 0) return maskPaint(z, phi, r);
       return z > .88 ? acc : r == 0 ? acc2 : helm; }, &TP_MASK, U.data(), V.data());
+  // the club's crest on each side, between the cage and the back plate
+  if (g_mask.team >= 0 && SK && g_lod > .62) for (int sd = -1; sd <= 1; sd += 2) {
+    auto sp = [&](double phi, double z) { double x, y; sec4(phi, at(FK, z), at(BK, z), at(WK, z), at(NK, z), x, y); return f.ap({x * H, y * H, z * H}); };
+    const double ph = sd * 1.62, z = .5; V3 c = sp(ph, z), tz = norm(sp(ph, z + .05) - sp(ph, z - .05)), tp = norm(sp(ph + .05, z) - sp(ph - .05, z)), n = norm(cross(tp, tz));
+    if (dot(n, c - f.ap({0, 0, z * H})) < 0) n = n * -1.0;
+    emblem3D(c + n * (.004 * H), cross(tz, n) * -1.0, tz, n, .2 * H, g_mask.team, g_mask.a); }
   // the back plate: its own curved piece over the back of the head, and the strap that holds the two together
   { const int pc = hi ? 8 : 5, pr = hi ? 6 : 4; static std::vector<V3> Q; Q.clear();
     for (int r = 0; r < pr; r++) { double z = .18 + .56 * r / (pr - 1); for (int c = 0; c < pc; c++) { double phi = PI - .62 + 1.24 * c / (pc - 1), x, y; sec4(phi, at(FK, z), at(BK, z) + .04, at(WK, z) + .035, at(NK, z), x, y); Q.push_back(f.ap({x * H, y * H, z * H})); } }
     V3 m0 = cross(Q[(size_t)(pr / 2 * pc + pc / 2 + 1)] - Q[(size_t)(pr / 2 * pc + pc / 2 - 1)], Q[(size_t)((pr / 2 + 1) * pc + pc / 2)] - Q[(size_t)((pr / 2 - 1) * pc + pc / 2)]);
-    gMesh(Q.data(), pr, pc, false, dot(m0, f.X) < 0 ? 1 : -1, [&](int, int) { return acc2; });
+    gMesh(Q.data(), pr, pc, false, dot(m0, f.X) < 0 ? 1 : -1, [&](int, int) { return g_mask.style >= 0 ? (g_mask.style == 2 ? g_mask.a : g_mask.b) : acc2; });
   }
 }

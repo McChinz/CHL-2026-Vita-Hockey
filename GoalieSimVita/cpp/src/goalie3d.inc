@@ -21,9 +21,11 @@ static void gTorsoSec(double h, double &F, double &Bk, double &W, double &n);
 struct TKey { double h, F, Bk, W, n, fold; int c; float ao; };
 static const TKey G_TK[] = {
   {-.1, .57, .54, .79, 2.15, 1.0, 0, .6f}, {-.07, .565, .535, .78, 2.15, .95, 1, .8f}, {-.03, .56, .53, .77, 2.2, .9, 2, .92f}, {.005, .555, .525, .76, 2.2, .85, 1, .96f},
-  {.04, .545, .515, .745, 2.25, .8, 0, 1},   /* (the hem: just below his waist, over the top of his pants - cut loose and wide over the hip pads) */ {.2, .48, .44, .65, 2.35, .5, 0, 1}, {.36, .465, .415, .625, 2.5, .3, 0, 1}, {.56, .48, .42, .645, 2.75, .18, 0, 1},
-  {.72, .47, .445, .7, 2.8, .12, 0, 1}, {.82, .43, .45, .765, 2.9, .05, 3, 1}, {.9, .37, .41, .785, 2.9, 0, 3, 1}, {.95, .29, .33, .73, 2.6, 0, 3, 1},
-  {.99, .205, .245, .5, 2.4, 0, 3, .95f}, {1.015, .165, .2, .26, 2.1, 0, 4, .85f}, {1.05, .145, .17, .19, 2.0, 0, 4, .75f}};
+  {.04, .545, .515, .745, 2.25, .8, 0, 1},   /* (the hem: just below his waist, over the top of his pants - cut loose and wide over the hip pads) */ {.2, .48, .44, .65, 2.4, .5, 0, 1}, {.36, .47, .415, .63, 2.6, .3, 0, 1}, {.56, .49, .425, .655, 3.0, .18, 0, 1},
+  // (the chest protector: a flat front, the shoulders carried out high and level - its shoulder caps - before they
+  // turn in to the collar, so he reads square and broad, not round)
+  {.72, .48, .45, .71, 3.1, .12, 0, 1}, {.82, .45, .455, .775, 3.1, .05, 3, 1}, {.9, .4, .425, .8, 3.0, 0, 3, 1}, {.95, .34, .37, .78, 2.9, 0, 3, 1},
+  {.99, .26, .29, .62, 2.7, 0, 3, .95f}, {1.015, .17, .2, .3, 2.2, 0, 4, .85f}, {1.05, .145, .17, .19, 2.0, 0, 4, .75f}};
 static const int G_NTK = (int)(sizeof(G_TK) / sizeof(G_TK[0]));
 static int gTK(double h, double &t) { int k = 0; while (k < G_NTK - 2 && G_TK[k + 1].h < h) k++; t = clamp((h - G_TK[k].h) / (G_TK[k + 1].h - G_TK[k].h), 0, 1); return k; }
 // the section at height h (no folds): what the picture is built on, and what the puck hits
@@ -388,6 +390,7 @@ static void gNeck(const GBody &B, Col guard) {
 
 // ----------------------------------------------------------------- a leg pad: the hollow shell, its back, the skate under it
 static void padSec(double t, double s, double &w, double &dpt, double &off);
+static void padAxis(const GBody &B, int li, double t, V3 &c, V3 &Dr, V3 &Fr, V3 &Wr);   // (along the shin, then up the thigh rise)
 static void gPad(const GBody &B, int li, Col pad, Col padS, Col acc, Col acc2, const GCols &C) {
   const double s = B.s; const int j = li ? 1 : -1; V3 ank = B.ank[li], kn = B.kn[li], hip = B.hip[li], F = B.F[li], Wd = B.Wd[li], bot = B.bot[li], top = B.top[li], D = norm(top - bot);
   static const double PT[] = {0, .06, .15, .17, .33, .49, .51, .63, .65, .8, .93, 1.0}; const int NR = 12;
@@ -404,11 +407,12 @@ static void gPad(const GBody &B, int li, Col pad, Col padS, Col acc, Col acc2, c
   for (int c = 0; c < NO; c++) { double sg = -1 + 2.0 * c / (NO - 1); U.push_back((float)(c == K ? 0 : sg < 0 ? 1 + sg * .375 : sg * .375)); }
   for (int c = 0; c < NI; c++) U.push_back((float)(.375 + .25 * (c + 1) / (NI + 1)));
   static std::vector<int> lo; lo.resize((size_t)NI); for (int c = 0; c < NI; c++) lo[(size_t)c] = (int)std::lround((NO - 1) * (1 - (c + 1.0) / (NI + 1)));   // which outer point each lining point sits behind
-  for (int r = 0; r < NR; r++) { double t = PT[r], w, d, off; padSec(t, s, w, d, off); V3 cc = lerp3(bot, top, t) + F * off; const size_t base = P.size();
-    for (int c = 0; c < NO; c++) P.push_back(cc + F * (sx[(size_t)c] * d) + Wd * (sy[(size_t)c] * w));
+  V3 Drow[12];
+  for (int r = 0; r < NR; r++) { double t = PT[r], w, d, off; padSec(t, s, w, d, off); V3 ca, Dr, Fr, Wr; padAxis(B, li, t, ca, Dr, Fr, Wr); Drow[r] = Dr; V3 cc = ca + Fr * off; const size_t base = P.size();
+    for (int c = 0; c < NO; c++) P.push_back(cc + Fr * (sx[(size_t)c] * d) + Wr * (sy[(size_t)c] * w));
     for (int c = 0; c < NI; c++) {   // the lining: back along the inside of the wall, the leg channel
       int oc = lo[(size_t)c]; V3 o = P[base + (size_t)oc], a = P[base + (size_t)std::max(0, oc - 1)], b = P[base + (size_t)std::min(NO - 1, oc + 1)];
-      V3 tg = norm(b - a), nin = norm(cross(D, tg)); if (dot(nin, cc - o) < 0) nin = nin * -1.0; P.push_back(o + nin * tk); }
+      V3 tg = norm(b - a), nin = norm(cross(Dr, tg)); if (dot(nin, cc - o) < 0) nin = nin * -1.0; P.push_back(o + nin * tk); }
     V.push_back((float)(1 - t)); bool cz = r == 2 || r == 3 || r == 5 || r == 6 || r == 7 || r == 8; AO.push_back(cz ? .86f : r == 0 ? .8f : 1); }
   const double nsg = dot(cross(F, Wd), D) > 0 ? 1 : -1; Col lin = shade(acc, -.4);
   const int cOut = (int)std::lround((1.36 / 2) * (NO - 1)), cIn = (int)std::lround((.6 / 2) * (NO - 1));
@@ -421,20 +425,20 @@ static void gPad(const GBody &B, int li, Col pad, Col padS, Col acc, Col acc2, c
       return c == cIn ? (r >= 8 ? acc2 : acc) : pad; },
         &TP_PAD, U.data(), V.data(), AO.data());
   // the top of the thigh rise and the bottom of the boot: the wall closed off (a band from each outer point to the lining behind it)
-  for (int e = 0; e < 2; e++) { const size_t rb = (size_t)((e ? NR - 1 : 0) * cols); V3 nrm = D * (e ? 1.0 : -1.0); uint32_t k = litV(e ? pad : padS, lightAt(nrm));
+  for (int e = 0; e < 2; e++) { const size_t rb = (size_t)((e ? NR - 1 : 0) * cols); V3 nrm = Drow[e ? NR - 1 : 0] * (e ? 1.0 : -1.0); uint32_t k = litV(e ? pad : padS, lightAt(nrm));
     auto lin_at = [&](int oc) { int best = 0; for (int c = 1; c < NI; c++) if (std::abs(lo[(size_t)c] - oc) < std::abs(lo[(size_t)best] - oc)) best = c; return P[rb + (size_t)(NO + best)]; };
     for (int c = 0; c + 1 < NO; c++) { V3 a = P[rb + (size_t)c], b = P[rb + (size_t)(c + 1)], la = lin_at(c), lb = lin_at(c + 1); striV(a, b, lb, k, k, k, nrm); striV(a, lb, la, k, k, k, nrm); } }
   // behind the face (the photos from behind): the leg in the channel, the knee landing block on the inside edge, the knee
   // strap with its plate, the calf straps, the thigh strap round the back of the pants, and the toe lace to the skate
   V3 back = F * -1.0, inn = Wd * -1.0; Col strap = acc, grey = shade(pad, -.08);
   limb({{kn - F * (.06 * s), .21 * s, C.pantsS, .55f}, {lerp3(kn, ank, .45) - F * (.07 * s), .2 * s, C.pantsS, .55f}, {ank + B.UP * (.14 * s), .14 * s, C.pantsS, .5f}}, F, 10, true, false);
-  { double w, d, off; padSec(.58, s, w, d, off); V3 c = lerp3(bot, top, .58) + F * off; M3 m; m.X = F; m.Y = Wd; m.Z = D; m.O = c + F * (-.42 * d) + inn * (w + .012 * s);
+  { double w, d, off; padSec(.58, s, w, d, off); V3 ca, Dr, F, Wd; padAxis(B, li, .58, ca, Dr, F, Wd); V3 c = ca + F * off, inn = Wd * -1.0; M3 m; m.X = F; m.Y = Wd; m.Z = Dr; m.O = c + F * (-.42 * d) + inn * (w + .012 * s);
     rbox(m, {0, 0, 0}, {.12 * s, .03 * s, .3 * s}, shade(grey, -.06), .85); }   // (tucked behind the face: from the front it barely shows)
-  for (int k = 0; k < 3; k++) { double ts = k == 0 ? .27 : k == 1 ? .45 : .66, w, d, off; padSec(ts, s, w, d, off); V3 c = lerp3(bot, top, ts) + F * off, La = lerp3(bot, top, ts);
+  for (int k = 0; k < 3; k++) { double ts = k == 0 ? .27 : k == 1 ? .45 : .66, w, d, off; padSec(ts, s, w, d, off); V3 La, D, F, Wd; padAxis(B, li, ts, La, D, F, Wd); V3 c = La + F * off, back = F * -1.0, inn = Wd * -1.0;
     V3 pi = c + F * (-.4 * d) + inn * (.92 * w), po = c + F * (-.7 * d) + Wd * (.95 * w), bk = La + back * (.23 * s), mi = lerp3(pi, bk, .55) + back * (.05 * s), mo = lerp3(po, bk, .55) + back * (.05 * s);
     double hw = (k == 2 ? .06 : .045) * s; gBand(pi, mi, D, hw, .013 * s, strap); gBand(mi, bk, D, hw, .013 * s, strap); gBand(bk, mo, D, hw, .013 * s, strap); gBand(mo, po, D, hw, .013 * s, strap);
     if (k == 2) { M3 m; m.X = back; m.Y = Wd; m.Z = D; m.O = bk + back * (.02 * s); rbox(m, {0, 0, 0}, {.012 * s, .1 * s, .045 * s}, hex("#f4f6f9"), .6); } }   // the knee strap's plate
-  { double w, d, off; padSec(.97, s, w, d, off); V3 c = lerp3(bot, top, .97) + F * off; V3 th = norm(hip - kn), bkT = lerp3(kn, hip, .3) - F * (.33 * s);
+  { double w, d, off; padSec(.97, s, w, d, off); V3 ca, Dr, F, Wd; padAxis(B, li, .97, ca, Dr, F, Wd); V3 c = ca + F * off, inn = Wd * -1.0; V3 th = norm(hip - kn), bkT = lerp3(kn, hip, .3) - F * (.33 * s);
     V3 pi = c + F * (-.2 * d) + inn * (.95 * w), po = c + F * (-.4 * d) + Wd * (.98 * w); gBand(pi, bkT, th, .05 * s, .013 * s, strap); gBand(bkT, po, th, .05 * s, .013 * s, strap); }
   // the skate: a goalie skate - flat steel blade, the plastic cowling round the bottom of the boot, the low boot. The pad
   // sits on top of it; its toe and the blade stick out in front of the pad, the heel shows behind
