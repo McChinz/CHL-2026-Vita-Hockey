@@ -9,6 +9,14 @@
 void skGoal(int team);
 static void skGoalCredit(int team, Skater *sc, Skater *as, const std::string &shotNm, int shotKind, bool hadShot);
 static void skGITrack();
+// the goalie's body on the ice, for the men skating round him: an oval about his skates, wide across his pads (wider
+// still when he's down in the butterfly) - how far inside it (x, y) is (under 1: in him), and the way out
+static double gFoot(const Goalie &g, double x, double y, double *nx = nullptr, double *ny = nullptr) {
+  const double fa = (g.team == 0 ? 0 : PI) + g.face, c = std::cos(fa), sn = std::sin(fa), dx = x - g.x, dy = y - g.y;
+  const double u = dx * c + dy * sn, v = -dx * sn + dy * c, down = std::max({g.hugK, g.slideK, g.hasAn && (g.an.p == GP_LO || g.an.p == GP_KICK || g.an.p == GP_SPRAWL || g.an.p == GP_DIVE) ? 1.0 : 0.0});
+  const double a = 2.4 + .3 * down, b = 3.4 + .7 * down, q = (u * u) / (a * a) + (v * v) / (b * b);
+  if (nx) { double gu = u / (a * a), gv = v / (b * b), l = hyp(gu, gv); if (l < 1e-6) { gu = 1; gv = 0; l = 1; } gu /= l; gv /= l; *nx = gu * c - gv * sn; *ny = gu * sn + gv * c; }
+  return q; }
 void skIcing(int t);
 void skOffside(double dt);
 void skPeriodEnd();
@@ -247,6 +255,17 @@ void skUpdate(double dt, const Pad &pad, uint32_t press) {
     Skater *a = all[i], *b = all[j]; double dx = b->x - a->x, dy = b->y - a->y, d = hyp(dx, dy);
     if (d < 3.3 && d > 0) { double push = (3.3 - d) / 2 * std::min(1.0, dt * 20), nx = dx / d, ny = dy / d; a->x -= nx * push; a->y -= ny * push; b->x += nx * push; b->y += ny * push; }
   }
+  // no one skates through a goalie: a man who runs into him stops against his pads (and slides off round him)
+#ifdef HOST_BUILD
+  static const bool noColl = getenv("CHL_NOGCOLL") != nullptr;   // (tests: scoring without it)
+#else
+  const bool noColl = false;
+#endif
+  for (auto &t : SK->T) { const Goalie &g = t.g; if (g.out || noColl) continue;
+    for (Skater *p : skAll()) { double nx, ny, q = gFoot(g, p->x, p->y, &nx, &ny); if (q >= 1) continue;
+      const double f = q > 1e-4 ? 1 / std::sqrt(q) : 1.5, k = std::min(1.0, dt * 25); double ex = p->x - g.x, ey = p->y - g.y;
+      if (q > 1e-4) { p->x += (g.x + ex * f - p->x) * k; p->y += (g.y + ey * f - p->y) * k; } else { p->x += nx * k; p->y += ny * k; }
+      const double vn = p->vx * nx + p->vy * ny; if (vn < 0) { p->vx -= nx * vn * 1.15; p->vy -= ny * vn * 1.15; } } }
   skBenchCheck();
   for (auto &t : SK->T) { Goalie &g = t.g; if (g.pkF > 0) g.pkF -= dt; if (g.pkL.t > 0) g.pkL.t -= dt; skGoalie(g, dt); }
   if (SK->phase == PH_PLAY) skPuck(dt);
@@ -536,10 +555,10 @@ void skGoal(int team) {
 static void skGITrack() {
   for (int t = 0; t < 2; t++) { Goalie &g = SK->T[1 - t].g; if (g.out) continue; double gx = defendX(1 - t), d = tdir(1 - t);
     bool gIn = (g.x - gx) * d < RK.crD + .8 && std::fabs(g.y - RK.cy) < RK.post + 2;
-    for (Skater *q : SK->T[t].on) { if (q->stun > 0) continue; double dd = hyp(q->x - g.x, q->y - g.y), fx = (q->x - gx) * d;
+    for (Skater *q : SK->T[t].on) { if (q->stun > 0) continue; double fx = (q->x - gx) * d;
       bool inCrease = fx > -.5 && fx < RK.crD && std::fabs(q->y - RK.cy) < RK.post + .6;
-      if (gIn && dd < 1.8) { SK->gi.kT[t] = SK->gt; SK->gi.kBy[t] = q; }   // (bodies actually touching)
-      else if (gIn && inCrease && dd < 2.2) { SK->gi.cT[t] = SK->gt; SK->gi.cBy[t] = q; } } }   // (in the crease, right on top of him)
+      if (gIn && gFoot(g, q->x, q->y) < .9) { SK->gi.kT[t] = SK->gt; SK->gi.kBy[t] = q; }   // (bodies actually touching: driving into his pads - standing against them is a screen)
+      else if (gIn && inCrease && gFoot(g, q->x, q->y) < 1.1) { SK->gi.cT[t] = SK->gt; SK->gi.cBy[t] = q; } } }   // (in the crease, right on top of him)
 }
 void skResume() {
   SK->hasCel = false; SK->hasNetIn = false; SK->hasBat = false; SK->nb[0] = SK->nb[1] = NetBulge(); SK->btl[0] = SK->btl[1] = Bottle(); SK->spr.clear(); SK->gls.clear(); SK->shk = 0; SK->hstop = 0;

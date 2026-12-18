@@ -73,7 +73,7 @@ struct PortTri { float x[3], y[3], z; uint32_t c[3]; };   // a card portrait's t
 extern float g_portGround;   // the last portrait's ice level (projected y under his skates)
 void sk3Portrait(std::vector<PortTri> &out, Col jersey, Col stripe, Col skin, bool goalie, int pose, bool rightShot, const std::string &nm, float turn);
 extern std::string g_portTeam;   // the team key of the next portrait (its own logo, if you've given it one, goes on his chest)
-enum Pose { GP_NONE, GP_LO, GP_KICK, GP_HI, GP_BODY, GP_DIVE, GP_POKE, GP_COVER, GP_LOOK, GP_SPRAWL };   // SPRAWL: flat on the ice, hands out front, after a rebound
+enum Pose { GP_NONE, GP_LO, GP_KICK, GP_HI, GP_BODY, GP_DIVE, GP_POKE, GP_COVER, GP_LOOK, GP_SPRAWL, GP_SHOVE };   // SPRAWL: flat on the ice, hands out front, after a rebound; SHOVE: pushing a man out of his crease
 struct GAnim { Pose p = GP_NONE; double s = 1, t = 0, i = .09, h = .38, o = .22; bool done = false; };
 struct Goalie {
   int team = 0; double r = 5; GS gs; std::string nm; bool out = false, user = false; GSrc *src = nullptr; int ht = 74;   /* ht: his height in inches (5'10" to 6'7"): his size in the net, and how quick he moves */
@@ -85,6 +85,7 @@ struct Goalie {
   double sprRq = 0, spr = 0, sprL = 0, sprX = 0, sprY = 0, sprVX = 0, sprVY = 0;   // the rebound sprawl: wind-up, time down, the lunge
   double ast = 100; bool broke = false; int set = 0; int faced = 0; double hot = -1, lastSv = -99;
   double lpx = 0, lpy = 0, gvx = 0, gvy = 0, gPh = 0, gYaw = 0; bool gInit = false;
+  Skater *shv = nullptr; double shoveCd = 0, flashT = -99; bool pkLoose = false;   // pkLoose: the poke is at a loose puck   // shv: the man he's shoving out of his crease; flashT: when he last snagged one in his glove (the flourish)
   double pushAt = -1, pushT = 0, pushY = 0, pushV = 0;   // bit on a fake: a hard push off his skate to get back across (reflexes)   // skating, for the picture only: his smoothed velocity, stride phase, turn toward where he's going
   std::vector<PerkE> pks; double pkCd[PK_N] = {0}; double pkF = 0; PkLabel pkL;
   std::vector<Waypt> iw; double idel = 0;

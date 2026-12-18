@@ -577,7 +577,55 @@ int main(int argc, char **argv) {
     double dx0 = defendX(0), d0 = tdir(0);
     for (int i = 0; i < 90; i++) { SK->phase = PH_PLAY; for (int ti = 0; ti < 2; ti++) for (Skater *q : SK->T[ti].on) { q->x = RK.L / 2 + (ti ? 30 : -30) * 0 + q->y * 0; q->y = RK.cy + (ti ? 20 : -20); q->vx = q->vy = 0; }
       Skater *c = SK->T[1].on[0]; c->x = dx0 + d0 * 62; c->y = RK.cy; SK->puck.owner = c; SK->puck.x = c->x; SK->puck.y = c->y; Goalie &g0 = SK->T[0].g; g0.hasAn = false; g0.slideK = 0; g0.hugK = 0; g0.aimT = -9; F(1); }
+    if (getenv("CHL_GFLASH")) SK->T[0].g.flashT = SK->gt - atof(getenv("CHL_GFLASH"));   // (the glove flourish, this long after the catch)
+    if (getenv("CHL_GSET")) SK->T[1].on[0]->wind = atof(getenv("CHL_GSET"));             // (the shooter winding up: he gets set)
     g_hostRaster = true; frameStep(true); plat_end_frame(); host_shot(out.c_str()); skQuit(); return 0; }
+  if (mode == "gsaves") {   // chl_host gsaves DIR: our goalie making saves (glove side and blocker side, high and low, one at his chest) from his stance, each caught at five moments (CHL_CAMG picks the camera)
+    std::string dir = argc > 2 ? argv[2] : "."; g_rng.s = 7; ::mode = "quick";
+    auto F = [](int n) { for (int i = 0; i < n; i++) { frameStep(false); plat_end_frame(); } };
+    Pad pd; pd.btn = 0; pd.lx = pd.ly = pd.rx = pd.ry = 128; g_hostInput = [&](Pad &p, Touch &t) { p = pd; t.n = 0; };
+    startGame(); for (int i = 0; i < 6000 && SK && SK->phase != PH_PLAY; i++) { pd.btn = (i % 20 == 0) ? B_CROSS : 0; F(1); } pd.btn = 0;
+    double dx0 = defendX(0), d0 = tdir(0);
+    auto hold = [&]() { SK->phase = PH_PLAY; for (int ti = 0; ti < 2; ti++) for (Skater *q : SK->T[ti].on) { q->x = RK.L / 2; q->y = RK.cy + (ti ? 20 : -20); q->vx = q->vy = 0; }
+      Skater *c = SK->T[1].on[0]; c->x = dx0 + d0 * 62; c->y = RK.cy; SK->puck.owner = c; SK->puck.x = c->x; SK->puck.y = c->y; };
+    struct SV { const char *nm; double off, hh; Pose p; };
+    const char *only = getenv("CHL_GSV");
+    for (SV sv : {SV{"a_hiP", 2.6, 1.0, GP_HI}, SV{"b_hiN", -2.6, 1.0, GP_HI}, SV{"c_loP", 2.2, .1, GP_LO}, SV{"d_loN", -2.2, .1, GP_LO}, SV{"e_mid", .5, .6, GP_HI}}) {
+      if (only && !strstr(only, sv.nm)) continue;
+      Goalie &g0 = SK->T[0].g;
+      for (int i = 0; i < 60; i++) { hold(); g0.hasAn = false; g0.hasRq = false; g0.slideK = 0; g0.hugK = 0; g0.aimT = -9; F(1); }
+      skGoalieAnimStart(g0, sv.p, sv.off > 0 ? 1 : -1, .38); g0.aimY = sv.off; g0.aimWY = g0.y + sv.off; g0.aimZ = (std::min(1.3, std::max(0.0, sv.hh)) * PZ * .94 + .1) * 1.7; g0.aimT = SK->gt;
+      int at = 0; for (int f : {3, 6, 10, 18, 34}) { hold(); F(f - at); at = f; g_hostRaster = true; frameStep(true); plat_end_frame(); g_hostRaster = false; host_shot((dir + "/" + sv.nm + "_" + istr(f) + ".ppm").c_str()); } }
+    skQuit(); return 0; }
+  if (mode == "gcrease") {   // chl_host gcrease DIR: one of theirs parked in our goalie's crease (the shove), one skating straight into him (no going through), a carrier walking in on him (the poke)
+    std::string dir = argc > 2 ? argv[2] : "."; g_rng.s = 5; ::mode = "quick";
+    auto F = [](int n) { for (int i = 0; i < n; i++) { frameStep(false); plat_end_frame(); } };
+    auto SH = [&](const std::string &nm) { g_hostRaster = true; frameStep(true); plat_end_frame(); g_hostRaster = false; host_shot((dir + "/" + nm + ".ppm").c_str()); };
+    Pad pd; pd.btn = 0; pd.lx = pd.ly = pd.rx = pd.ry = 128; g_hostInput = [&](Pad &p, Touch &t) { p = pd; t.n = 0; };
+    startGame(); for (int i = 0; i < 6000 && SK && SK->phase != PH_PLAY; i++) { pd.btn = (i % 20 == 0) ? B_CROSS : 0; F(1); } pd.btn = 0;
+    const double dx0 = defendX(0), d0 = tdir(0); Goalie &g = SK->T[0].g; Skater *c = SK->T[1].on[0], *q = SK->T[1].on[1];
+    auto park = [&](bool carrier) { SK->phase = PH_PLAY; for (int ti = 0; ti < 2; ti++) for (Skater *o : SK->T[ti].on) if (o != c && o != q) { o->x = RK.L / 2; o->y = RK.cy + (ti ? 20 : -20); o->vx = o->vy = 0; }
+      if (!carrier) { c->x = dx0 + d0 * 40; c->y = RK.cy + 8; c->vx = c->vy = 0; SK->puck.owner = c; SK->puck.x = c->x; SK->puck.y = c->y; } };
+    // 1: the shove
+    for (int i = 0; i < 40; i++) { park(false); q->x = dx0 + d0 * 4.5; q->y = RK.cy - 6; q->vx = q->vy = 0; F(1); }
+    int shoved = -1; for (int i = 0; i < 400 && shoved < 0; i++) { park(false); q->x = g.x + d0 * 2.6; q->y = g.y - 1.6; q->vx = q->vy = 0; F(1);
+      if (g.hasAn && g.an.p == GP_SHOVE) { shoved = i; } }
+    printf("shove: started after %d frames\n", shoved);
+    for (int f = 0; f < 14; f++) { park(false); F(1); if (f == 5) SH("shove_a"); if (f == 9) SH("shove_b");
+      if (f == 13) printf("shove: the man is now %.1f ft from him (v %.1f)\n", hyp(q->x - g.x, q->y - g.y), hyp(q->vx, q->vy)); }
+    // 2: skating straight into him
+    for (int i = 0; i < 30; i++) { park(false); q->x = g.x + d0 * 14; q->y = g.y + .3; q->vx = q->vy = 0; g.shoveCd = 99; F(1); }
+    double mind = 99; for (int i = 0; i < 60; i++) { park(false); q->vx = -d0 * 22; q->vy = 0; F(1); mind = std::min(mind, hyp(q->x - g.x, q->y - g.y)); if (i == 30) SH("crash"); }
+    printf("crash: closest %.2f ft (his oval is 2.4 deep)\n", mind); g.shoveCd = 0;
+    // 3: the poke - a carrier walking in on him
+    q->x = RK.L / 2; q->y = 3; int pokes = 0, won = 0;
+    for (int trial = 0; trial < 12; trial++) { int poked = -1;
+      for (int i = 0; i < 300 && poked < 0; i++) { park(true); SK->puck.owner = c; c->wind = 0; c->x = g.x + d0 * std::max(3.4, 12 - i * .12); c->y = g.y + 1.2; c->vx = -d0 * 7; c->vy = 0; SK->puck.x = c->x; SK->puck.y = c->y; SK->puck.hasShot = false;
+        F(1); if (g.hasAn && g.an.p == GP_POKE) poked = i; }
+      if (poked < 0) continue; pokes++; if (pokes == 1) { F(4); SH("poke"); }
+      for (int i = 0; i < 16; i++) { park(true); F(1); } if (SK->puck.owner != c) won++; g.hasAn = false; F(30); }
+    printf("poke: thrown %d times in 12 walk-ins, knocked it away %d\n", pokes, won);
+    skQuit(); return 0; }
   if (mode == "gskate") {   // chl_host gskate DIR: goalies skating - to the crease in the intro, shuffling across it in play (CHL_CAMG for a close camera)
     std::string dir = argc > 2 ? argv[2] : "."; g_rng.s = 7; ::mode = "quick";
     auto F = [](int n) { for (int i = 0; i < n; i++) { frameStep(false); plat_end_frame(); } };

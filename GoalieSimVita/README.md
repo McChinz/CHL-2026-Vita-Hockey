@@ -2125,3 +2125,29 @@ Install the new data pack with this APK: pack 3 won't load.
 - **Scoring:** goalies stop a little more now, because the stick actually covers the five-hole. A 150-game test gave 3.41 goals a game (was 3.74) and a .925 save percentage.
 - **Checks:** close-ups of the stance, butterfly, poke and high saves for several clubs. ASAN runs of the stance poses, `gflap` and `celeb` are clean. The full `make_pack` builds pack 4.
 
+## Livelier goalies: whole-body saves, the stick turns in his hand, crease shoves and pokes
+No new data pack: pack 4 is still the one.
+- **The stick turns with his hand.** The blocker hand used to keep one fixed angle wherever it went, so a high blocker save slid the whole stick straight up with the blade level.
+  - Now the wrist rolls with the forearm (measured from where it sits in his stance), and the blocker board and the stick turn together.
+  - On a high blocker save the stick swings out and the blade tips off level.
+  - It turns only as far as it can without the blade going through the ice.
+- **Saves use his whole body.**
+  - His hips shift toward the shot off the far skate, and his spine bends toward it (more for a high one).
+  - His chest leans in, his shoulders turn so the reaching side comes forward, and the other arm swings out for balance.
+  - The body overshoots a touch and settles after the hand gets there, then eases back to his stance instead of returning at a constant speed.
+- **His eyes are on the puck.** His head turns to the puck and tips down to it on the ice. On a save it turns to where he reads the shot going.
+- **He stays alive between saves.** He's set on his toes with a small bounce and his hands keep working. Small position adjustments now show as little shuffle steps.
+- **He gets set.** When a shooter in front of him winds up or fakes, he drops a little lower, gets his chest over his knees and his hands out front, and stops bouncing.
+- **The snag.** When he holds onto a glove save, the glove comes in to his chest and then up and out to show it.
+- **No one skates through a goalie.** He has a body on the ice: an oval about his skates, wide across his pads and wider when he's down. A man who runs into him stops against his pads and slides off around him.
+- **The shove.** One of theirs parked in his crease without the puck, or right on top of him at its edge, gets the blocker or the glove in the chest and is pushed back out. A bigger goalie shoves a little harder. If it's you: "SHOVED OUT OF THE CREASE".
+- **Pokes near the crease.**
+  - A carrier who comes in close gets poke-checked more often (about twice as often inside 4.4 ft), including from the side, and a little more successfully.
+  - A loose puck at his feet with one of theirs coming for it gets poked away to the corner.
+- **Goalie interference** now goes by the goalie's body: driving into his pads is contact, and standing against them in his crease is being in his way. A man just beside him is a screen.
+- **Scoring kept where it was.** Leaning into the shot really does cover more net, because the puck hits the body that's drawn. Leaning cost about 0.4 goals a game, so the goalie's base shot read came down from .625 to .53. Two 150-game tests give 3.65 and 3.59 goals a game (about a .921 save percentage), close to the 3.74 before this goalie work. Goalie-interference reviews overturn about as many goals as before.
+- **New tests:**
+  - `chl_host gsaves DIR` shows saves to each side, high and low, and one at the chest, each caught at five moments.
+  - `chl_host gcrease DIR` shows the shove, a skater driving straight into him, and walk-ins for the poke.
+  - `gstance` takes `CHL_GFLASH` (the snag) and `CHL_GSET` (a shooter winding up).
+

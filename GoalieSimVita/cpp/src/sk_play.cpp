@@ -126,7 +126,14 @@ void skGoalieReact(Goalie &g, double px, double py, double pvx, double pvy, doub
   // How a goalie's rating sets his save read (tuned on the player-sized net): a 90 goalie gives up about 1-3 goals a
   // night between both teams, a 75 about 3-5, a 60 about 5-7 (a weak goalie is weak mostly because he's slow to
   // follow the puck and turn, so passes across beat him). Form, confidence, the shot itself and the shooter all still move every save.
-  const double PSB = .625, PSW = .52, PLT = 72;   // (.6: his body and gear are real sizes now - 11" pads, an 8x15 blocker, a 20" trapper - and cover a real amount of net, so he reads it better)
+  // (.53: the goalie leans his whole body into a save now - hips, spine, chest - and that body stops pucks, so his read
+  // came down to keep scoring where it was, about 3.7 goals a night)
+#ifdef HOST_BUILD
+  static const double PSB = getenv("CHL_PSB") ? atof(getenv("CHL_PSB")) : .53;   // (tests: tuning)
+#else
+  const double PSB = .53;
+#endif
+  const double PSW = .52, PLT = 72;   // (.6: his body and gear are real sizes now - 11" pads, an 8x15 blocker, a 20" trapper - and cover a real amount of net, so he reads it better)
   const double PSL = 0;   // (a weak goalie now pays mostly through his slow eyes and feet - see skGoalie - not a flat misread penalty)
   double ps = clamp(PSB + (hotK > 0 ? .24 : .18) * hotK - std::max(0.0, PLT - st) * PSL + (SK->T[g.team].score < SK->T[1 - g.team].score - 1 ? .035 * skTilt(g.team) : 0) - fat - quick - (g.broke ? .1 : 0)
     + ((st - 50) / 49) * PSW + ((gs.agi - 50) / 49) * .06 - (std::min(spd, S && S->otk ? 140.0 : 999.0) - 75) / 230 + gk + sq * .14 + (zone == 1 ? SP4[pkTg(&g, PK_STPAUL)] : 0) + (zone == 0 ? PL4[pkTg(&g, PK_PADLOCK)] : 0)
@@ -171,12 +178,40 @@ static void skGoalieAnim(Goalie &g, double dt, Puck &P, double gx, double d) {
   if (g.hasAn) { g.an.t += dt; if (g.an.t > g.an.i + g.an.h + g.an.o) g.hasAn = false; }
   g.set = SK->phase == PH_PLAY && (P.x - gx) * d > 0 && (P.x - gx) * d < 70 ? 1 : 0;
   Skater *c = P.owner;
-  if (c && c->team != g.team && !g.hasAn && SK->phase == PH_PLAY) {
-    double dd = hyp(c->x - g.x, c->y - g.y);
-    if (dd < 6 && (c->x - g.x) * d > .5 && rnd() < dt * 2.4) { skGoalieAnimStart(g, GP_POKE, c->y > g.y ? 1 : -1, .18); g.pk = c; }
+  // THE POKE CHECK: a man carrying it in on him gets the stick thrown at the puck - more often the closer he comes, and
+  // right at the crease (or in it, off to the side) all the time
+  if (c && c->team != g.team && !g.hasAn && !g.hasRq && SK->phase == PH_PLAY) {
+    double dd = hyp(c->x - g.x, c->y - g.y), fx = (c->x - g.x) * d, rate = dd < 4.4 ? 4.5 : 2.4;
+    if (dd < 6 && (fx > .5 || (dd < 4.4 && fx > -1)) && rnd() < dt * rate) { skGoalieAnimStart(g, GP_POKE, c->y > g.y ? 1 : -1, .18); g.pk = c; g.pkLoose = false; }
   }
+  // a loose puck lying at his feet with one of theirs coming for it: he pokes it away to the corner first
+  if (!c && !P.hasShot && !g.hasAn && !g.hasRq && SK->phase == PH_PLAY && hyp(P.vx, P.vy) < 12 && P.bz < .5 && SK->gt > g.cd) {
+    double pd = hyp(P.x - g.x, P.y - g.y), fx = (P.x - g.x) * d; Skater *th = nullptr; double td = 1e9;
+    for (Skater *q : SK->T[1 - g.team].on) { if (q->stun > 0) continue; double qd = hyp(q->x - P.x, q->y - P.y); if (qd < td) { td = qd; th = q; } }
+    if (pd < 5 && fx > -1.5 && th && td < 9 && td > 1.6 && rnd() < dt * 5) { skGoalieAnimStart(g, GP_POKE, P.y > g.y ? 1 : -1, .16); g.pk = nullptr; g.pkLoose = true; } }
+  if (g.hasAn && g.an.p == GP_POKE && g.pkLoose && g.an.t >= g.an.i && !g.an.done) { g.an.done = true; g.pkLoose = false;
+    if (!P.owner && hyp(P.x - g.x, P.y - g.y) < 5.6) { const double side = P.y > RK.cy ? 1 : -1; P.vx = d * rand(14, 24); P.vy = side * rand(14, 24); P.last = nullptr; P.hasShot = false; P.passTo = nullptr; P.ice = -1; P.bvz = 0; g.fum = SK->gt + .4;
+      sfx(S_SAVE, sndAt(g.x, g.y) * .35, 1.2); } }
+  // THE SHOVE: one of theirs parked in his crease (or right on top of him at its edge) without the puck gets moved -
+  // the blocker or the glove in his chest, a shove back out
+  if (SK->phase == PH_PLAY && !g.hasAn && !g.hasRq && g.shoveCd <= 0 && !(g.spr > 0)) {
+    double gx2 = defendX(g.team);
+    for (Skater *q : SK->T[1 - g.team].on) { if (q == c || q->stun > 0) continue;
+      double dd = hyp(q->x - g.x, q->y - g.y), fx = (q->x - gx2) * d, lat = std::fabs(q->y - RK.cy);
+      bool inCrease = fx > -.5 && fx < RK.crD + .4 && lat < RK.post + .8;
+      if ((inCrease && dd < 5.2) || dd < 3.9) { if (rnd() < dt * (inCrease ? 3.5 : 2.2)) {
+        double ly = (q->y - g.y) * d; skGoalieAnimStart(g, GP_SHOVE, ly > 0 ? 1 : -1, .14); g.an.i = .12; g.an.o = .25; g.shv = q; } break; } } }
+  if (g.shoveCd > 0) g.shoveCd -= dt;
+  if (g.hasAn && g.an.p == GP_SHOVE && g.shv && g.an.t >= g.an.i && !g.an.done) { g.an.done = true; Skater *q = g.shv; g.shoveCd = rand(1.2, 2.2);
+    double dx = q->x - g.x, dy = q->y - g.y, dd = hyp(dx, dy);
+    if (dd < 5.6 && dd > .01) { const double str = rand(6, 9) * clamp(.8 + (g.ht - 70) * .03, .75, 1.25); double nx = dx / dd, ny = dy / dd;
+      if ((q->x - g.x) * d < .5) { nx = nx * .5 + d * .5; double l = hyp(nx, ny); nx /= l; ny /= l; }   // (out of the crease, not further across it)
+      q->vx += nx * str; q->vy += ny * str; q->hitT = SK->gt;
+      sfx(S_HIT, sndAt(q->x, q->y) * .45, rand(1.05, 1.2));
+      if (q->user) pushFeed("SHOVED OUT OF THE CREASE", "#ff7a7a"); } }
   if (g.hasAn && g.an.p == GP_POKE && g.pk && g.an.t >= g.an.i && !g.an.done) { g.an.done = true; Skater *c2 = g.pk; g.pk = nullptr;
-    if (P.owner == c2 && hyp(c2->x - g.x, c2->y - g.y) < 4.6 && rnd() < clamp(.32 + ((gAg(g) - 50) / 49) * .15 - (c2->at.hand - 5) * .03, .12, .5) * (c2->user ? .6 : 1)) {
+    const double close = hyp(c2->x - g.x, c2->y - g.y) < 3.4 ? .1 : 0;   // (right on top of him: harder to keep it away from the stick)
+    if (P.owner == c2 && hyp(c2->x - g.x, c2->y - g.y) < 4.6 && rnd() < clamp(.32 + close + ((gAg(g) - 50) / 49) * .15 - (c2->at.hand - 5) * .03, .12, .55) * (c2->user ? .6 : 1)) {
       skRelease(c2); c2->cool = .5; double a = std::atan2(P.y - g.y, (P.x - g.x)) + rand(-.6, .6); P.vx = std::fabs(std::cos(a)) * d * rand(22, 32); P.vy = std::sin(a) * rand(18, 28); P.last = c2; P.hasShot = false; P.passTo = nullptr; P.ice = -1;
       if (c2->user) pushFeed("POKED BY THE GOALIE", "#ff7a7a"); } }
 }
@@ -409,7 +444,7 @@ bool skGoalieSave(Goalie &g) {
   if (part == GT_GLOVE) {
     // THE GLOVE catches: a good glove (high or low, wherever this one was) holds it - no rebound, a faceoff
     double q = sk(high ? gs.gh : gs.gl), c = clamp(.3 + .64 * q - std::max(0.0, spd - 95) / 320 - (1 - g.ast / 100) * .1 + .1 * (g.form + g.conf), .15, .98);
-    if (rnd() < c || spd < 32) { if (shooter && shooter->user) pushFeed(high ? "GLOVE SAVE" : "LOW GLOVE SAVE", "#cbd5e1"); skHoldAI(g); return true; }
+    if (rnd() < c || spd < 32) { if (shooter && shooter->user) pushFeed(high ? "GLOVE SAVE" : "LOW GLOVE SAVE", "#cbd5e1"); g.flashT = SK->gt; skHoldAI(g); return true; }
     loose(3, 9, .9); P.bvz = rand(1.5, 3.5); P.wob = 1; return done("BOBBLED IT!");
   }
   if (part == GT_BLOCKER) {
