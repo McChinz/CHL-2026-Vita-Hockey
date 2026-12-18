@@ -1,0 +1,11 @@
+# CHL 2026 soundtrack: file|artist|title|seconds (one song a line; the game shuffles them)
+limp_bizkit_rollin.mp3|Limp Bizkit|Rollin'|214
+staind_mudshovel.mp3|Staind|Mudshovel|282
+underoath_writing_on_the_walls.mp3|Underoath|Writing on the Walls|243
+drake_bs_on_the_table.mp3|Drake|B's on the Table|138
+nothing_nowhere_dying_for_attention.mp3|nothing.nowhere.|Dying for Attention|206
+thirty_seconds_to_mars_attack.mp3|30 Seconds to Mars|Attack|188
+bring_me_the_horizon_youtopia.mp3|Bring Me the Horizon|YOUtopia|243
+the_band_camino_infinity.mp3|The Band CAMINO|Infinity|192
+logic_ghost_in_the_machine.mp3|Logic|Ghost in the Machine|265
+offset_bodies.mp3|Offset|BODIES ft. JID|180

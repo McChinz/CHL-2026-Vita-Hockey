@@ -1,0 +1,4 @@
+The players' faces are based on "Human head" (https://sketchfab.com/3d-models/human-head-41319c63c3d34f7ea6b04bf2b8c092f1)
+by ADAMA (https://sketchfab.com/tnshwsh), licensed under CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/).
+Changed: scaled and placed in the game's head frame, the back of the skull blended into the game's own, the ears cut
+off and thinned, lids closed over the eyes, painted skin.
