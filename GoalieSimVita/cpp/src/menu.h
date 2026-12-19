@@ -22,7 +22,7 @@ extern std::string nameFor;    // "pro" or "ut"
 extern int nameTarget;
 
 // settings (saved): goalie assist, auto aim, sound; the difficulty is per mode
-struct Settings { bool autoPad = false, gAssist = true, autoAim = true, sfx = true, music = true, view3d = true, camHigh = false, shotB = false, textures = true, fpsUnlock = false, showFps = false, rOff = true, rIce = true, rPen = true; int sfxV = 100, musV = 100; };   // volumes 0-100 (sfx / music = on when above 0)
+struct Settings { bool autoPad = false, gAssist = true, autoAim = true, sfx = true, music = true, view3d = true, camHigh = false, shotB = false, textures = true, fpsUnlock = false, showFps = false, rOff = true, rIce = true, rPen = true; int sfxV = 100, musV = 100, camMode = 0; };   // camMode: 0 broadcast, 1 classic, 2 high (camHigh: the old two-way setting, kept so older saves read)   // volumes 0-100 (sfx / music = on when above 0)
 void setVolume(bool music, int v, bool save = true);   // clamps, applies to the mixer, keeps the on/off flags in step
 extern int g_paceN;   // frame pacing: 2 = 30 FPS cap, 1 = unlocked (60 max)
 extern Settings settings;

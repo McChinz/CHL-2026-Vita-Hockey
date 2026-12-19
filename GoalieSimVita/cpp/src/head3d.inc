@@ -55,7 +55,7 @@ static EyeShape headEyeShape() {
 static bool headHQ(const M3 &f, double H, Col skin, int kind, bool helmOn) {
   if (!g_gpu || !g_hq || !headLoad()) return false;
   const HeadMesh &M = g_head;
-  const double hpx = H * C3.F / std::max(1.0, (double)dot(f.O - C3.e, C3.f));
+  const double hpx = g_detK * H * C3.F / std::max(1.0, (double)dot(f.O - C3.e, C3.f));
   if (!(g_portrait || g_hl.hiq || hpx > 22)) return false;
   const int st = g_portrait || g_hl.hiq || hpx > 150 ? 1 : hpx > 60 ? 2 : 4;   // every point, every 2nd, every 4th
   const int NT = M.NT, NP = M.NP, nt = NT / st, np = (NP - 1) / st + 1;
@@ -193,7 +193,7 @@ static bool helmLoad() {
   M.ok = true; return true; }
 static bool helmetHQ(const M3 &f, double H, Col helm) {
   if (!g_hq || !helmLoad()) return false;
-  const double hpx = H * C3.F / std::max(1.0, (double)dot(f.O - C3.e, C3.f));
+  const double hpx = g_detK * H * C3.F / std::max(1.0, (double)dot(f.O - C3.e, C3.f));
   if (!(g_portrait || g_hl.hiq) && hpx < 22) return false;   // (a few pixels high: the rings look the same, for far less)
   const auto &L = g_helm.lod[(size_t)std::min<int>((int)g_helm.lod.size() - 1, g_portrait || g_hl.hiq || hpx > 90 ? 0 : hpx > 30 ? 1 : 2)];
   const float hw = 1 + .05f * (float)hShape(13);

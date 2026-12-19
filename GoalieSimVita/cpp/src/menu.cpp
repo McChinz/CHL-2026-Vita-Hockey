@@ -541,6 +541,12 @@ void drawSettingsBody() {
     ctx.font(sh * .4); ctx.textMid(); ctx.fill(second ? "#94a3b8" : "#0b1220"); ctx.fillText(a, sx + hw / 2, sy + sh / 2 + 1); ctx.fill(second ? "#0b1220" : "#94a3b8"); ctx.fillText(b, sx + hw * 1.5, sy + sh / 2 + 1);
     if (foc) softGlow(sx + swd / 2, sy + sh / 2, swd * .65, sh * 1.3, Col(255, 255, 255), .12);
     pushBtn(id, sx, sy, swd, sh, std::string(a) + " / " + b); btns.back().nr = true; };
+  auto seg3 = [&](const std::string &id, double sx, double sy, double swd, double sh, const char *a, const char *b, const char *c, int sel) {   // (three choices: X moves to the next)
+    bool foc = mPadUsed && mFocus == id; ctx.fill(rgba(255, 255, 255, foc ? .14 : .08)); ctx.rr(sx, sy, swd, sh, sh / 2); ctx.fillPath();
+    const double tw = swd / 3; const char *L3[3] = {a, b, c}; ctx.fill("#fff"); ctx.rr(sx + sel * tw + 3, sy + 3, tw - 6, sh - 6, (sh - 6) / 2); ctx.fillPath();
+    ctx.font(sh * .3); ctx.textMid(); for (int i = 0; i < 3; i++) { ctx.fill(i == sel ? "#0b1220" : "#94a3b8"); ctx.fillText(L3[i], sx + tw * (i + .5), sy + sh / 2 + 1); }
+    if (foc) softGlow(sx + swd / 2, sy + sh / 2, swd * .65, sh * 1.3, Col(255, 255, 255), .12);
+    pushBtn(id, sx, sy, swd, sh, std::string(a) + " / " + b + " / " + c); btns.back().nr = true; };
   double gap = .01 * U, ry = y + .11 * U, rh = std::min(.098 * U, (H - ry - .1 * U - 8 * gap) / 7.16), cw = .34 * U, cx = x + w - cw - .025 * U, txtW = cx - x - .14 * U;
   row(ry, rh, "GA", "#38bdf8", "GOALIE ASSIST", "With the left stick centred, your goalie squares up", "to the puck on his own (Casual and Standard only).", {"set:gAssist"}, txtW);
   sw("set:gAssist", cx, ry + rh * .3, cw, rh * .4, "ASSIST", settings.gAssist, "#16a34a"); ry += rh + gap;
@@ -554,9 +560,9 @@ void drawSettingsBody() {
   { double rs = rh * .58, slw = cw + .14 * U, slx = cx + cw - slw;
     row(ry, rs, "SF", "#fbbf24", "SOUND EFFECTS", "", "", {"set:sfx"}, txtW); sl("set:sfx", slx, ry + rs * .2, slw, rs * .6, "", settings.sfxV); ry += rs + gap;
     row(ry, rs, "MU", "#f472b6", "MUSIC", "", "", {"set:music"}, txtW); sl("set:music", slx, ry + rs * .2, slw, rs * .6, "", settings.musV); ry += rs + gap; }
-  bool chh = settings.camHigh;
-  row(ry, rh, "CM", "#4ade80", "CAMERA (SKATERS)", chh ? "HIGH: straight overhead, the attack runs up the screen." : "LOW: the broadcast camera behind the play.", "Also in the pause menu during a game.", {"set:camHigh"}, txtW);
-  seg("set:camHigh", cx, ry + rh * .27, cw, rh * .46, "LOW", "HIGH", chh, "#2563eb"); ry += rh + gap;
+  const int cmm = settings.camMode;
+  row(ry, rh, "CM", "#4ade80", "CAMERA (SKATERS)", cmm == 2 ? "HIGH: straight overhead, the attack runs up the screen." : cmm == 1 ? "CLASSIC: the old low camera, further back." : "BROADCAST: close behind the play, the players big.", "Also in the pause menu during a game.", {"set:camHigh"}, txtW);
+  seg3("set:camHigh", cx, ry + rh * .27, cw, rh * .46, "BROADCAST", "CLASSIC", "HIGH", cmm); ry += rh + gap;
   row(ry, rh, "RL", "#e2e8f0", "RULES", "Offsides, icing and penalties: here or in Be a Pro /", "Ultimate Franchise settings - never mid-game.", {"set:rOff", "set:rIce", "set:rPen"}, w * .36);
   { const char *ids[3] = {"set:rOff", "set:rIce", "set:rPen"}, *nm[3] = {"OFFSIDES", "ICING", "PENALTIES"}; bool on[3] = {settings.rOff, settings.rIce, settings.rPen};
     double sh = rh * .4, gw[3], tot = 0; ctx.font(sh * .48); for (int k = 0; k < 3; k++) { gw[k] = ctx.measure(nm[k]) + sh * .35 + sh * 1.9; tot += gw[k]; }
@@ -681,7 +687,7 @@ void uiTap(const std::string &id) {
     else if (id == "ps:fps") { settings.fpsUnlock = !settings.fpsUnlock; g_paceN = settings.fpsUnlock ? 1 : 2; saveSettings(); }
     else if (id == "ps:show") { settings.showFps = g_showFps = !g_showFps; saveSettings(); }
     else if (id == "ps:view") { settings.view3d = g_view3d = !g_view3d; saveSettings(); }
-    else if (id == "ps:cam") { settings.camHigh = g_camHigh = !g_camHigh; saveSettings(); }
+    else if (id == "ps:cam") { extern int g_camMode; settings.camMode = g_camMode = (settings.camMode + 1) % 3; settings.camHigh = g_camHigh = g_camMode == 2; saveSettings(); }
     else if (id == "ps:tex") { settings.textures = g_texOn = !g_texOn; saveSettings(); }
     else if (id == "ps:aim") { settings.autoAim = QO.autoAim = !settings.autoAim; saveSettings(); }
     else if (id == "ps:shot") { settings.shotB = QO.shotB = !settings.shotB; saveSettings(); }
@@ -722,7 +728,7 @@ void uiTap(const std::string &id) {
     static int prev[2] = {100, 100}; bool mu = id == "set:music"; int &pv = prev[mu ? 1 : 0], cv = mu ? settings.musV : settings.sfxV;
     if (cv > 0) { pv = cv; setVolume(mu, 0); } else { setVolume(mu, pv > 0 ? pv : 100); if (!mu) sfx(S_PASS, .8); } }
   else if (id == "set:shotB") { settings.shotB = !settings.shotB; QO.shotB = settings.shotB; saveSettings(); }
-  else if (id == "set:camHigh") { extern bool g_camHigh; settings.camHigh = !settings.camHigh; g_camHigh = settings.camHigh; saveSettings(); }
+  else if (id == "set:camHigh") { extern bool g_camHigh; extern int g_camMode; settings.camMode = g_camMode = (settings.camMode + 1) % 3; settings.camHigh = g_camHigh = g_camMode == 2; saveSettings(); }
   else if (id == "set:autoAim") { settings.autoAim = !settings.autoAim; QO.autoAim = settings.autoAim; saveSettings(); }
   else if (id == "nav:main" && screen == "result") { state = ST_MENU; screen = mode == "ut" && !utRet.empty() ? utRet : "main"; utRet.clear(); lockUntil = now() + 600;
     if (mode == "pro" && CR) screen = CR->phase == "retired" ? "retired" : CR->showTrade && CR->hasTrade ? "trade" : CR->need ? "office" : "main"; }

@@ -23,19 +23,31 @@
 #include <algorithm>
 
 static GLuint g_prog = 0, g_font = 0, g_tex3d[10] = {0}, g_vbo = 0;
-static GLint u_m = -1, u_tex = -1, u_use = -1;
+static GLint u_m = -1, u_tex = -1, u_use = -1, u_grade = -1;
 static int g_mode = -1, g_winW = 960, g_winH = 544, g_vx = 0, g_vy = 0, g_vw = 960, g_vh = 544;
 static size_t g_ring = 0; static const size_t RING = 16u << 20;   // the streaming buffer: draws are appended, renewed when full
 static std::vector<V3c> g_tmp;
 static const GLuint A_P = 0, A_C = 1, A_T = 2;
 
+// THE LOOK (3D only, uGrade 1; menus and the HUD are drawn as they are): what a TV broadcast does to a hockey picture -
+//  - depth: the far end of the arena a little hazy (the air of a big building), so the play stands out in front of it;
+//  - a filmic grade: a gentle S-curve (deeper darks, highlights that roll off instead of clipping), a touch more
+//    colour, the shadows a shade cooler and the lights a shade warmer.
 static const char *VS = "#version 300 es\n"
   "layout(location = 0) in vec3 aP; layout(location = 1) in vec4 aC; layout(location = 2) in vec2 aT;\n"
-  "uniform mat4 uM; out vec4 vC; out vec2 vT;\n"
-  "void main() { vC = aC; vT = aT; gl_Position = uM * vec4(aP, 1.0); }\n";
+  "uniform mat4 uM; out vec4 vC; out vec2 vT; out float vD;\n"
+  "void main() { vC = aC; vT = aT; gl_Position = uM * vec4(aP, 1.0); vD = gl_Position.w; }\n";
 static const char *FS = "#version 300 es\nprecision mediump float;\n"
-  "in vec4 vC; in vec2 vT; uniform sampler2D uTex; uniform float uUse; out vec4 o;\n"
-  "void main() { o = uUse > 0.5 ? vC * texture(uTex, vT) : vC; }\n";
+  "in vec4 vC; in vec2 vT; in float vD; uniform sampler2D uTex; uniform float uUse; uniform float uGrade; out vec4 o;\n"
+  "void main() { vec4 c = uUse > 0.5 ? vC * texture(uTex, vT) : vC;\n"
+  "  if (uGrade > 0.5) { vec3 x = c.rgb;\n"
+  "    float l = dot(x, vec3(0.299, 0.587, 0.114)); x = mix(vec3(l), x, 1.1);\n"                              // (a touch more colour)
+  "    x = clamp(x, 0.0, 1.0); x = mix(x, x * x * (3.0 - 2.0 * x), 0.32 * (1.0 - smoothstep(0.55, 0.9, l)));\n" // (the S-curve, in the darks and middle only: the ice keeps its detail)
+  "    x = x * (1.0 - 0.07 * smoothstep(0.7, 1.0, l));\n"                                                         // (the brightest whites rolled off a little, not clipped)
+  "    x *= mix(vec3(0.965, 0.985, 1.035), vec3(1.025, 1.0, 0.97), smoothstep(0.25, 0.85, l));\n"              // (cool shadows, warm lights)
+  "    float f = smoothstep(110.0, 340.0, vD) * 0.28; x = mix(x, vec3(0.50, 0.56, 0.66), f);\n"                 // (the far end in the haze)
+  "    c.rgb = x; }\n"
+  "  o = c; }\n";
 
 static GLuint compile(GLenum t, const char *src) {
   GLuint s = glCreateShader(t); glShaderSource(s, 1, &src, nullptr); glCompileShader(s); GLint ok = 0; glGetShaderiv(s, GL_COMPILE_STATUS, &ok);
@@ -64,7 +76,7 @@ bool gles_init() {
   glBindAttribLocation(g_prog, A_P, "aP"); glBindAttribLocation(g_prog, A_C, "aC"); glBindAttribLocation(g_prog, A_T, "aT");
   glLinkProgram(g_prog); GLint ok = 0; glGetProgramiv(g_prog, GL_LINK_STATUS, &ok);
   if (!ok) { char log[1024] = {0}; glGetProgramInfoLog(g_prog, sizeof log - 1, nullptr, log); plat_log(std::string("link: ") + log); return false; }
-  glUseProgram(g_prog); u_m = glGetUniformLocation(g_prog, "uM"); u_tex = glGetUniformLocation(g_prog, "uTex"); u_use = glGetUniformLocation(g_prog, "uUse");
+  glUseProgram(g_prog); u_m = glGetUniformLocation(g_prog, "uM"); u_tex = glGetUniformLocation(g_prog, "uTex"); u_use = glGetUniformLocation(g_prog, "uUse"); u_grade = glGetUniformLocation(g_prog, "uGrade");
   glUniform1i(u_tex, 0); glActiveTexture(GL_TEXTURE0);
   glGenBuffers(1, &g_vbo); glBindBuffer(GL_ARRAY_BUFFER, g_vbo); glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)RING, nullptr, GL_STREAM_DRAW); g_ring = 0;
   glEnableVertexAttribArray(A_P); glEnableVertexAttribArray(A_C);
@@ -101,7 +113,7 @@ static void stream(const V3c *v, int n) {
   g_ring += (bytes + 63) & ~(size_t)63; }
 static void mode2D() {
   if (g_mode == 0) return; g_mode = 0;
-  glDisable(GL_DEPTH_TEST); glDepthMask(GL_FALSE);
+  glDisable(GL_DEPTH_TEST); glDepthMask(GL_FALSE); glUniform1f(u_grade, 0);
   const float o[16] = {2.f / 960, 0, 0, 0, 0, -2.f / 544, 0, 0, 0, 0, -1, 0, -1, 1, 0, 1}; glUniformMatrix4fv(u_m, 1, GL_FALSE, o); }
 static inline V3c vx(float x, float y, uint32_t c, float u = 0, float v = 0) { V3c q; q.x = x; q.y = y; q.z = 0; q.c = c; q.u = u; q.v = v; return q; }
 void plat_tris(const float *p, const uint32_t *c, int n, float ox, float oy, float k) {
@@ -136,7 +148,7 @@ void plat_tex(int slot, int w, int h, const unsigned char *rgba) {
   if (slot >= 8) { glGenerateMipmap(GL_TEXTURE_2D); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR); } }   // (the sculpted heads' skin: mip-mapped, it's seen from a few pixels to a full screen)
 // the state for a 3D draw (mode: see platform.h)
 static void begin3d(const float *m16, int mode, int tex) {
-  g_mode = 1; glUniformMatrix4fv(u_m, 1, GL_FALSE, m16);
+  g_mode = 1; glUniformMatrix4fv(u_m, 1, GL_FALSE, m16); glUniform1f(u_grade, mode == 3 || mode == 4 ? 0.f : 1.f);   // (the shadows and the added light aren't graded: they blend onto what is)
   glEnable(GL_DEPTH_TEST); glDepthFunc(GL_LEQUAL); glDepthMask(mode == 0 ? GL_TRUE : GL_FALSE);
   useTex(tex >= 0 && tex < 10 ? g_tex3d[tex] : 0);
   if (mode == 3) glBlendEquation(GL_MIN);                 // shadows: the darker of the two, so overlaps never add up

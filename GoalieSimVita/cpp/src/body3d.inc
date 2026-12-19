@@ -156,7 +156,7 @@ static const BodyLod *bodyDraw(const BodyMesh &M, const void *key, const BodyPos
 #ifdef HOST_BUILD
   { static const bool nocl = getenv("CHL_NOCLOTH") != nullptr; if (nocl) cloth = false; }
 #endif
-  const double hpx = 3.8 * s * C3.F / std::max(1.0, (double)dot(P.tor.O - C3.e, C3.f));   // (about how tall he stands on screen, in lines of the 544-line picture)
+  const double hpx = g_detK * 3.8 * s * C3.F / std::max(1.0, (double)dot(P.tor.O - C3.e, C3.f));   // (about how tall he stands on screen, in lines of the 544-line picture, for the detail: see g_detK)
   const int li = std::min<int>((int)M.lod.size() - 1, g_portrait ? 1 : hpx > 300 ? 0 : hpx > 120 ? 1 : 2); const BodyLod &L = M.lod[(size_t)li];
   BoneP Bn[BB_N]; bodyBones(M, P, s, Bn); for (int b = 0; b < BB_N; b++) dq[b] = dqOf(Bn[b]);
   auto skin = [&](const BodyV &v, V3 &po, V3 &no) { dqSkin(dq[v.b0], dq[v.b1], v.w0, V3{v.p[0] * (float)s, v.p[1] * (float)s, v.p[2] * (float)s}, V3{v.n[0], v.n[1], v.n[2]}, po, no); };

@@ -118,7 +118,7 @@ void drawPause() {
     struct Opt { const char *id, *lb; std::string val; bool on; const char *d; } O[6] = {
       {"ps:fps", "FRAME RATE", settings.fpsUnlock ? "UNLOCKED (" FPS_HI " MAX)" : FPS_LO " FPS CAP", settings.fpsUnlock, "Unlocked runs as fast as it can, up to " FPS_HI "."},
       {"ps:show", "SHOW FPS", g_showFps ? "ON" : "OFF", g_showFps, "Frame rate and timings in the corner."},
-      {"ps:cam", "CAMERA", g_camHigh ? "HIGH" : "LOW", g_camHigh, "Low: behind the play. High: straight overhead."},
+      {"ps:cam", "CAMERA", settings.camMode == 2 ? "HIGH" : settings.camMode == 1 ? "CLASSIC" : "BROADCAST", settings.camMode != 0, "Close behind the play / further back / overhead."},
       {"ps:tex", "TEXTURES", g_texOn ? "ON" : "OFF", g_texOn, "Off: the plain shaded look (a little faster)."},
       {"ps:aim", "SHOT ASSIST (AUTO AIM)", settings.autoAim ? "ON" : "OFF", settings.autoAim, "On: shots in the zone stay between the posts."},
       {"ps:shot", "SHOT CONTROLS", settings.shotB ? "TYPE B" : "TYPE A", settings.shotB, settings.shotB ? "R shoots (tap wrist, hold slap); X: tap pass, hold sprint." : "Right stick: up wrist, back slap; R sprints."}};

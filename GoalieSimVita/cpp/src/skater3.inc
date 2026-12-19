@@ -121,7 +121,7 @@ static V3 sk3Sway(const void *key, V3 vel, double s) {
 static bool sk3Draw(const Skater *p, const Sk3Pose &P, const Kit &K, double s, bool fine, int handSide0) {
   if (!sk3Load()) return false;
   const SkMesh &M = g_sk3;
-  const double hpx = 3.8 * s * C3.F / std::max(1.0, (double)dot(P.tor.O - C3.e, C3.f));
+  const double hpx = g_detK * 3.8 * s * C3.F / std::max(1.0, (double)dot(P.tor.O - C3.e, C3.f));   // (for the detail: see g_detK)
   const int li = std::min<int>((int)M.lod.size() - 1, g_portrait ? 0 : hpx > 260 ? 0 : hpx > 100 ? 1 : hpx > 45 ? 2 : 3); const SkLod &L = M.lod[(size_t)li];
   BoneP Bn[S3_N]; sk3Bones(M, P, s, Bn); DQ dq[S3_N]; for (int b = 0; b < S3_N; b++) dq[b] = dqOf(Bn[b]);
   const V3 sway = p && !g_portrait ? sk3Sway(p, V3{(float)p->vx, (float)p->vy, 0}, s) : V3{0, 0, 0};

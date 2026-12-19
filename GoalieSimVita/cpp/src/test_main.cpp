@@ -122,6 +122,16 @@ int main(int argc, char **argv) {
       printf("   after %d frames: benchRun %d uBench %d st %.0f li %d phase %d onIce %d\n", t, (int)SK->benchRun, (int)SK->uBench, SK->user->st, SK->T[0].li, (int)SK->phase, (int)onTeam(0, SK->user));
       skQuit(); state = ST_MENU; if (pm) proDelete(1); }
     return 0; }
+  if (mode == "vis") {   // chl_host vis DIR [frames...]: a quick game as you'd see it (the CPU playing for you) - the faceoff, then play at the given frames (default 300 700 1200 1800)
+    std::string dir = argc > 2 ? argv[2] : "."; g_rng.s = getenv("CHL_VSEED") ? atoi(getenv("CHL_VSEED")) : 21; ::mode = "quick";
+    std::vector<int> at; for (int i = 3; i < argc; i++) at.push_back(atoi(argv[i])); if (at.empty()) at = {300, 700, 1200, 1800};
+    auto F = [](int n, bool d = false) { for (int i = 0; i < n; i++) { frameStep(d); plat_end_frame(); } };
+    auto SH = [&](const std::string &nm) { g_hostRaster = true; frameStep(true); plat_end_frame(); g_hostRaster = false; host_shot((dir + "/" + nm + ".ppm").c_str()); };
+    uint32_t btn = 0; g_hostInput = [&](Pad &p, Touch &) { p.btn = btn; };
+    startGame(); for (int i = 0; i < 4000 && SK && SK->phase != PH_FACEOFF; i++) { btn = (i % 20 == 0) ? B_CROSS : 0; F(1); } btn = 0;
+    for (int i = 0; i < 600 && SK && !(SK->phase == PH_FACEOFF && SK->fo.t > SK->fo.show + .35); i++) F(1, true); SH("v0_faceoff");
+    g_autoplay = true; int fr = 0; for (int f : at) { F(f - fr, true); fr = f; SH("v_" + istr(f)); }
+    skQuit(); return 0; }
   if (mode == "gshots") {   // chl_host gshots DIR: the faceoff ring, play, the line-change reminder, the run to the bench, the pause settings, the career bench
     std::string dir = argc > 2 ? argv[2] : "."; g_rng.s = 11; ::mode = "quick";
     auto F = [](int n, bool d = false) { for (int i = 0; i < n; i++) { frameStep(d); plat_end_frame(); } };

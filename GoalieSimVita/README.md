@@ -2151,3 +2151,28 @@ No new data pack: pack 4 is still the one.
   - `chl_host gcrease DIR` shows the shove, a skater driving straight into him, and walk-ins for the poke.
   - `gstance` takes `CHL_GFLASH` (the snag) and `CHL_GSET` (a shooter winding up).
 
+## The broadcast look: a closer camera, real-looking ice, glass you can see, a TV grade
+No new data pack: pack 4 is still the one.
+- **BROADCAST camera (the new default).** It's lower than the old camera (30 degrees down instead of 38) and about two thirds as far away.
+  - The players are much bigger, and the far boards, glass and crowd show across the top of the picture the way TV shows them.
+  - It follows the puck across the ice more, and leans a little toward the middle when the play is along the boards.
+- **Three cameras in Settings and the pause menu:** BROADCAST, CLASSIC (the old low camera) and HIGH (overhead). An older save's HIGH stays HIGH, and LOW becomes BROADCAST.
+  - The camera and textures settings were never actually loaded back from the save: a comment had swallowed that line in `save.cpp`. They load now.
+- **Same cost as before.** Closer players would get the finer meshes (body, head and helmet levels, the finer gloves and skates), which doubled the CPU time per frame.
+  - On the broadcast camera, detail goes by 0.6 of the on-screen size (`g_detK`).
+  - `perf` in play: 11.1 ms a frame, the same as the classic camera.
+- **The ice.**
+  - It's a cool grey-white instead of paper white, so the skate marks show.
+  - The marks are finer and come in two layers: bright cuts, and over them the same marks turned and darker, the crisscross of a game's skating.
+  - The lines and creases are painted under the ice, with a little frost over them, so they're softer.
+- **Contact shadows.** Every skater, goalie and official has a soft dark patch around his skates, where his body blocks the roof's light, so he stands on the ice instead of floating over it.
+- **The glass.**
+  - Stanchions hold it about every 8 ft around the rink: a pale upright with the panel gap beside it.
+  - The glass's top edge catches the light.
+- **Players lit by the rafters.** The overhead light does more of the work and the fill from the camera less, so shapes read round, the way arena light models them.
+- **The grade** (Android renderer, 3D only; menus and the HUD are untouched):
+  - a little haze at the far end of the building, so the play stands out in front of it
+  - a gentle S-curve in the darks and middle tones, with the brightest whites rolled off instead of clipped
+  - a touch more colour, cool shadows and warm lights
+- **New test:** `chl_host vis DIR [frames]` captures a quick game as you'd see it: the faceoff, then play at the frames given. `CHL_CAMMODE=0/1` picks the camera for tests.
+

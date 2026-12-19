@@ -19,6 +19,11 @@
 bool g_view3d = true;
 bool g_texOn = true;      // TEXTURES (settings): off = the plain shaded look, in case a Vita shows them wrongly
 bool g_camHigh = false;   // CAMERA HIGH: the overhead view (attack straight up the screen); LOW: the broadcast view
+int g_camMode = 0;        // the camera (settings): 0 BROADCAST - close behind the play, the players big (the default); 1 CLASSIC - the old low camera, further back; 2 HIGH (g_camHigh)
+// how much detail a size on screen gets: the broadcast camera is closer, so everyone comes out bigger and would get the
+// finer meshes - the frame cost twice what it did. There the detail goes by about .6 of the size (set with the camera):
+// about the old camera's cost, and still finer than before on screen
+static double g_detK = 1;
 
 // ---------------------------------------------------------------- the camera
 // single precision: the Vita's CPU does floats far faster than doubles, and every triangle goes through these
@@ -40,13 +45,15 @@ static void cam3Update() {
   static bool lastHigh = false; bool hi = g_camHigh;
 #ifdef HOST_BUILD
   if (getenv("CHL_CAMHI")) hi = true;
+  if (getenv("CHL_CAMMODE")) g_camMode = atoi(getenv("CHL_CAMMODE"));   // (tests: 0 broadcast, 1 classic)
 #endif
   // HIGH: straight down over the play, the full width of the ice (both benches) in view; it runs right to each end,
   // so in your own zone your net sits at the bottom of the screen and in theirs at the top.
   // LOW: the NHL low camera - up above the end, about 40 degrees down; in your own zone it backs up over the end
   // boards so your net is near the bottom of the screen, in theirs the net and end boards fill the top.
   if (hi) { tx = clamp(tx + 1, 21, RK.L - 21); ty = RK.cy + (ty - RK.cy) * .15; }
-  else { tx = clamp(tx - 6, 12, RK.L - 32); ty = RK.cy + (ty - RK.cy) * .3; }
+  else if (g_camMode == 1) { tx = clamp(tx - 6, 12, RK.L - 32); ty = RK.cy + (ty - RK.cy) * .3; }
+  else { tx = clamp(tx - 4, 22, RK.L - 30); ty = RK.cy + (ty - RK.cy) * .55; }   // (broadcast: closer, so it follows the puck across the ice more)
   // heading for the bench (the CPU taking you there, or you skating there tired): the view eases toward the bench and
   // lifts a little so the green circle is easy to see, then eases back as you return to the play
   static double bk = 0; { double want = 0;
@@ -54,11 +61,16 @@ static void cam3Update() {
       if (SK->benchRun) want = 1; else if (skBenchOpen() && d < 45 && (u->vx * dx + u->vy * dy) / std::max(1.0, d) > 6) want = 1; }
     bk += (want - bk) * (want > bk ? .035 : .025);
     if (bk > .002) { BenchSpot B = skBench(); double k = bk * bk * (3 - 2 * bk); tx += (B.x - (hi ? 0 : 4) - tx) * k * .6; ty += (RK.cy + (B.y - RK.cy) * (hi ? .55 : .7) - ty) * k; } }
-  if (last != SK || lastHigh != hi) { fx = tx; fy = ty; last = SK; lastHigh = hi; } else { fx += (tx - fx) * .09; fy += (ty - fy) * (hi ? .08 : .06); }
+  static int lastMode = -1;
+  if (last != SK || lastHigh != hi || lastMode != g_camMode) { fx = tx; fy = ty; last = SK; lastHigh = hi; lastMode = g_camMode; } else { fx += (tx - fx) * .09; fy += (ty - fy) * (hi ? .08 : g_camMode == 0 ? .075 : .06); }
   double cx = fx, cy = fy;
   V3 t;
   if (hi) { C3.e = {cx - 13, cy, 84}; t = {cx, cy, 0}; }             // overhead, tipped just a little toward the attack
-  else { C3.e = {cx - 56, cy, 50}; t = {cx + 8, cy, 0}; }
+  else if (g_camMode == 1) { C3.e = {cx - 56, cy, 50}; t = {cx + 8, cy, 0}; }
+  // BROADCAST: lower than the classic camera (30 degrees down, not 38) and nearer two thirds as far away - the players
+  // a good deal bigger, the far boards, glass and crowd across the top of the picture the way TV shows it - and it
+  // leans a little toward the middle of the ice when the play is along the boards (the near boards stay out of the way)
+  else { C3.e = {cx - 38, RK.cy + (cy - RK.cy) * .8, 26}; t = {cx + 7, cy, 0}; }
   if (bk > .002) { double k = bk * bk * (3 - 2 * bk); C3.e.z += (float)(hi ? 10 * k : 9 * k); if (!hi) C3.e.x -= (float)(7 * k); }
   // a goal: the camera comes down and in on the scorer while he celebrates, then eases back for the faceoff
   { static double gk = 0; static V3 ge, gt; bool on = false;
@@ -76,6 +88,7 @@ static void cam3Update() {
   if (const char *cs = getenv("CHL_CAMU")) { double dx = 8, dy = 0, dz = 4, tz = 3; sscanf(cs, "%lf,%lf,%lf,%lf", &dx, &dy, &dz, &tz); if (SK && SK->user) { const Skater *q = SK->user; C3.e = {q->x + dx, q->y + dy, dz}; t = {q->x, q->y, tz}; } }   // tests: close on your skater, from (dx, dy)
   if (getenv("CHL_CAMNEAR") && SK) { const Puck &P = SK->puck; double ox = atof(getenv("CHL_CAMNEAR")); C3.e = {P.x + ox, P.y - 16, 8}; t = {P.x, P.y, 2.5}; }   // tests: close on the puck
 #endif
+  g_detK = (!hi && g_camMode == 0) ? .6 : 1;
   C3.f = norm(t - C3.e); C3.r = norm(cross({0, 0, 1}, C3.f)); C3.u = cross(C3.f, C3.r);
   C3.F = W * .9; C3.sx = W / 2; C3.sy = H * .5 + .05 * U;
 #ifdef HOST_BUILD
@@ -409,13 +422,15 @@ static void drawCrowd3() {
 static void drawIceGeo() {
   const auto &O = rinkOutline(); std::vector<V3> p; for (auto &q : O) p.push_back({q.x, q.y, 0});
   // the ice as a fan (convex), drawn in slices so the near-plane clip stays small
-  V3 c = {RK.L / 2, RK.cy, 0}; Col ice = hex("#e9f1f8");
+  V3 c = {RK.L / 2, RK.cy, 0}; Col ice = hex("#d6e0ea");   // (a cool grey-white, not paper white: the white skate marks show on it, as on TV)
   if (g_gpu) {   // polished ice: a floor well under it, the reflections in between, the ice itself a little see-through
-    Col fl = hex("#cfdbe8"); quad({-40, -40, -16}, {RK.L + 40, -40, -16}, {RK.L + 40, RK.Wd + 40, -16}, {-40, RK.Wd + 40, -16}, fl, nullptr, 1, false);
+    Col fl = hex("#bccbdb"); quad({-40, -40, -16}, {RK.L + 40, -40, -16}, {RK.L + 40, RK.Wd + 40, -16}, {-40, RK.Wd + 40, -16}, fl, nullptr, 1, false);
     ice = withA(ice, .72f); }
   for (size_t i = 0; i < p.size(); i++) { V3 t[3] = {c, p[i], p[(i + 1) % p.size()]}; poly(t, 3, ice, nullptr, 1, false, true); }
   const double L = RK.L, Wd = RK.Wd, cy = RK.cy, gl = RK.gl;
-  Col red = hex("#d43a3a"), blue = hex("#2f5fc4"), crease = hex("#8fb8f0");
+  // the paint is under the ice: a little of the ice's frost over it, softer than paint on top would be
+  auto under = [&](const char *h) { Col k = hex(h), w = hex("#d6e0ea"); const float m = .2f; return Col(k.r + (w.r - k.r) * m, k.g + (w.g - k.g) * m, k.b + (w.b - k.b) * m, 1); };
+  Col red = under("#d23c42"), blue = under("#3158c0"), crease = under("#8ab4ec");
   iceRect(L / 2 - .5, 0.6, L / 2 + .5, Wd - .6, red);
   for (double bx : {L / 2 - SK_BLUE / 2 - 0.0, L / 2 + SK_BLUE / 2}) iceRect(bx - .5, .6, bx + .5, Wd - .6, blue);
   for (double gx : {gl, L - gl}) iceRect(gx - .15, 3.5, gx + .15, Wd - 3.5, red);
@@ -443,10 +458,16 @@ static void drawIceGeo() {
   if (g_tex) {
     // what the skates have done to the ice: a see-through layer of fine cuts (tiles; left off where a tile would poke past a corner)
     auto inside = [&](double x, double y) { double r = RK.cr, qx = std::max(0.0, std::max(r - x, x - (L - r))), qy = std::max(0.0, std::max(r - y, y - (Wd - r))); return qx * qx + qy * qy <= (r - .5) * (r - .5) && x > .5 && x < L - .5 && y > .5 && y < Wd - .5; };
-    const int NX = 16, NY = 7; double tw = L / NX, th = Wd / NY; uint32_t wh = Col(255, 255, 255, .8f).pack(); V3 up = {0, 0, 1};
-    for (int ix = 0; ix < NX; ix++) for (int iy = 0; iy < NY; iy++) { double x0 = ix * tw, y0 = iy * th, x1 = x0 + tw, y1 = y0 + th;
-      if (!inside(x0, y0) || !inside(x1, y0) || !inside(x1, y1) || !inside(x0, y1)) continue;
-      double u0 = (ix % 2) * .5, v0 = (iy % 2) * .5; decalC({x0, y0, .022}, {x0, y1, .022}, {x1, y1, .022}, {x1, y0, .022}, cell(TA_SCRATCH, v0, u0, v0 + .5, u0 + .5), wh, up, 1, false); }
+    // (two layers, finer than they were: the bright cuts, and over them the same marks turned and darker - the
+    // crisscross of a game's worth of skating that reads on TV)
+    V3 up = {0, 0, 1};
+    for (int layer = 0; layer < 2; layer++) {
+      const int NX = layer ? 34 : 28, NY = layer ? 14 : 12; double tw = L / NX, th = Wd / NY; uint32_t wh = (layer ? Col(150, 166, 188, .7f) : Col(255, 255, 255, .95f)).pack(); const float z = layer ? .0225f : .022f;
+      for (int ix = 0; ix < NX; ix++) for (int iy = 0; iy < NY; iy++) { double x0 = ix * tw, y0 = iy * th, x1 = x0 + tw, y1 = y0 + th;
+        if (!inside(x0, y0) || !inside(x1, y0) || !inside(x1, y1) || !inside(x0, y1)) continue;
+        double u0 = ((ix + layer) % 2) * .5, v0 = ((iy + ix * layer) % 2) * .5;
+        if (layer) decalC({x0, y1, z}, {x1, y1, z}, {x1, y0, z}, {x0, y0, z}, cell(TA_SCRATCH, v0, u0, v0 + .5, u0 + .5), wh, up, 1, false);   // (turned a quarter)
+        else decalC({x0, y0, z}, {x0, y1, z}, {x1, y1, z}, {x1, y0, z}, cell(TA_SCRATCH, v0, u0, v0 + .5, u0 + .5), wh, up, 1, false); } }
     // sponsors painted under the ice (invented names), reading the way the cameras look: up the rink
     static const double AX[4] = {-52, -17.5, 17.5, 52}; uint32_t ad = Col(255, 255, 255, .5f).pack();
     for (int k = 0; k < 4; k++) { double ax = L / 2 + AX[k], hw = 13, hh = 1.9;
@@ -511,7 +532,18 @@ static void drawBoardsGeo() {
     V3 o = in * -.5; V3 up = {0, 0, 1};
     quad({a.x, a.y, SK_BH}, {b.x, b.y, SK_BH}, V3{b.x, b.y, SK_BH} + o, V3{a.x, a.y, SK_BH} + o, hex("#d43a3a"), &up);   // the top rail
     quad({a.x, a.y, SK_BH}, {b.x, b.y, SK_BH}, {b.x, b.y, SK_BH + 5.5}, {a.x, a.y, SK_BH + 5.5}, rgba(200, 225, 245, .16), nullptr, 1, false);   // glass
+    quad({a.x, a.y, SK_BH + 5.38}, {b.x, b.y, SK_BH + 5.38}, {b.x, b.y, SK_BH + 5.55}, {a.x, a.y, SK_BH + 5.55}, rgba(236, 244, 252, .5), nullptr, 1, false);   // (its top edge catching the light)
   }
+  // THE STANCHIONS: the glass is in panels, each held in a post on top of the boards - about every 8 ft round the rink,
+  // a pale upright with the gap between panels beside it (it's what makes glass read as glass)
+  { double per = 0; for (size_t i = 0; i < n; i++) { Pt a = O[i], b = O[(i + 1) % n]; per += hyp(b.x - a.x, b.y - a.y); }
+    const int NS = std::max(8, (int)(per / 8)); const double step = per / NS; double acc = 0, next = step * .5;
+    for (size_t i = 0; i < n; i++) { Pt a = O[i], b = O[(i + 1) % n]; double sl = hyp(b.x - a.x, b.y - a.y); if (sl < 1e-6) continue; V3 dir = {(b.x - a.x) / sl, (b.y - a.y) / sl, 0}, in = norm({cx - (a.x + b.x) / 2, (cy - (a.y + b.y) / 2) * 2.3, 0});
+      while (next <= acc + sl) { double t = next - acc; V3 p = V3{a.x, a.y, 0} + dir * t + in * .05; const double hw = .13, z0 = SK_BH, z1 = SK_BH + 5.45; objAt(p.x, p.y, 1);
+        quad(p - dir * hw + V3{0, 0, z0}, p + dir * hw + V3{0, 0, z0}, p + dir * hw + V3{0, 0, z1}, p - dir * hw + V3{0, 0, z1}, rgba(226, 234, 242, .72), nullptr, 1, false);
+        quad(p - in * hw + V3{0, 0, z0}, p + in * hw + V3{0, 0, z0}, p + in * hw + V3{0, 0, z1}, p - in * hw + V3{0, 0, z1}, rgba(206, 216, 228, .6), nullptr, 1, false);
+        next += step; }
+      acc += sl; } }
 }
 // the boards, ads, rail and glass never move: on the GPU they're built once (lit as seen from inside the rink) and reused
 static void drawBoards() {
@@ -539,7 +571,7 @@ static void drawArena() {
 static const double VZ = 1.7;
 // level of detail: 1 near the camera, down to about .45 far away (fewer sides on every round shape, no reflection)
 double g_lod = 1;
-static double lodFor(double x, double y, double z) { double dpt = dot(V3{x, y, z} - C3.e, C3.f); return clamp(44 / std::max(1.0, dpt), .32, 1); }   // (a player 75 ft away is about 70 px tall: lod .59)
+static double lodFor(double x, double y, double z) { double dpt = dot(V3{x, y, z} - C3.e, C3.f); return clamp(44 * g_detK / std::max(1.0, dpt), .32, 1); }   // (a player 75 ft away is about 70 px tall: lod .59)
 // is something standing at (x, y) anywhere near the picture? (whole models are skipped when it isn't)
 static bool g_portrait = false;   // building a card portrait: no camera to cull against
 // THE FINER MODELS (Android): every round part built with more sides, limbs curved smoothly through their joints
@@ -566,7 +598,7 @@ struct Lt { float k, s, t = 0; };   // t: warm (the key light from the rafters) 
 static float g_gloss = .3f;
 static inline Lt lightAt(V3 n) {
   float key = std::max(0.f, (float)dot(n, LIGHT)), fc = (float)-dot(n, C3.f), fill = std::max(0.f, fc), hemi = .5f + .5f * n.z;
-  float k = .36f + .16f * hemi + .40f * key + .22f * fill;
+  float k = .3f + .15f * hemi + .48f * key + .18f * fill;   // (the rafters' light does more of the work, the fill from the camera less: shapes read round, the way arena light models them)
   float hv = std::max(0.f, (float)dot(n, g_half)), h2 = hv * hv, h4 = h2 * h2, h8 = h4 * h4, sh = h8 * h4 * g_gloss;
   float rm = 1 - std::min(1.f, std::fabs(fc)); rm = rm * rm * rm * (.07f + .13f * hemi);
   Lt o; o.k = k; o.s = sh + rm; o.t = key - .55f * fill; return o;
@@ -975,6 +1007,14 @@ static void shadow(double x, double y, double r) {
 static bool g_shOn = false;
 // (the shadows fall toward the camera's side of the rink and a little across it, where they can be seen at the players' feet)
 static inline V3 shProj(V3 p) { double k = std::max(0.0, (double)p.z); return V3{p.x - .5 * k, p.y + .42 * k, .045}; }
+// the soft dark round the skates where a player stands: the light from the whole roof blocked by his body (what makes
+// him stand ON the ice rather than float over it), darkest in the middle, fading out to nothing
+static void shBlob(V3 at, double r, double k = 1) {
+  if (!g_shOn) return; V3 o = {at.x, at.y, .046f}; if (dot(o - C3.e, C3.f) < NEARZ + 2) return;
+  const uint32_t c0 = rgba(255 - (int)(118 * k), 255 - (int)(106 * k), 255 - (int)(80 * k), .5f).pack(), cm = rgba(255 - (int)(52 * k), 255 - (int)(46 * k), 255 - (int)(34 * k), .3f).pack(), c1 = rgba(255, 255, 255, 0).pack();
+  const int N = 18; std::vector<V3c> &G = GB[5];
+  for (int i = 0; i < N; i++) { const double a0 = 2 * PI * i / N, a1 = 2 * PI * (i + 1) / N; V3 m0 = o + V3{std::cos(a0) * r * .45, std::sin(a0) * r * .45, 0}, m1 = o + V3{std::cos(a1) * r * .45, std::sin(a1) * r * .45, 0}, e0 = o + V3{std::cos(a0) * r, std::sin(a0) * r, 0}, e1 = o + V3{std::cos(a1) * r, std::sin(a1) * r, 0};
+    G.push_back(vc(o, c0)); G.push_back(vc(m0, cm)); G.push_back(vc(m1, cm)); G.push_back(vc(m0, cm)); G.push_back(vc(e0, c1)); G.push_back(vc(e1, c1)); G.push_back(vc(m0, cm)); G.push_back(vc(e1, c1)); G.push_back(vc(m1, cm)); } }
 static void shCap(V3 a, V3 b, double ra, double rb) {
   if (!g_shOn) return; V3 A = shProj(a), B = shProj(b);
   if (dot((A + B) * .5 - C3.e, C3.f) < NEARZ + 4) return;
@@ -1191,7 +1231,7 @@ static void drawHead(const M3 &f, V3 neckBase, Col skin, int kind, Col helm, Col
   const double H = HEADH * hk * (1 + .025 * hShape(0)); const bool fine = g_lod > .62; float g0 = g_gloss; const TexR *lt0 = g_limbTex; g_limbTex = nullptr; g_gloss = .1f;
   { double br = .05 * hShape(8), wm = .035 * hShape(9); skin = Col((float)std::min(255.0, skin.r * (1 + br + wm)), (float)std::min(255.0, skin.g * (1 + br)), (float)std::min(255.0, skin.b * (1 + br - wm)), skin.a); }
   Col tint = g_tex ? Col(std::min(255.f, skin.r / 242 * 255), std::min(255.f, skin.g / 199 * 255), std::min(255.f, skin.b / 155 * 255), 1) : skin;
-  const double hpx = H * C3.F / std::max(1.0, (double)dot(neckBase - C3.e, C3.f));   // (how tall the head is on screen)
+  const double hpx = g_detK * H * C3.F / std::max(1.0, (double)dot(neckBase - C3.e, C3.f));   // (how tall the head is on screen, for its detail)
   const int seg = g_hl.hiq ? 40 : g_lod > .8 && (g_portrait || g_keep || hpx > 15) ? (g_hq ? (g_portrait || hpx > 40 ? 32 : 24) : 16) : g_lod > .55 ? (g_hq ? 14 : 10) : 8;   // a head is only 8-15 px tall in the broadcast view
   shCap(f.ap({-.02 * H, 0, .3 * H}), f.ap({-.02 * H, 0, .8 * H}), (kind == 1 ? .44 : .38) * H, (kind == 1 ? .4 : .36) * H);
   // the neck: from between the shoulders up into the skull, behind the jaw
@@ -1473,7 +1513,7 @@ static void drawSkater3(Skater *p) {
     if (!body && !s3) loft(R, hqN(std::max(8, (int)std::lround(12 * g_lod))), true, false, &TP_FABRIC); R.clear();
   }
   V3 shL = tor.ap({0, .5 * s, 1.22 * s}), shR = tor.ap({0, -.5 * s, 1.22 * s});
-  shCap(tor.ap({0, 0, .05 * s}), tor.ap({0, 0, 1.1 * s}), .42 * s, .5 * s);
+  shCap(tor.ap({0, 0, .05 * s}), tor.ap({0, 0, 1.1 * s}), .42 * s, .5 * s); shBlob(tor.ap({0, 0, 0}), 1.25 * s);
   // head: on a neck, held up and looking at the play however far he leans
   { M3 hf = pitch(moveTo(torH, {.03 * s, 0, (s3 ? 1.41 : 1.5) * s}), -lean * .7); hf.O = tor.ap({.03 * s, 0, (s3 ? 1.41 : 1.5) * s}); g_limbTex = nullptr;   // (the new skater: his head down on his shoulders, in the collar - no long bare neck)
     if (idle) { double a = .3 * std::sin(iT * .37) + .08 * std::sin(iT * 1.13), c = std::cos(a), sn = std::sin(a); V3 X = hf.X, Y = hf.Y; hf.X = X * c + Y * sn; hf.Y = Y * c - X * sn; }   // (looking round)
@@ -1987,7 +2027,7 @@ static void drawGoalie3(Goalie &g, int ti) {
   // arms: shoulder - elbow - wrist, sleeve bands below the elbow
   V3 shL = B.shL, shR = B.shR, gH = B.gH, bH = B.bH;
   g_limbTex = &TP_FABRIC;
-  shCap(pel, pel + sp * .85, .5 * s, .6 * s); shCap(gH, gH + UP * (.3 * s), .42 * s, .42 * s); shCap(bH, bH + UP * (.1 * s), .38 * s, .38 * s);
+  shCap(pel, pel + sp * .85, .5 * s, .6 * s); shBlob(pel, 1.55 * s, 1.1); shCap(gH, gH + UP * (.3 * s), .42 * s, .42 * s); shCap(bH, bH + UP * (.1 * s), .38 * s, .38 * s);
 #ifdef HOST_BUILD
   static const bool noSl = getenv("CHL_NOSLEEVE") != nullptr; if (!noSl)
 #endif
@@ -2084,7 +2124,7 @@ static void drawRef3() {
     auto ring = [&](double z, double a, double w, double n, float ao = 1) { Ring q; q.c = t.ap({0, 0, z * s}); q.u = t.X; q.v = t.Y; q.a = a * s; q.b = w * s; q.n = n; q.col = wht; q.ao = ao; q.tv = (float)(1 - z / 1.5); R.push_back(q); };
     ring(-.15, .28, .36, 2.4, .7f); ring(.1, .34, .44, 2.5); ring(.6, .33, .44, 2.4); ring(.98, .35, .5, 2.4); ring(1.18, .34, .56, 2.7); ring(1.3, .28, .52, 2.9); ring(1.38, .18, .26, 2.2, .9f); ring(1.45, .12, .14, 2, .8f);
     const int SEG = 16; loftF(R, SEG, true, false, [&](int i, int jj, Col c) { return i == 0 ? blk : i >= 6 ? (i == 6 ? blk : skin) : (jj % 2 ? blk : c); }, &TP_FABRIC); }
-  double up = r.arm > 0 ? r.arm : 0; shCap(t.ap({0, 0, .05 * s}), t.ap({0, 0, 1.1 * s}), .38 * s, .46 * s);
+  double up = r.arm > 0 ? r.arm : 0; shCap(t.ap({0, 0, .05 * s}), t.ap({0, 0, 1.1 * s}), .38 * s, .46 * s); shBlob(t.ap({0, 0, 0}), 1.15 * s);
   for (int k = -1; k <= 1; k += 2) { V3 sh = t.ap({0, k * .48 * s, 1.22 * s}), hd = k > 0 ? t.ap({.15 * s, k * .62 * s, (.25 + up * 1.9) * s}) : t.ap({.15 * s, k * .6 * s, .25 * s});
     V3 el = ik2(sh, hd, .68 * s, .66 * s, V3{0, 0, -1} + t.Y * (k * .8) - t.X * .4);
     shCap(sh, el, .19 * s, .16 * s); shCap(el, hd, .15 * s, .14 * s);
