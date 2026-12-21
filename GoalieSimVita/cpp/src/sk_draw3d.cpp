@@ -2466,6 +2466,22 @@ void sk3Portrait(std::vector<PortTri> &out, Col jersey, Col stripe, Col skin, bo
 // Be a Pro's player screen: the whole skater, in full kit and his own look, standing at ease (t: the idle's clock,
 // seconds), turned yaw from facing the camera; hgt: how tall he stands on screen, his skates at (cx, by)
 static const Kit *g_prevKit = nullptr;   // (sk3TeamPreview: a club's kit for the preview, not your sweater)
+#ifdef HOST_BUILD
+#include "data.h"
+#include "league.h"
+// (tools: every club's kits - home and away - as JSON, for the Godot build's sweaters: CHL2026-Godot/data/kits.json)
+void sk3KitDump(FILE *o) {
+  auto C = [&](Col c) { fprintf(o, "[%d,%d,%d]", (int)std::lround(c.r), (int)std::lround(c.g), (int)std::lround(c.b)); };
+  fprintf(o, "{\n");
+  for (int t = 0; t < 2 * NT; t++) { const TeamDef &T = teamDef(t);
+    fprintf(o, "%s\"%s\": {\"city\": \"%s\", \"name\": \"%s\", \"ahl\": %s", t ? ",\n" : "", T.ab.c_str(), T.city.c_str(), T.n.c_str(), t >= NT ? "true" : "false");
+    for (int aw = 0; aw < 2; aw++) { const Kit K = kitFor(T.ab, hex(T.col.c_str()), hex(T.st.c_str()), aw == 1);
+      fprintf(o, ", \"%s\": {\"style\": %d, \"mc\": [", aw ? "away" : "home", K.style); for (int i = 0; i < 31; i++) { if (i) fprintf(o, ","); C(K.mc[i]); }
+      fprintf(o, "]"); const char *nm[] = {"jersey", "stripe", "trim", "pants", "helm", "sock", "glove", "num", "numSh", "collar", "vneck", "lace"}; const Col cs[] = {K.jersey, K.stripe, K.trim, K.pants, K.helm, K.sock, K.glove, K.num, K.numSh, K.collar, K.vneck, K.lace};
+      for (int i = 0; i < 12; i++) { fprintf(o, ", \"%s\": ", nm[i]); C(cs[i]); } fprintf(o, "}"); }
+    fprintf(o, "}"); }
+  fprintf(o, "\n}\n"); }
+#endif
 void sk3SkaterPreview(double cx, double by, double hgt, const Look &L, Col jersey, Col stripe, int num, const std::string &nm, bool rightShot, float yaw, double t, const float *clip) {
   texInit(); portTexInit();
   auto C3s = C3; bool gg = g_gpu, gt = g_tex, pr = g_portrait, rf = g_refl; int bf = g_buf; double ld = g_lod;

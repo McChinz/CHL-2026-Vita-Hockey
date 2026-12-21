@@ -122,6 +122,7 @@ int main(int argc, char **argv) {
       printf("   after %d frames: benchRun %d uBench %d st %.0f li %d phase %d onIce %d\n", t, (int)SK->benchRun, (int)SK->uBench, SK->user->st, SK->T[0].li, (int)SK->phase, (int)onTeam(0, SK->user));
       skQuit(); state = ST_MENU; if (pm) proDelete(1); }
     return 0; }
+  if (mode == "kitdump") { extern void sk3KitDump(FILE *); leagueInit(); FILE *o = fopen(argc > 2 ? argv[2] : "kits.json", "w"); if (!o) return 1; sk3KitDump(o); fclose(o); return 0; }   // chl_host kitdump OUT.json: every club's kits (the Godot build's sweaters)
   if (mode == "vis") {   // chl_host vis DIR [frames...]: a quick game as you'd see it (the CPU playing for you) - the faceoff, then play at the given frames (default 300 700 1200 1800)
     std::string dir = argc > 2 ? argv[2] : "."; g_rng.s = getenv("CHL_VSEED") ? atoi(getenv("CHL_VSEED")) : 21; ::mode = "quick";
     std::vector<int> at; for (int i = 3; i < argc; i++) at.push_back(atoi(argv[i])); if (at.empty()) at = {300, 700, 1200, 1800};

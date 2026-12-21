@@ -1,0 +1,86 @@
+# Builds the Godot version of CHL 2026 (CHL2026-Godot/) into an Android APK whenever that folder changes, or by hand
+# from the Actions tab. Two ways to get it:
+#   Releases (the repo's front page, right side): "CHL 2026 Godot build N" - tap CHL2026-Godot.apk, a direct download
+#   the run's page, "Artifacts" at the bottom: CHL2026-Godot-apk (a zip with the APK in it)
+# It's its own app (com.chl2026.godot, "CHL 2026 (Godot)"), so it installs beside the C++ game, and each new build
+# installs over the last (both are signed with GoalieSimVita/android/chl2026.keystore). No data pack: the Godot build
+# carries its models inside the APK.
+name: Build Godot Android
+on:
+  push:
+    paths:
+      - 'CHL2026-Godot/**'
+      - '.github/workflows/godot.yml'
+  workflow_dispatch:
+permissions:
+  contents: write
+env:
+  GODOT_VERSION: "4.3"
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Android SDK parts
+        run: |
+          export ANDROID_HOME="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          echo "ANDROID_HOME=$ANDROID_HOME" >> "$GITHUB_ENV"
+          SM="$(ls "$ANDROID_HOME"/cmdline-tools/*/bin/sdkmanager | head -1)"
+          yes | "$SM" --licenses > /dev/null || true
+          "$SM" "platform-tools" "build-tools;34.0.0" "platforms;android-34" > /dev/null
+      - uses: actions/cache@v4
+        with:
+          path: ~/godot-dl
+          key: godot-${{ env.GODOT_VERSION }}
+      - name: Godot and its export templates
+        run: |
+          mkdir -p ~/godot-dl && cd ~/godot-dl
+          BASE=https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable
+          [ -f godot.zip ] || curl -fsSL -o godot.zip "$BASE/Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip"
+          [ -f templates.tpz ] || curl -fsSL -o templates.tpz "$BASE/Godot_v${GODOT_VERSION}-stable_export_templates.tpz"
+          mkdir -p ~/godot && unzip -q -o godot.zip -d ~/godot && mv ~/godot/Godot_v${GODOT_VERSION}-stable_linux.x86_64 ~/godot/godot && chmod +x ~/godot/godot
+          T=~/.local/share/godot/export_templates/${GODOT_VERSION}.stable; mkdir -p "$T"
+          unzip -q -o templates.tpz 'templates/android_*' 'templates/version.txt' -d tpl && cp tpl/templates/* "$T/"
+          ls -la "$T"
+      - name: Point Godot at the SDK and the keys
+        run: |
+          keytool -keyalg RSA -genkeypair -alias androiddebugkey -keypass android -keystore ~/debug.keystore \
+            -storepass android -dname "CN=Android Debug,O=Android,C=US" -validity 9999 -deststoretype pkcs12
+          mkdir -p ~/.config/godot
+          printf '%s\n' '[gd_resource type="EditorSettings" format=3]' '' '[resource]' \
+            "export/android/android_sdk_path = \"$ANDROID_HOME\"" "export/android/java_sdk_path = \"$JAVA_HOME\"" \
+            "export/android/debug_keystore = \"$HOME/debug.keystore\"" 'export/android/debug_keystore_user = "androiddebugkey"' \
+            'export/android/debug_keystore_pass = "android"' > ~/.config/godot/editor_settings-${GODOT_VERSION}.tres
+          cat ~/.config/godot/editor_settings-${GODOT_VERSION}.tres
+      - name: Import and export the APK
+        working-directory: CHL2026-Godot
+        run: |
+          sed -i "s/^version\/code=.*/version\/code=${{ github.run_number }}/; s/^version\/name=.*/version\/name=\"0.1.${{ github.run_number }}\"/" export_presets.cfg
+          export GODOT_ANDROID_KEYSTORE_RELEASE_PATH="$GITHUB_WORKSPACE/GoalieSimVita/android/chl2026.keystore"
+          export GODOT_ANDROID_KEYSTORE_RELEASE_USER=chl2026
+          export GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD=chl2026
+          mkdir -p build
+          ~/godot/godot --headless --path . --import > import.log 2>&1 || true
+          grep -E "ERROR|SCRIPT" import.log | grep -v "non-finite normal\|generate_lods" | head -20 || true
+          ~/godot/godot --headless --path . --export-release "Android" build/CHL2026-Godot.apk 2>&1 | tail -30
+          ls -la build
+          test -s build/CHL2026-Godot.apk
+          cp build/CHL2026-Godot.apk "$GITHUB_WORKSPACE/CHL2026-Godot.apk"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CHL2026-Godot-apk
+          path: CHL2026-Godot.apk
+      - name: Publish to Releases (a direct .apk download)
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: godot-build-${{ github.run_number }}
+          name: CHL 2026 Godot build ${{ github.run_number }}
+          target_commitish: ${{ github.sha }}
+          body: |
+            The Godot version of CHL 2026 (branch ${{ github.ref_name }}, commit ${{ github.sha }}).
+            Tap CHL2026-Godot.apk below to download, then open it to install. It installs beside the C++ game as "CHL 2026 (Godot)".
+          files: CHL2026-Godot.apk
