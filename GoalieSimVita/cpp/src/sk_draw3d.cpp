@@ -593,7 +593,7 @@ static bool g_portrait = false;   // building a card portrait: no camera to cull
 // (extra rings along a spline), and the gear modelled in detail (gloves with fingers round the stick, sculpted skates
 // with laces, holders and steel). It scales with how big a player is on screen: up close twice the detail, far away the
 // same as the Vita. The Vita build never turns it on (its models, speed and look are exactly as before).
-#ifdef __ANDROID__
+#if defined(__ANDROID__) || defined(CHL_GODOT)
 bool g_hq = true;
 #else
 bool g_hq = false;   // (the PC build: CHL_HQ=1 shows the Android models)

@@ -1,0 +1,187 @@
+// CHL 2026 in Godot: the node that runs the game and draws its frames (see chl_bridge.h).
+//
+// Each frame the game made is drawn the way the GL ES renderer drew it (platform_gles.cpp):
+//  - the 2D layer: coloured triangles, the font's glyphs and the game's pictures, in the order the game drew them, on
+//    two canvas items - what came before the frame's first 3D (backgrounds) under the 3D, the rest (HUD, menus) over it;
+//  - the 3D: each batch a mesh in the 3D world (a SubViewport set up by game.gd), drawn with the game's own clip matrix
+//    and blending (solid; painted on the ice; see-through; shadows; added light), the broadcast grade on the scene.
+#include "chl_game.h"
+#include <godot_cpp/classes/rendering_server.hpp>
+#include <godot_cpp/classes/image.hpp>
+#include <godot_cpp/classes/mesh.hpp>
+#include <godot_cpp/core/class_db.hpp>
+#include <godot_cpp/variant/utility_functions.hpp>
+#include <godot_cpp/variant/packed_vector2_array.hpp>
+#include <godot_cpp/variant/packed_color_array.hpp>
+#include <godot_cpp/variant/packed_int32_array.hpp>
+#include <godot_cpp/variant/projection.hpp>
+#include <godot_cpp/variant/transform2d.hpp>
+#include <godot_cpp/variant/aabb.hpp>
+#include <cstring>
+#include <cstdlib>
+#include <algorithm>
+
+using namespace godot;
+
+static const char *SHADER = R"(
+shader_type spatial;
+render_mode unshaded, cull_disabled, skip_vertex_transform, shadows_disabled, fog_disabled, %MODE%;
+uniform mat4 uM;
+uniform vec4 vs = vec4(1.0, 1.0, 0.0, 0.0);
+uniform vec4 clip = vec4(0.0, 0.0, 1.0, 1.0);
+uniform sampler2D tex : filter_linear_mipmap, repeat_enable;
+uniform float use_tex = 0.0;
+uniform float grade = 1.0;
+varying float vD;
+void vertex() {
+  vec4 p = uM * vec4(VERTEX, 1.0);
+  vD = p.w;
+  p.xy = p.xy * vs.xy + vs.zw * p.w;
+  p.y *= sign(PROJECTION_MATRIX[1][1]);   // (Godot draws into a picture upside down and turns it over: its own projection says so)
+  p.z = -p.z;                              // (and Godot 4.3's depth runs the other way: near is 1, far is -1)
+  POSITION = p;
+}
+vec3 to_lin(vec3 c) { return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(0.04045, c)); }
+void fragment() {
+  if (SCREEN_UV.x < clip.x || SCREEN_UV.y < clip.y || SCREEN_UV.x > clip.z || SCREEN_UV.y > clip.w) discard;
+  vec4 c = COLOR;
+  if (use_tex > 0.5) c *= texture(tex, UV);
+  if (grade > 0.5) {
+    vec3 x = c.rgb;
+    float l = dot(x, vec3(0.299, 0.587, 0.114)); x = mix(vec3(l), x, 1.1);
+    x = clamp(x, 0.0, 1.0); x = mix(x, x * x * (3.0 - 2.0 * x), 0.32 * (1.0 - smoothstep(0.55, 0.9, l)));
+    x = x * (1.0 - 0.07 * smoothstep(0.7, 1.0, l));
+    x *= mix(vec3(0.965, 0.985, 1.035), vec3(1.025, 1.0, 0.97), smoothstep(0.25, 0.85, l));
+    float f = smoothstep(110.0, 340.0, vD) * 0.28; x = mix(x, vec3(0.50, 0.56, 0.66), f);
+    c.rgb = x;
+  }
+  ALBEDO = to_lin(clamp(c.rgb, 0.0, 1.0));
+  %ALPHA%
+}
+)";
+
+ChlGame::ChlGame() {}
+ChlGame::~ChlGame() { chlb::stop(); }
+
+void ChlGame::_bind_methods() {
+  ClassDB::bind_method(D_METHOD("start", "data_dir", "asset_dir"), &ChlGame::start);
+  ClassDB::bind_method(D_METHOD("stop"), &ChlGame::stop);
+  ClassDB::bind_method(D_METHOD("running"), &ChlGame::running);
+  ClassDB::bind_method(D_METHOD("setup", "back_item", "front_item", "scenario"), &ChlGame::setup);
+  ClassDB::bind_method(D_METHOD("set_view", "scale", "ox", "oy", "vw", "vh"), &ChlGame::set_view);
+  ClassDB::bind_method(D_METHOD("set_input", "btn", "lx", "ly", "rx", "ry", "touches"), &ChlGame::set_input);
+  ClassDB::bind_method(D_METHOD("quit_asked"), &ChlGame::quit_asked);
+  ClassDB::bind_method(D_METHOD("draw_frame"), &ChlGame::draw_frame);
+  ClassDB::bind_method(D_METHOD("fill_audio", "playback", "rate"), &ChlGame::fill_audio);
+  ClassDB::bind_method(D_METHOD("frames_drawn"), &ChlGame::frames_drawn);
+  ClassDB::bind_method(D_METHOD("stats"), &ChlGame::stats);
+}
+
+void ChlGame::start(const String &data_dir, const String &asset_dir) { chlb::start(data_dir.utf8().get_data(), asset_dir.utf8().get_data()); }
+void ChlGame::stop() { chlb::stop(); }
+bool ChlGame::running() const { return chlb::running(); }
+bool ChlGame::quit_asked() const { return chlb::quitAsked(); }
+
+void ChlGame::setup(const RID &back_item, const RID &front_item, const RID &scen) {
+  back = back_item; front = front_item; scenario = scen;
+  RenderingServer *rs = RenderingServer::get_singleton();
+  static const char *MODES[5] = {"blend_mix, depth_draw_opaque", "blend_mix, depth_draw_never", "blend_mix, depth_draw_never", "blend_mix, depth_draw_never", "blend_add, depth_draw_never"};
+  for (int m = 0; m < 5; m++) {
+    String code = String(SHADER).replace("%MODE%", MODES[m]).replace("%ALPHA%", m == 0 ? "ALPHA = c.a; ALPHA_SCISSOR_THRESHOLD = 0.02;" : "ALPHA = c.a;");
+    shader[m] = rs->shader_create(); rs->shader_set_code(shader[m], code); }
+  for (RID it : {back, front}) rs->canvas_item_set_default_texture_filter(it, RenderingServer::CANVAS_ITEM_TEXTURE_FILTER_LINEAR);
+  ready = true; }
+
+void ChlGame::set_view(float scale, float ox, float oy, float vw, float vh) {
+  vScale = scale; vOx = ox; vOy = oy; vW = vw; vH = vh;
+  if (!ready) return; RenderingServer *rs = RenderingServer::get_singleton();
+  Transform2D t(scale, 0, 0, scale, ox, oy); rs->canvas_item_set_transform(back, t); rs->canvas_item_set_transform(front, t); }
+
+void ChlGame::set_input(int btn, int lx, int ly, int rx, int ry, const PackedVector3Array &touches) {
+  Pad p; p.btn = (uint32_t)btn; p.lx = lx; p.ly = ly; p.rx = rx; p.ry = ry; Touch t;
+  for (int i = 0; i < touches.size() && t.n < 6; i++) { Vector3 q = touches[i]; t.p[t.n++] = {(int)q.x, q.y, q.z}; }
+  chlb::setInput(p, t); }
+
+void ChlGame::fill_audio(const Ref<AudioStreamGeneratorPlayback> &pb, int rate) {
+  if (pb.is_null()) return; int n = pb->get_frames_available(); if (n <= 0) return;
+  static std::vector<int16_t> buf; buf.resize((size_t)n * 2); chlb::mixAudio(buf.data(), n, rate);
+  PackedVector2Array a; a.resize(n); Vector2 *w = a.ptrw();
+  for (int i = 0; i < n; i++) w[i] = Vector2(buf[i * 2] / 32768.f, buf[i * 2 + 1] / 32768.f);
+  pb->push_buffer(a); }
+
+ChlGame::Slot ChlGame::makeSlot() {
+  RenderingServer *rs = RenderingServer::get_singleton(); Slot s;
+  s.mesh = rs->mesh_create(); s.mat = rs->material_create(); s.inst = rs->instance_create2(s.mesh, scenario);
+  rs->instance_set_custom_aabb(s.inst, AABB(Vector3(-1e6, -1e6, -1e6), Vector3(2e6, 2e6, 2e6)));
+  rs->instance_geometry_set_cast_shadows_setting(s.inst, RenderingServer::SHADOW_CASTING_SETTING_OFF);
+  rs->instance_set_visible(s.inst, false); return s; }
+
+static inline Color col(uint32_t c) { return Color((c & 255) / 255.f, ((c >> 8) & 255) / 255.f, ((c >> 16) & 255) / 255.f, (c >> 24) / 255.f); }
+
+static Array arrays(const V3c *v, int n, bool is2d) {
+  Array a; a.resize(Mesh::ARRAY_MAX);
+  PackedColorArray C; C.resize(n); Color *cw = C.ptrw(); PackedVector2Array T; T.resize(n); Vector2 *tw = T.ptrw();
+  for (int i = 0; i < n; i++) { cw[i] = col(v[i].c); tw[i] = Vector2(v[i].u, v[i].v); }
+  if (is2d) { PackedVector2Array P; P.resize(n); Vector2 *pw = P.ptrw(); for (int i = 0; i < n; i++) pw[i] = Vector2(v[i].x, v[i].y); a[Mesh::ARRAY_VERTEX] = P; }
+  else { PackedVector3Array P; P.resize(n); Vector3 *pw = P.ptrw(); for (int i = 0; i < n; i++) pw[i] = Vector3(v[i].x, v[i].y, v[i].z); a[Mesh::ARRAY_VERTEX] = P; }
+  a[Mesh::ARRAY_COLOR] = C; a[Mesh::ARRAY_TEX_UV] = T; return a; }
+
+void ChlGame::draw3d(const chlb::Cmd &c, const chlb::Frame &f, Slot &s, int order) {
+  RenderingServer *rs = RenderingServer::get_singleton();
+  if (c.n > 0) { rs->mesh_clear(s.mesh); rs->mesh_add_surface_from_arrays(s.mesh, RenderingServer::PRIMITIVE_TRIANGLES, arrays(&f.v[c.first], (int)c.n, false)); rs->mesh_surface_set_material(s.mesh, 0, s.mat); }
+  if (s.mode != c.mode) { rs->material_set_shader(s.mat, shader[std::min<int>(c.mode, 4)]); s.mode = c.mode; }
+  const float *m = c.m;
+  Projection P(Vector4(m[0], m[1], m[2], m[3]), Vector4(m[4], m[5], m[6], m[7]), Vector4(m[8], m[9], m[10], m[11]), Vector4(m[12], m[13], m[14], m[15]));
+  rs->material_set_param(s.mat, "uM", P);
+  const float gw = 960 * vScale, gh = 544 * vScale;
+  rs->material_set_param(s.mat, "vs", Vector4(gw / vW, gh / vH, (2 * vOx + gw) / vW - 1, 1 - (2 * vOy + gh) / vH));
+  if (c.clip[2] > 0) rs->material_set_param(s.mat, "clip", Vector4((vOx + c.clip[0] * vScale) / vW, (vOy + c.clip[1] * vScale) / vH, (vOx + (c.clip[0] + c.clip[2]) * vScale) / vW, (vOy + (c.clip[1] + c.clip[3]) * vScale) / vH));
+  else rs->material_set_param(s.mat, "clip", Vector4((vOx) / vW, vOy / vH, (vOx + gw) / vW, (vOy + gh) / vH));
+  const bool t = c.tex >= 0 && tex[c.tex].is_valid();
+  rs->material_set_param(s.mat, "use_tex", t ? 1.f : 0.f); if (t) rs->material_set_param(s.mat, "tex", tex[c.tex]);
+  rs->material_set_param(s.mat, "grade", c.mode == 3 || c.mode == 4 ? 0.f : 1.f);
+  rs->material_set_render_priority(s.mat, c.mode == 0 ? 0 : std::min(127, -120 + order));
+  if (!s.vis) { rs->instance_set_visible(s.inst, true); s.vis = true; }
+  s.used = nFrames; }
+
+bool ChlGame::draw_frame() {
+  if (!ready || !chlb::take(fr)) return false;
+  RenderingServer *rs = RenderingServer::get_singleton(); nFrames++;
+  if (!fontTex.is_valid()) { int w = 0, h = 0; std::vector<uint8_t> px; chlb::fontAtlas(w, h, px);
+    if (w > 0) { PackedByteArray b; b.resize((int64_t)px.size()); memcpy(b.ptrw(), px.data(), px.size()); Ref<Image> im = Image::create_from_data(w, h, false, Image::FORMAT_RGBA8, b); im->generate_mipmaps(); fontTex = rs->texture_2d_create(im); } }
+  for (const chlb::TexUp &t : fr.tex) {
+    PackedByteArray b; b.resize((int64_t)t.px.size()); memcpy(b.ptrw(), t.px.data(), t.px.size());
+    Ref<Image> im = Image::create_from_data(t.w, t.h, false, Image::FORMAT_RGBA8, b); im->generate_mipmaps();
+    if (tex[t.slot].is_valid() && texW[t.slot] == t.w && texH[t.slot] == t.h) rs->texture_2d_update(tex[t.slot], im, 0);
+    else { if (tex[t.slot].is_valid()) rs->free_rid(tex[t.slot]); tex[t.slot] = rs->texture_2d_create(im); texW[t.slot] = t.w; texH[t.slot] = t.h; } }
+  rs->canvas_item_clear(back); rs->canvas_item_clear(front);
+  // the bars round the game's picture, and the frame's own clear colour under everything
+  { const float gw = 960 * vScale, gh = 544 * vScale; (void)gh;
+    rs->canvas_item_add_rect(back, Rect2(-vOx / vScale - 4, -vOy / vScale - 4, vW / vScale + 8, vH / vScale + 8), Color(0, 0, 0, 1));
+    rs->canvas_item_add_rect(back, Rect2(0, 0, 960, 544), col(fr.clear | 0xff000000u)); (void)gw; }
+  bool seen3d = false; int n2 = 0, n3 = 0, order = 0; size_t dyn = 0;
+  { static const char *dc = getenv("CHL_DUMPCMD"); if (dc && nFrames == (uint64_t)atoi(dc)) for (const chlb::Cmd &c : fr.cmd) {   // (tests: what a frame drew)
+      float zmin = 1e9, zmax = -1e9; for (uint32_t i = 0; i < c.n; i++) { const V3c &q = fr.v[c.first + i]; zmin = std::min(zmin, q.z); zmax = std::max(zmax, q.z); }
+      UtilityFunctions::print("cmd kind ", c.kind, " mode ", c.mode, " tex ", c.tex, " n ", (int64_t)c.n, " z ", zmin, "..", zmax, " m0 ", c.m[0], " m5 ", c.m[5], " m10 ", c.m[10], " m14 ", c.m[14], " clip ", c.clip[2]); } }
+  for (const chlb::Cmd &c : fr.cmd) {
+    if (c.kind == 0) {
+      RID item = seen3d ? front : back; const int n = (int)c.n; if (n < 3) continue;
+      Array a = arrays(&fr.v[c.first], n, true);
+      PackedInt32Array idx; idx.resize(n); int32_t *iw = idx.ptrw(); for (int i = 0; i < n; i++) iw[i] = i;
+      RID t = c.tex == -2 ? fontTex : (c.tex >= 0 ? tex[c.tex] : RID());
+      rs->canvas_item_add_triangle_array(item, idx, a[Mesh::ARRAY_VERTEX], a[Mesh::ARRAY_COLOR], a[Mesh::ARRAY_TEX_UV], PackedInt32Array(), PackedFloat32Array(), t);
+      n2++; }
+    else if (c.kind == 1) { seen3d = true; if (dyn >= pool.size()) pool.push_back(makeSlot()); draw3d(c, fr, pool[dyn++], order++); n3++; }
+    else if (c.kind == 2) { seen3d = true; auto it = statics.find(c.key);
+      if (it == statics.end()) { if (c.n == 0) continue; it = statics.emplace(c.key, makeSlot()).first; }
+      draw3d(c, fr, it->second, order++); n3++; }
+    else if (c.kind == 3) { auto it = statics.find(c.key); if (it != statics.end()) { rs->free_rid(it->second.inst); rs->free_rid(it->second.mesh); rs->free_rid(it->second.mat); statics.erase(it); } } }
+  for (size_t i = dyn; i < pool.size(); i++) if (pool[i].vis) { rs->instance_set_visible(pool[i].inst, false); pool[i].vis = false; }
+  for (auto it = statics.begin(); it != statics.end();) {
+    Slot &s = it->second;
+    if (s.used != nFrames && s.vis) { rs->instance_set_visible(s.inst, false); s.vis = false; }   // (kept until the game says it's done with it)
+    ++it; }
+  last2d = n2; last3d = n3; lastV = (int)fr.v.size();
+  return true; }
+
+Dictionary ChlGame::stats() const { Dictionary d; d["frames"] = (int64_t)nFrames; d["draws2d"] = last2d; d["draws3d"] = last3d; d["verts"] = lastV; d["statics"] = (int64_t)statics.size(); return d; }

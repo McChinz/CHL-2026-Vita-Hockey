@@ -1,21 +1,28 @@
-# Builds the Godot version of CHL 2026 (CHL2026-Godot/) into an Android APK whenever that folder changes, or by hand
-# from the Actions tab. Two ways to get it:
+# Builds the Godot version of CHL 2026 (CHL2026-Godot/) into an Android APK whenever it or the game's C++ changes, or
+# by hand from the Actions tab. Two ways to get it:
 #   Releases (the repo's front page, right side): "CHL 2026 Godot build N" - tap CHL2026-Godot.apk, a direct download
 #   the run's page, "Artifacts" at the bottom: CHL2026-Godot-apk (a zip with the APK in it)
 # It's its own app (com.chl2026.godot, "CHL 2026 (Godot)"), so it installs beside the C++ game, and each new build
-# installs over the last (both are signed with GoalieSimVita/android/chl2026.keystore). No data pack: the Godot build
-# carries its models inside the APK.
+# installs over the last (both are signed with GoalieSimVita/android/chl2026.keystore).
+#
+# The whole game is in it: the C++ game (GoalieSimVita/cpp/src) is built for Android as a Godot native library
+# (CHL2026-Godot/native, with godot-cpp - built once and kept between runs), and the game's files (the soundtrack,
+# looks, and the data pack, made here by tools/make_pack.py) go inside the APK (chl/game.pak).
 name: Build Godot Android
 on:
   push:
     paths:
       - 'CHL2026-Godot/**'
+      - 'GoalieSimVita/cpp/**'
+      - 'GoalieSimVita/assets/**'
+      - 'GoalieSimVita/tools/**'
       - '.github/workflows/godot.yml'
   workflow_dispatch:
 permissions:
   contents: write
 env:
   GODOT_VERSION: "4.3"
+  GODOT_CPP_SHA: d5cc777a89d899665fb61f1650ef0dc0cf6488c4
 jobs:
   apk:
     runs-on: ubuntu-latest
@@ -25,13 +32,49 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - name: Android SDK parts
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Android SDK parts and the NDK
         run: |
           export ANDROID_HOME="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
           echo "ANDROID_HOME=$ANDROID_HOME" >> "$GITHUB_ENV"
           SM="$(ls "$ANDROID_HOME"/cmdline-tools/*/bin/sdkmanager | head -1)"
           yes | "$SM" --licenses > /dev/null || true
-          "$SM" "platform-tools" "build-tools;34.0.0" "platforms;android-34" > /dev/null
+          "$SM" "platform-tools" "build-tools;34.0.0" "platforms;android-34" "ndk;27.2.12479018" > /dev/null
+          echo "NDK=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
+      - name: Tools for the data pack
+        run: pip install numpy scipy scikit-image pillow opencv-python-headless
+      - name: The data pack (players from BaseHuman, heads, helmets, arena)
+        working-directory: GoalieSimVita
+        run: python3 tools/make_pack.py out
+      - name: godot-cpp (source)
+        run: |
+          git init -q "$HOME/godot-cpp" && cd "$HOME/godot-cpp"
+          git remote add origin https://github.com/godotengine/godot-cpp.git
+          git fetch -q --depth 1 origin "$GODOT_CPP_SHA" && git checkout -q FETCH_HEAD
+      - uses: actions/cache@v4
+        id: gcpp
+        with:
+          path: ~/gcpp-android
+          key: gcpp-${{ env.GODOT_CPP_SHA }}-ndk27.2-arm64-v2
+      - name: godot-cpp for Android (built once, kept)
+        if: steps.gcpp.outputs.cache-hit != 'true'
+        run: |
+          cmake -S "$HOME/godot-cpp" -B "$HOME/gcpp-android" -DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake" \
+            -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-26 -DCMAKE_BUILD_TYPE=Release > /dev/null
+          cmake --build "$HOME/gcpp-android" -j4 > gcpp.log 2>&1 || { tail -40 gcpp.log; exit 1; }
+          ls -la "$HOME/gcpp-android/bin"
+      - name: The game as a Godot library (Android arm64)
+        run: |
+          cmake -S CHL2026-Godot/native -B build-chl -DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake" \
+            -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-26 -DCMAKE_BUILD_TYPE=Release \
+            -DGODOT_CPP="$HOME/godot-cpp" -DGODOT_CPP_BUILD="$HOME/gcpp-android" > /dev/null
+          cmake --build build-chl -j4 2>&1 | grep -E "error|warning: (unused|implicit)" | head -40 || true
+          ls -la CHL2026-Godot/bin
+          test -s CHL2026-Godot/bin/libchl.android.arm64.so
+      - name: The game's files into the app
+        run: python3 GoalieSimVita/tools/godot_pak.py GoalieSimVita/assets GoalieSimVita/out/pack CHL2026-Godot/chl/game.pak
       - uses: actions/cache@v4
         with:
           path: ~/godot-dl
@@ -55,20 +98,20 @@ jobs:
             "export/android/android_sdk_path = \"$ANDROID_HOME\"" "export/android/java_sdk_path = \"$JAVA_HOME\"" \
             "export/android/debug_keystore = \"$HOME/debug.keystore\"" 'export/android/debug_keystore_user = "androiddebugkey"' \
             'export/android/debug_keystore_pass = "android"' > ~/.config/godot/editor_settings-${GODOT_VERSION}.tres
-          cat ~/.config/godot/editor_settings-${GODOT_VERSION}.tres
       - name: Import and export the APK
         working-directory: CHL2026-Godot
         run: |
-          sed -i "s/^version\/code=.*/version\/code=${{ github.run_number }}/; s/^version\/name=.*/version\/name=\"0.1.${{ github.run_number }}\"/" export_presets.cfg
+          sed -i "s/^version\/code=.*/version\/code=${{ github.run_number }}/; s/^version\/name=.*/version\/name=\"0.2.${{ github.run_number }}\"/" export_presets.cfg
           export GODOT_ANDROID_KEYSTORE_RELEASE_PATH="$GITHUB_WORKSPACE/GoalieSimVita/android/chl2026.keystore"
           export GODOT_ANDROID_KEYSTORE_RELEASE_USER=chl2026
           export GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD=chl2026
           mkdir -p build
           ~/godot/godot --headless --path . --import > import.log 2>&1 || true
-          grep -E "ERROR|SCRIPT" import.log | grep -v "non-finite normal\|generate_lods" | head -20 || true
+          grep -E "ERROR|SCRIPT" import.log | grep -v "non-finite normal\|generate_lods\|libchl.linux" | head -20 || true
           ~/godot/godot --headless --path . --export-release "Android" build/CHL2026-Godot.apk 2>&1 | tail -30
           ls -la build
           test -s build/CHL2026-Godot.apk
+          unzip -l build/CHL2026-Godot.apk | grep -E "libchl|game.pak"
           cp build/CHL2026-Godot.apk "$GITHUB_WORKSPACE/CHL2026-Godot.apk"
       - uses: actions/upload-artifact@v4
         with:

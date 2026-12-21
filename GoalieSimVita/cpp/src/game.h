@@ -15,7 +15,7 @@ extern Canvas ctx;
 extern float W, H, U, safeTop;
 constexpr bool IS_VITA = true;
 // the frame-rate setting's two speeds: the cap and unlocked (Vita 30 / 60; Android handhelds 60 / 120)
-#ifdef __ANDROID__
+#if defined(__ANDROID__) || defined(CHL_GODOT)
 #define FPS_LO "60"
 #define FPS_HI "120"
 #else

@@ -8,7 +8,7 @@ static int g_state = -1; static std::string g_status = "no pack";
 // Android reads the pack; the Vita doesn't (its memory and GPU are sized for the built-in textures); the PC test builds
 // do when asked (CHL_PACK=1)
 static bool platformWants() {
-#ifdef __ANDROID__
+#if defined(__ANDROID__) || defined(CHL_GODOT)
   return true;
 #else
   const char *e = getenv("CHL_PACK"); return e && atoi(e) != 0;

@@ -1,0 +1,9 @@
+[configuration]
+
+entry_symbol = "chl_library_init"
+compatibility_minimum = "4.3"
+
+[libraries]
+
+linux.x86_64 = "res://bin/libchl.linux.x86_64.so"
+android.arm64 = "res://bin/libchl.android.arm64.so"
