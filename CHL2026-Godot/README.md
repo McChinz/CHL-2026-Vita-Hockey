@@ -28,16 +28,36 @@ installs over the last. No data pack: the models are inside the APK.
   left stick skate, **A** pass, **B** shoot / poke check, **Y** (or tap the screen) changes the camera – broadcast,
   behind your player, high, and a slow showcase turn round your player. Let go of the stick and he plays himself.
 
+## Build 2: goalies
+
+- **The goalie**: the pack's goalie body (the jersey over his chest protector, sleeves over the arm pads, his pants,
+  in the club's goalie sweater) and all his gear exactly as the C++ game builds it - the pads (hollow shells with the
+  knee block, straps and the leg in the channel, bending at the knee), goalie skates, the trapper with its pocket, T
+  web and laces, the blocker, the one-piece stick, the neck guard, and the mask in one of the four paint designs in
+  the club's home colours, with the head inside it. The gear was captured from the game's own drawing
+  (`chl_host goaliedump`, `tools/export_godot_goalie.py`), so it's the same model.
+- **The pose** is a straight port of the game's `gBody` (`scripts/goalie.gd`): the ready stance, the butterfly and
+  half splits, reaching through his whole body (hips, spine, lean, shoulders turning, the balance arm, the overshoot),
+  the stick turning in his blocker hand, sealing a post, the set when a shooter comes in, the bounce between saves,
+  his head on the puck, the glove flourish after a catch, shuffles and pushes.
+- **In the demo game**: each goalie plays his angle out of the crease, hugs the post when the puck's behind the net,
+  reads each shot (mostly right) and goes for it; the puck hits his real shapes - the trapper catches it, the
+  blocker, pads, stick and body stop it and it rebounds - and a frozen puck goes to a faceoff. The new camera (**Y** /
+  tap, the fifth) is on the goalie you shoot at.
+
 ## What's next
 
-1. Goalies (body, pads, blocker, trapper, mask) and the save animations.
-2. The game itself: the C++ simulation, AI, rules, modes and menus moved over to GDScript.
-3. Numbers and crests on the sweaters, faces with eyes and ears, richer animation.
+1. The game itself: the C++ simulation, AI, rules, modes and menus moved over to GDScript.
+2. Numbers and crests on the sweaters, faces with eyes and ears, richer animation.
 
 ## For changes
 
 - Models: `python3 GoalieSimVita/tools/export_godot.py <pack folder> CHL2026-Godot` (the data pack's `.bin` files →
   `assets/models/*.glb` and `data/skater_rig.json`).
 - Ice pictures: `python3 GoalieSimVita/tools/godot_textures.py CHL2026-Godot`.
+- Goalie: `chl_host goaliedump /tmp/goalie.bin` (in a folder with the data pack), then
+  `python3 GoalieSimVita/tools/export_godot_goalie.py <pack folder> /tmp/goalie.bin CHL2026-Godot`. Sweater and goalie
+  colours: `chl_host kitdump CHL2026-Godot/data/kits.json`.
 - Pictures without a phone: `godot --path CHL2026-Godot -- shot=/tmp/a.png frames=60 cam=0 seed=3 skip=600`
-  (`cam` 0–3, `skip` plays that many frames before the first picture).
+  (`cam` 0–4, `skip` plays that many frames before the first picture; with `cam=4`, `gcam=0..2` moves the goalie
+  camera and `gpose=OFF,HEIGHT,T` holds him in a save).

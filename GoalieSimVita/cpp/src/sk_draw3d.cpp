@@ -108,6 +108,15 @@ double sk3Scale(double x, double y, double z) { V3 c = toCam({x, y, z}); return 
 struct Tri3 { float x[3], y[3]; uint32_t c; float od, td; };
 static std::vector<Tri3> Q;          // sorted (back to front)
 static double g_objDepth = 0;         // the object being built: its triangles sort together
+#ifdef HOST_BUILD
+// (tools: the goalie's gear captured as triangles for the Godot build - sk3GoalieDump. Colours raw, unlit; the baked
+// shading in the alpha)
+struct CapTri { V3 p[3]; uint32_t c[3]; V3 n; int part; };
+static std::vector<CapTri> *g_cap = nullptr; static int g_capPart = 0, g_capMask = 0;
+#define CAPPART(n) (g_capPart = (n))
+#else
+#define CAPPART(n) ((void)0)
+#endif
 static const V3 LIGHT = norm({-.35, .45, 1});
 static V3 g_half = {0, 0, 1};   // the sheen's half vector (set per frame)
 static Col litColAvg(uint32_t a, uint32_t b, uint32_t c) {
@@ -115,6 +124,9 @@ static Col litColAvg(uint32_t a, uint32_t b, uint32_t c) {
   return Col(ch(0), ch(8), ch(16), ch(24) / 255.f);
 }
 static uint32_t litCol(Col c, V3 n, double a) {
+#ifdef HOST_BUILD
+  if (g_cap) return Col(c.r, c.g, c.b, (float)(c.a * a)).pack();
+#endif
   // a key light from above, a fill from the camera's side (so faces toward us never go muddy), a touch of sheen
   double key = std::max(0.0, dot(n, LIGHT)), fill = std::max(0.0, -dot(n, C3.f)), k = .5 + .38 * key + .3 * fill;
   double hv = std::max(0.0, dot(n, g_half)), h2 = hv * hv, h4 = h2 * h2, h8 = h4 * h4, sh = h8 * h4 * .35;
@@ -200,6 +212,9 @@ static void poly(const V3 *p, int n, Col col, const V3 *nrm, double a = 1, bool 
   V3 N = nrm ? *nrm : norm(cross(p[1] - p[0], p[2] - p[0]));
   if (nrm && !g_keep && dot(N, cen - C3.e) >= 0) return;          // facing away
   if (!nrm && dot(N, cen - C3.e) > 0) N = N * -1;      // two-sided: light the side we see
+#ifdef HOST_BUILD
+  if (g_cap) { uint32_t k = Col(col.r, col.g, col.b, (float)(col.a * a)).pack(); for (int i = 1; i + 1 < n; i++) g_cap->push_back({{p[0], p[i], p[i + 1]}, {k, k, k}, N, g_capPart + 100}); return; }   // (+100: a flat piece, no shading in its alpha)
+#endif
   uint32_t c = lit ? litCol(col, N, a) : withA(col, (float)(col.a * a)).pack();
   // clip against the near plane (in front of the camera by NEARZ)
   V3 out[20]; int m = std::min(n, 16), k = 0;
@@ -597,6 +612,9 @@ static bool nearView(double x, double y, double z, double r) {
 struct Lt { float k, s, t = 0; };   // t: warm (the key light from the rafters) against cool (the fill from the camera side)
 static float g_gloss = .3f;
 static inline Lt lightAt(V3 n) {
+#ifdef HOST_BUILD
+  if (g_cap) { Lt o; o.k = 1; o.s = 0; o.t = 0; return o; }
+#endif
   float key = std::max(0.f, (float)dot(n, LIGHT)), fc = (float)-dot(n, C3.f), fill = std::max(0.f, fc), hemi = .5f + .5f * n.z;
   float k = .3f + .15f * hemi + .48f * key + .18f * fill;   // (the rafters' light does more of the work, the fill from the camera less: shapes read round, the way arena light models them)
   float hv = std::max(0.f, (float)dot(n, g_half)), h2 = hv * hv, h4 = h2 * h2, h8 = h4 * h4, sh = h8 * h4 * g_gloss;
@@ -604,6 +622,9 @@ static inline Lt lightAt(V3 n) {
   Lt o; o.k = k; o.s = sh + rm; o.t = key - .55f * fill; return o;
 }
 static inline uint32_t litV(const Col &c, Lt l, float ao = 1) {
+#ifdef HOST_BUILD
+  if (g_cap) return Col(c.r, c.g, c.b, std::min(1.f, std::max(0.f, l.k * ao))).pack();
+#endif
   float k = l.k * ao, s = 255 * l.s * ao, kr = k * (1 + .075f * l.t), kb = k * (1 - .085f * l.t);
   Col o(std::min(255.f, c.r * kr + s), std::min(255.f, c.g * k + s), std::min(255.f, c.b * kb + s * 1.04f), c.a); return o.pack();
 }
@@ -611,6 +632,9 @@ static inline uint32_t litV(const Col &c, Lt l, float ao = 1) {
 static inline uint32_t reflCol(uint32_t k) { uint32_t r = ((k & 255) * 200 >> 8) + 8, g = (((k >> 8) & 255) * 200 >> 8) + 12, b = (((k >> 16) & 255) * 200 >> 8) + 20; return r | g << 8 | b << 16 | (k & 0xff000000u); }
 // one shaded triangle whose corners are already lit; nn: its outward side (for culling); t: texture coordinates (or null)
 static void striT(V3 a, V3 b, V3 c, uint32_t ca, uint32_t cb, uint32_t cc, V3 nn, const float *t) {
+#ifdef HOST_BUILD
+  if (g_cap) { g_cap->push_back({{a, b, c}, {ca, cb, cc}, nn, g_capPart}); return; }
+#endif
   if (!g_keep) { V3 cen = (a + b + c) * (1.0 / 3); if (dot(nn, cen - C3.e) > 0) return;    // facing away (convex shapes)
     if (dot(a - C3.e, C3.f) < NEARZ || dot(b - C3.e, C3.f) < NEARZ || dot(c - C3.e, C3.f) < NEARZ) return; }
   if (g_gpu) {
@@ -2007,7 +2031,7 @@ static void drawGoalie3(Goalie &g, int ti) {
   Col pants = K.pants, sleeve2 = lum(K.stripe) > .8 ? hex("#f8fafc") : K.stripe;
   GCols GC{K.jersey, K.stripe, sleeve2, kitApart(K.yoke, K.jersey) ? K.yoke : acc2, pants, shade(pants, -.25), hex("#15181e"), shade(K.jersey, -.42)};
   g_gloss = .22f;
-  for (int li = 0; li < 2; li++) { int j = li ? 1 : -1;
+  for (int li = 0; li < 2; li++) { int j = li ? 1 : -1; CAPPART(0);
     V3 ank = B.ank[li], kn = B.kn[li], hip = B.hip[li], F = B.F[li], Wd = B.Wd[li], bot = B.bot[li], top = B.top[li];
     // the thigh (pants) down to the knee
     shCap(hip, kn, .34 * s, .28 * s); shCap(bot, kn, .4 * s, .4 * s); shCap(kn, top, .4 * s, .4 * s); (void)ank; (void)F; (void)Wd; (void)j; (void)yaw;
@@ -2015,7 +2039,7 @@ static void drawGoalie3(Goalie &g, int ti) {
     gPad(B, li, pad, padS, acc, acc2, GC);
   }
   // pelvis / pants and the jersey over the chest protector, leaning into the crouch
-  V3 pel = B.pel, sp = B.sp, SD = B.SD, SF = B.SF, SW = B.SW;
+  V3 pel = B.pel, sp = B.sp, SD = B.SD, SF = B.SF, SW = B.SW; CAPPART(0);
   GDec dec[3]; if (gbody) bodyGoalie(&g, B, GC, ti, ti ? 35 : 31, g.nm, K, fine); else gTorso(B, GC, g_portrait ? -1 : (ti & 1), dec);
   // the crest on his chest
   if (fine && !gbody) { const GDec &E = dec[0]; V3 cc = E.c, R = E.r, Uu = E.u, Nn = E.n; double cr = .27 * s; Col ci = lum(K.jersey) > .6 ? acc : hex("#f4f6f9");   // (each laid on the cloth where it lies)
@@ -2039,11 +2063,13 @@ static void drawGoalie3(Goalie &g, int ti) {
     // a real trapper, seen from the shooter: taller than it is wide, the big finger stall curving over the top on the
     // outside, the thumb lobe on the inside, a deep pocket of the same leather between them laced into a T at the top,
     // and below it all the cuff: a rounded block over the wrist, with its strap
+    CAPPART(5);
     { V3 fa = B.gH - B.elG; double fl = std::sqrt(dot(fa, fa)); V3 fz = fl > 1e-4 ? fa * (1 / fl) : gm.Z * -1.0;   // the cuff: round his wrist, along the forearm
       M3 cm; cm.Z = fz; cm.X = norm(gm.X - fz * dot(gm.X, fz)); cm.Y = cross(cm.Z, cm.X); cm.O = B.gH - fz * (.24 * s);
       rbox(cm, {0, 0, 0}, {.15 * s, .2 * s, .16 * s}, pad, .95);                                          //  the sleeve,
       rbox(cm, {0, 0, -.15 * s}, {.155 * s, .205 * s, .025 * s}, bind, .9);                               //  its binding at the arm end
       rbox(cm, {.15 * s, 0, -.03 * s}, {.012 * s, .16 * s, .028 * s}, acc2, .5); }                        //  and the strap across it
+    CAPPART(6);
     blob(gm, {.22 * s, .05 * s, -.1 * s}, {.17 * s, .34 * s, .25 * s}, pad, 7, 14, .15f);                  // the palm, over the cuff,
     blob(gm, {.22 * s, .3 * s, .3 * s}, {.18 * s, .23 * s, .58 * s}, pad, 8, 16, .15f);                   //  the finger stall: big, tall, on the outside,
     blob(gm, {.2 * s, .14 * s, .78 * s}, {.15 * s, .3 * s, .15 * s}, pad, 6, 12, .15f);                   //  curving over the top,
@@ -2062,6 +2088,7 @@ static void drawGoalie3(Goalie &g, int ti) {
       for (int k = 0; k < 5; k++) { double t = (k + .5) / 5; V3 c = lerp3(P(-.2, .6, xt + .035 * s), P(.2, .74, xt + .035 * s), t); tube(c - gm.Z * (.035 * s), c + gm.Z * (.035 * s), .007 * s, .007 * s, lace, 4, false); }   //  laced
       for (int k = 0; k < 4; k++) { double t = (k + .5) / 4; V3 c = lerp3(P(.02, .22, xt + .03 * s), P(0, .66, xt + .03 * s), t); tube(c - gm.Y * (.03 * s), c + gm.Y * (.03 * s), .007 * s, .007 * s, lace, 4, false); } } }
   // the blocker: the board facing the shooter (its face a picture: binding, panels, the maker's bars), the glove behind it
+  CAPPART(7);
   { M3 bm = B.bm;   // (an NHL blocker: the board 8" wide, 15" tall - .485 x .91 of him - and a glove behind it the size of his hand)
     blob(bm, {-.07 * s, 0, 0}, {.15 * s, .13 * s, .17 * s}, padS, 4, 8);
     rbox(bm, {.1 * s, -.08 * s, .06 * s}, {.03 * s, .243 * s, .455 * s}, acc, .5);                         // the binding shows as a border
@@ -2074,12 +2101,16 @@ static void drawGoalie3(Goalie &g, int ti) {
   // the stick: one rigid piece (gBody) - the paddle, the shaft on through his hand to the knob, the blade off the heel.
   // Every part hangs off the same two frames, so it moves as one whatever his hand does. Dressed as the real ones: a
   // white or black stick, the maker's graphics up the paddle in his colours, the blade taped, the knob taped
+  CAPPART(8);
   { const double pl = B.pl, sh = B.shEnd; const V3 heel = B.heel, S = B.S, Bl = B.Bd, Up = B.Hh;
     shCap(heel, heel + S * sh, .1 * s, .07 * s); shCap(heel, heel + Bl * (.94 * s), .1 * s, .1 * s);
     M3 st; st.Z = S; st.X = norm(Bl - S * dot(Bl, S)); st.Y = cross(st.Z, st.X); st.O = heel;   // the paddle's frame (x across it, toward the blade)
     M3 bl; bl.X = Bl; bl.Z = Up; bl.Y = cross(bl.Z, bl.X); bl.O = heel;                         // the blade's (z up its face)
     const bool dark = (kitHash(SK ? SK->T[ti].ab : std::string("CHL")) >> 5) & 1;
-    const Col stk = dark ? hex("#1a1d23") : hex("#eef2f6"), gfx = dark ? hex("#e5e7eb") : hex("#1b1f27"), tape = hex("#f1f3f5"), knob = hex("#111318");
+    Col stk = dark ? hex("#1a1d23") : hex("#eef2f6"), gfx = dark ? hex("#e5e7eb") : hex("#1b1f27"), tape = hex("#f1f3f5"), knob = hex("#111318");
+#ifdef HOST_BUILD
+    if (g_cap) { stk = Col(3, 251, 7, 1); gfx = Col(251, 3, 7, 1); }   // (the capture: stand-ins the tool recognises)
+#endif
     g_gloss = .45f;
     rbox(st, {0, 0, pl / 2}, {.115 * s, .034 * s, pl / 2}, stk, .55);                                       // the paddle, heel to the top
     rbox(st, {0, 0, (pl + sh) / 2}, {.037 * s, .028 * s, (sh - pl) / 2}, stk, .55);                          // the shaft, through his hand to the knob
@@ -2093,7 +2124,7 @@ static void drawGoalie3(Goalie &g, int ti) {
     rbox(bl, {.5 * s, 0, .1 * s}, {.42 * s, .025 * s, .085 * s}, tape, .35);                                 //  taped white
     rbox(bl, {.02 * s, 0, .12 * s}, {.09 * s, .032 * s, .12 * s}, stk, .5); }                                // the heel, paddle into blade
   // the head: the same human head as everyone, inside his mask
-  gNeck(B, hex("#1c2129"));
+  CAPPART(9); gNeck(B, hex("#1c2129")); CAPPART(10);
   { V3 nb = B.nb; M3 hd = B.hm; g_limbTex = nullptr;
     // his mask painted in the club's colours (its home colours, whichever sweater he's in): one of four designs, the
     // crest on each side, a white cage or (on some dark masks) a black one
@@ -2102,10 +2133,58 @@ static void drawGoalie3(Goalie &g, int ti) {
       M.a = H.jersey; M.b = H.stripe; if (lum(M.a) > .8) { M.a = H.stripe; M.b = H.trim; }
       if (!kitApart(M.b, M.a)) M.b = kitApart(H.trim, M.a) ? H.trim : shade(M.a, lum(M.a) > .5 ? -.4 : .4);
       M.line = lum(M.a) < .55 ? hex("#f4f6f9") : hex("#151a22"); if (!kitApart(M.line, M.b)) M.line = lum(M.b) > .5 ? hex("#151a22") : hex("#f4f6f9");
-      M.base = hex("#eef1f5"); M.cage = lum(M.a) < .35 && ((h >> 17) & 1) ? hex("#1d2026") : hex("#e9edf2"); g_mask = M; }
+      M.base = hex("#eef1f5"); M.cage = lum(M.a) < .35 && ((h >> 17) & 1) ? hex("#1d2026") : hex("#e9edf2"); g_mask = M;
+#ifdef HOST_BUILD
+      if (g_cap) { g_mask.style = g_capMask; g_mask.team = -1; g_mask.a = Col(7, 3, 251, 1); g_mask.b = Col(251, 251, 3, 1); g_mask.line = Col(3, 251, 251, 1); g_mask.base = Col(251, 3, 251, 1); g_mask.cage = Col(131, 7, 3, 1); }
+#endif
+    }
     drawHead(hd, nb, K.skin, 1, hex("#f1f5f9"), acc, acc2, GHEAD * (s / GSCL)); g_mask = MaskArt(); }
   g_gloss = .3f;
 }
+#ifdef HOST_BUILD
+// (tools: the goalie's gear for the Godot build - chl_host goaliedump OUT.bin, read by tools/export_godot.py. Our goalie
+// in his ready stance is drawn with every triangle captured instead of drawn: colours unlit (the baked shading in the
+// alpha), in stand-in colours where his club's go, each piece tagged. Written in his own space (feet: x ahead of him,
+// y across - his blocker side +y, as drawn - z up, his feet at the origin), with the frame each piece moves with)
+void sk3GoalieDump(const char *path) {
+  if (!SK) return; Goalie &g = SK->T[0].g; const GBody &B = gBodyC(g, 0); const double s = B.s, yaw = B.yaw;
+  const V3 O0 = {B.base0.O.x, B.base0.O.y, 0}, AX = {(float)std::cos(yaw), (float)std::sin(yaw), 0}, AY = {(float)-std::sin(yaw), (float)std::cos(yaw), 0};
+  auto P = [&](V3 p) { V3 d = p - O0; return V3{(float)dot(d, AX), (float)dot(d, AY), d.z}; };
+  auto Dv = [&](V3 d) { return V3{(float)dot(d, AX), (float)dot(d, AY), d.z}; };
+  // the sweater: stand-ins (dark enough that acc / acc2 are the jersey / stripe), so each of the club's colours can be told apart
+  Kit K = kitOf(0); K.jersey = Col(9, 131, 201); K.stripe = Col(201, 9, 131); K.pants = Col(131, 201, 9); const Kit *kov = g_kitOv; g_kitOv = &K;
+  auto C3s = C3; bool gg = g_gpu, gk = g_keep, gt = g_tex, gp = g_portrait, hq = g_hq; double ld = g_lod;
+  g_gpu = true; g_keep = true; g_tex = false; g_portrait = false; g_hq = true; g_lod = 1;
+  { V3 e = B.base0.ap({22, 0, 6}), t = B.base0.ap({0, 0, 2.5}); C3.e = e; C3.f = norm(t - e); C3.r = norm(cross({0, 0, 1}, C3.f)); C3.u = cross(C3.f, C3.r); C3.F = W * .9; C3.sx = W / 2; C3.sy = H * .5; }
+  std::vector<CapTri> all, cap; g_cap = &cap;
+  for (int st = 0; st < 4; st++) { cap.clear(); g_capMask = st; drawGoalie3(g, 0);
+    for (CapTri &t : cap) { int pt = t.part % 100; if (st > 0 && pt != 10) continue; if (pt == 10) t.part += 1000 * st; all.push_back(t); } }
+  g_cap = nullptr; g_kitOv = kov; C3 = C3s; g_gpu = gg; g_keep = gk; g_tex = gt; g_portrait = gp; g_hq = hq; g_lod = ld;
+  FILE *o = fopen(path, "wb"); if (!o) return;
+  auto W3 = [&](V3 v) { float f[3] = {v.x, v.y, v.z}; fwrite(f, 4, 3, o); };
+  auto WF = [&](V3 Or, V3 X, V3 Y, V3 Z) { W3(P(Or)); W3(Dv(X)); W3(Dv(Y)); W3(Dv(Z)); };
+  auto FR = [&](V3 Or, V3 Z, V3 Xh) { Z = norm(Z); V3 X = norm(Xh - Z * dot(Xh, Z)); WF(Or, X, cross(Z, X), Z); };   // (a frame from its z and a hint for its x)
+  fwrite("CHLG", 1, 4, o); uint32_t ver = 1; fwrite(&ver, 4, 1, o); float hd[2] = {(float)s, (float)yaw}; fwrite(hd, 4, 2, o);
+  // the frames: 0-3 the pads (each: below the knee, the thigh rise), 4-5 the skates, 6 the cuff, 7 the trapper, 8 the
+  // blocker, 9 the stick, 10 the neck, 11 the mask
+  for (int li = 0; li < 2; li++) { FR(B.kn[li], B.kn[li] - B.bot[li], B.F[li]); FR(B.kn[li], B.Du[li], B.F[li]); }
+  for (int li = 0; li < 2; li++) { const int j = li ? 1 : -1; V3 dd = norm(V3{B.FX.x, B.FX.y, 0}); M3 sk = frameAt(B.ank[li].x, B.ank[li].y, 0, std::atan2(dd.y, dd.x) - j * .25 * (1 - B.low)); WF(sk.O, sk.X, sk.Y, sk.Z); }
+  { const M3 &gm = B.gm; V3 fa = B.gH - B.elG; double fl = std::sqrt(dot(fa, fa)); V3 fz = fl > 1e-4 ? fa * (1 / fl) : gm.Z * -1.0; V3 cx = norm(gm.X - fz * dot(gm.X, fz));
+    WF(B.gH - fz * (.24 * s * G_GLV), cx, cross(fz, cx), fz); WF(gm.O, gm.X, gm.Y * -1.0, gm.Z); }
+  WF(B.bm.O, B.bm.X, B.bm.Y * -1.0, B.bm.Z);
+  FR(B.heel, B.S, B.Bd);
+  FR(B.nb, B.nt - B.nb, B.SF);
+  WF(B.hm.O, B.hm.X, B.hm.Y, B.hm.Z);
+  for (int li = 0; li < 2; li++) { W3(P(B.bot[li])); W3(P(B.kn[li])); W3(P(B.top[li])); W3(P(B.ank[li])); W3(P(B.hip[li])); }
+  { V3 q[] = {B.pel, B.neck, B.shL, B.shR, B.elG, B.elB, B.gH, B.bH, B.nb, B.nt}; for (V3 v : q) W3(P(v)); }
+  // the stand-ins, so the tool knows which colours are the club's
+  { const Col acc = K.jersey, acc2 = K.stripe; struct R { const char *n; Col c; } RL[] = {{"acc", acc}, {"acc2", acc2}, {"lin", shade(acc, -.4)}, {"pantsS", shade(K.pants, -.25)},
+      {"stk", Col(3, 251, 7)}, {"gfx", Col(251, 3, 7)}, {"ma", Col(7, 3, 251)}, {"mb", Col(251, 251, 3)}, {"mline", Col(3, 251, 251)}, {"mbase", Col(251, 3, 251)}, {"mcage", Col(131, 7, 3)}, {"skin", K.skin}};
+    uint32_t n = sizeof(RL) / sizeof(RL[0]); fwrite(&n, 4, 1, o); for (auto &r : RL) { char nm[16] = {0}; strncpy(nm, r.n, 15); fwrite(nm, 1, 16, o); uint32_t k = r.c.pack() & 0xffffff; fwrite(&k, 4, 1, o); } }
+  uint32_t nt = (uint32_t)all.size(); fwrite(&nt, 4, 1, o);
+  for (const CapTri &t : all) { int32_t pt = t.part; fwrite(&pt, 4, 1, o); for (int k = 0; k < 3; k++) W3(P(t.p[k])); W3(Dv(t.n)); fwrite(t.c, 4, 3, o); }
+  fclose(o); printf("goalie dump: %u triangles, s %.3f, yaw %.3f -> %s\n", nt, s, yaw, path); }
+#endif
 // the referee: black trousers and helmet, the striped sweater (the stripes are the jersey's own panels) with orange
 // bands on the arms; one arm goes up when he signals
 static void drawRef3() {
@@ -2478,7 +2557,23 @@ void sk3KitDump(FILE *o) {
     for (int aw = 0; aw < 2; aw++) { const Kit K = kitFor(T.ab, hex(T.col.c_str()), hex(T.st.c_str()), aw == 1);
       fprintf(o, ", \"%s\": {\"style\": %d, \"mc\": [", aw ? "away" : "home", K.style); for (int i = 0; i < 31; i++) { if (i) fprintf(o, ","); C(K.mc[i]); }
       fprintf(o, "]"); const char *nm[] = {"jersey", "stripe", "trim", "pants", "helm", "sock", "glove", "num", "numSh", "collar", "vneck", "lace"}; const Col cs[] = {K.jersey, K.stripe, K.trim, K.pants, K.helm, K.sock, K.glove, K.num, K.numSh, K.collar, K.vneck, K.lace};
-      for (int i = 0; i < 12; i++) { fprintf(o, ", \"%s\": ", nm[i]); C(cs[i]); } fprintf(o, "}"); }
+      for (int i = 0; i < 12; i++) { fprintf(o, ", \"%s\": ", nm[i]); C(cs[i]); }
+      // the goalie in this sweater (drawGoalie3, bodyGoalie): his gear's colours, his body's 25 parts, his stick, his
+      // mask (always painted in the club's home colours)
+      { const Col acc = lum(K.jersey) > .82 ? K.stripe : K.jersey, acc2 = lum(K.stripe) > .82 ? shade(K.jersey, -.3) : K.stripe, pants = K.pants, pantsS = shade(pants, -.25);
+        const Col sleeve2 = lum(K.stripe) > .8 ? hex("#f8fafc") : K.stripe, lining = shade(K.jersey, -.42);
+        Col MC[25] = {K.jersey, K.stripe, sleeve2, pants, pants, lining, K.yoke, K.collar, pantsS, K.yedge, K.mc[13], K.forearm, K.cuff};
+        for (int i = 0; i < 6; i++) { MC[13 + i] = K.mc[14 + i]; MC[19 + i] = K.mc[20 + i]; }
+        const uint32_t h = kitHash(T.ab); const bool dark = (h >> 5) & 1; const Kit H = kitFor(T.ab, hex(T.col.c_str()), hex(T.st.c_str()), false);
+        Col ma = H.jersey, mb = H.stripe; if (lum(ma) > .8) { ma = H.stripe; mb = H.trim; }
+        if (!kitApart(mb, ma)) mb = kitApart(H.trim, ma) ? H.trim : shade(ma, lum(ma) > .5 ? -.4 : .4);
+        Col ml = lum(ma) < .55 ? hex("#f4f6f9") : hex("#151a22"); if (!kitApart(ml, mb)) ml = lum(mb) > .5 ? hex("#151a22") : hex("#f4f6f9");
+        const Col mcage = lum(ma) < .35 && ((h >> 17) & 1) ? hex("#1d2026") : hex("#e9edf2");
+        fprintf(o, ", \"goalie\": {\"mstyle\": %d, \"gmc\": [", (int)((h >> 13) % 4)); for (int i = 0; i < 25; i++) { if (i) fprintf(o, ","); C(MC[i]); } fprintf(o, "]");
+        const char *gn[] = {"acc", "acc2", "lin", "pantsS", "stk", "gfx", "ma", "mb", "mline", "mbase", "mcage"};
+        const Col gc[] = {acc, acc2, shade(acc, -.4), pantsS, dark ? hex("#1a1d23") : hex("#eef2f6"), dark ? hex("#e5e7eb") : hex("#1b1f27"), ma, mb, ml, hex("#eef1f5"), mcage};
+        for (int i = 0; i < 11; i++) { fprintf(o, ", \"%s\": ", gn[i]); C(gc[i]); } fprintf(o, "}"); }
+      fprintf(o, "}"); }
     fprintf(o, "}"); }
   fprintf(o, "\n}\n"); }
 #endif

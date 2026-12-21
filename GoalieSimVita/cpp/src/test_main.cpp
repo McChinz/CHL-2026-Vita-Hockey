@@ -591,6 +591,15 @@ int main(int argc, char **argv) {
     if (getenv("CHL_GFLASH")) SK->T[0].g.flashT = SK->gt - atof(getenv("CHL_GFLASH"));   // (the glove flourish, this long after the catch)
     if (getenv("CHL_GSET")) SK->T[1].on[0]->wind = atof(getenv("CHL_GSET"));             // (the shooter winding up: he gets set)
     g_hostRaster = true; frameStep(true); plat_end_frame(); host_shot(out.c_str()); skQuit(); return 0; }
+  if (mode == "goaliedump") {   // chl_host goaliedump OUT.bin: our goalie's gear, captured for the Godot build (tools/export_godot.py)
+    std::string out = argc > 2 ? argv[2] : "goalie.bin"; g_rng.s = 7; ::mode = "quick";
+    auto F = [](int n) { for (int i = 0; i < n; i++) { frameStep(false); plat_end_frame(); } };
+    Pad pd; pd.btn = 0; pd.lx = pd.ly = pd.rx = pd.ry = 128; g_hostInput = [&](Pad &p, Touch &t) { p = pd; t.n = 0; };
+    startGame(); for (int i = 0; i < 6000 && SK && SK->phase != PH_PLAY; i++) { pd.btn = (i % 20 == 0) ? B_CROSS : 0; F(1); } pd.btn = 0;
+    SK->T[0].g.ht = 74; double dx0 = defendX(0), d0 = tdir(0);
+    for (int i = 0; i < 90; i++) { SK->phase = PH_PLAY; for (int ti = 0; ti < 2; ti++) for (Skater *q : SK->T[ti].on) { q->x = RK.L / 2; q->y = RK.cy + (ti ? 20 : -20); q->vx = q->vy = 0; }
+      Skater *c = SK->T[1].on[0]; c->x = dx0 + d0 * 62; c->y = RK.cy; c->wind = 0; c->fakeA = 0; SK->puck.owner = c; SK->puck.x = c->x; SK->puck.y = c->y; Goalie &g0 = SK->T[0].g; g0.hasAn = false; g0.slideK = 0; g0.hugK = 0; g0.aimT = -9; F(1); }
+    extern void sk3GoalieDump(const char *); sk3GoalieDump(out.c_str()); skQuit(); return 0; }
   if (mode == "gsaves") {   // chl_host gsaves DIR: our goalie making saves (glove side and blocker side, high and low, one at his chest) from his stance, each caught at five moments (CHL_CAMG picks the camera)
     std::string dir = argc > 2 ? argv[2] : "."; g_rng.s = 7; ::mode = "quick";
     auto F = [](int n) { for (int i = 0; i < n; i++) { frameStep(false); plat_end_frame(); } };

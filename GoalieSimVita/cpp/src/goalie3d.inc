@@ -392,6 +392,7 @@ static void gNeck(const GBody &B, Col guard) {
 static void padSec(double t, double s, double &w, double &dpt, double &off);
 static void padAxis(const GBody &B, int li, double t, V3 &c, V3 &Dr, V3 &Fr, V3 &Wr);   // (along the shin, then up the thigh rise)
 static void gPad(const GBody &B, int li, Col pad, Col padS, Col acc, Col acc2, const GCols &C) {
+  CAPPART(1 + li);
   const double s = B.s; const int j = li ? 1 : -1; V3 ank = B.ank[li], kn = B.kn[li], hip = B.hip[li], F = B.F[li], Wd = B.Wd[li], bot = B.bot[li], top = B.top[li], D = norm(top - bot);
   static const double PT[] = {0, .06, .15, .17, .33, .49, .51, .63, .65, .8, .93, 1.0}; const int NR = 12;
   // the profile round the shell (x: forward in units of its half-depth, y: outward in units of its half-width), from
@@ -442,6 +443,7 @@ static void gPad(const GBody &B, int li, Col pad, Col padS, Col acc, Col acc2, c
     V3 pi = c + F * (-.2 * d) + inn * (.95 * w), po = c + F * (-.4 * d) + Wd * (.98 * w); gBand(pi, bkT, th, .05 * s, .013 * s, strap); gBand(bkT, po, th, .05 * s, .013 * s, strap); }
   // the skate: a goalie skate - flat steel blade, the plastic cowling round the bottom of the boot, the low boot. The pad
   // sits on top of it; its toe and the blade stick out in front of the pad, the heel shows behind
+  CAPPART(3 + li);
   if (B.low < .5) { V3 dd = norm(V3{B.FX.x, B.FX.y, 0}); M3 sk = frameAt(ank.x, ank.y, .0, std::atan2(dd.y, dd.x) - j * .25 * (1 - B.low));
     Col steel = hex("#cfd6de"), cowl = hex("#e8ebef"), boot = hex("#1b1f27");
     rbox(sk, {.1 * s, 0, .028 * s}, {.38 * s, .016 * s, .028 * s}, steel, .3);                          // the blade
