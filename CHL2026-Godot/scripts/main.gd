@@ -91,7 +91,7 @@ func _spawn() -> void:
 	players[0].human = true
 
 func _puck_make() -> void:
-	puck_mesh = MeshInstance3D.new(); var cy := CylinderMesh.new(); cy.top_radius = 1.5 / 12.0 * FT; cy.bottom_radius = cy.top_radius; cy.height = 1.0 / 12.0 * FT; cy.radial_segments = 16
+	puck_mesh = MeshInstance3D.new(); var cy := CylinderMesh.new(); cy.top_radius = 2.1 / 12.0 * FT; cy.bottom_radius = cy.top_radius; cy.height = 1.3 / 12.0 * FT;   # (a touch bigger than a real one, to read on a small screen) cy.radial_segments = 16
 	puck_mesh.mesh = cy; var m := StandardMaterial3D.new(); m.albedo_color = Color(0.02, 0.02, 0.025); m.roughness = 0.35; puck_mesh.material_override = m; add_child(puck_mesh)
 
 func _hud() -> void:
@@ -101,7 +101,8 @@ func _hud() -> void:
 	bar.add_theme_stylebox_override("panel", sb)
 	hud = Label.new(); hud.add_theme_font_size_override("font_size", 30); bar.add_child(hud)
 	banner = Label.new(); cl.add_child(banner); banner.add_theme_font_size_override("font_size", 120); banner.add_theme_color_override("font_outline_color", Color(0, 0, 0)); banner.add_theme_constant_override("outline_size", 18)
-	banner.set_anchors_preset(Control.PRESET_CENTER); banner.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; banner.visible = false
+	banner.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT); banner.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	banner.vertical_alignment = VERTICAL_ALIGNMENT_CENTER; banner.visible = false
 
 static func gv(x: float, y: float, z: float) -> Vector3: return Vector3(y, z, x) * FT
 
