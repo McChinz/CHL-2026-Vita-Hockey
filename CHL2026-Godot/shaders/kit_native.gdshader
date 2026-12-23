@@ -9,7 +9,7 @@
 //   skates  a glossy boot on a steel blade         skin  soft, warm in its shadows    stick  satin carbon, matte tape
 //   pads    a goalie's synthetic leather, its stitched channels
 // A second camera (nat_arena.gd: the shadows) looks straight down on the players: for it this writes how high each
-// point of them is, which makes their shadows on the ice.
+// point of them is, which makes their shadows on the ice. A third (broadcast.gd: the boards' glow) sees them black.
 // The models' space is turned into the game's (feet, z up) by the parent node (natives.gd), so MODEL_MATRIX takes a
 // point straight into the game's world.
 shader_type spatial;
@@ -36,6 +36,7 @@ varying float v_slot;
 varying float v_ao;
 varying float vD;
 varying float vocc;
+varying float vglow;
 varying vec3 vrest;
 
 void vertex() {
@@ -43,6 +44,7 @@ void vertex() {
 	wn = mat3(MODEL_MATRIX) * NORMAL;
 	vm = VERTEX;
 	vocc = PROJECTION_MATRIX[3][3] > 0.5 ? 1.0 : 0.0;   // (the shadows' camera, straight down: orthographic)
+	vglow = abs(PROJECTION_MATRIX[1][1]) > 40.0 ? 1.0 : 0.0;   // (the glow's camera, broadcast.gd: a 1-degree lens - he only hides what glows)
 	if (vocc > 0.5) {
 		POSITION = mirror > 0.5 ? vec4(2.0, 2.0, 2.0, 1.0) : PROJECTION_MATRIX * VIEW_MATRIX * vec4(w, 1.0);
 		vw = w;
@@ -59,7 +61,8 @@ void vertex() {
 
 void fragment() {
 	vec3 rdx = dFdx(vrest), rdy = dFdy(vrest);   // (the bind pose's gradients: the marks' sharpness)
-	if (vocc > 0.5) {
+	if (vglow > 0.5) ALBEDO = vec3(0.0);
+	else if (vocc > 0.5) {
 		ALBEDO = vec3(clamp(vw.z / 16.0, 0.0, 1.0));   // (how high: the shadows read it)
 	} else {
 		vec3 n = normalize(wn);

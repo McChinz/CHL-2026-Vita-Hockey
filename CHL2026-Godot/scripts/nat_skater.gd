@@ -49,8 +49,10 @@ static func pal(cols: Array) -> ImageTexture:
 		var c: Color = cols[mini(i, cols.size() - 1)]; img.set_pixel(i, 0, c)
 	return ImageTexture.create_from_image(img)
 
-static func unculled(n: Node) -> void:   # (the game's camera, not Godot's, decides what shows: nothing is culled)
-	for mi in n.find_children("*", "MeshInstance3D", true, false): (mi as MeshInstance3D).custom_aabb = AABB(Vector3(-5e3, -5e3, -5e3), Vector3(1e4, 1e4, 1e4))
+static func unculled(n: Node) -> void:   # (the game's camera, not Godot's, decides what shows: nothing is culled - n itself too, the stick's pieces)
+	var all: Array = n.find_children("*", "MeshInstance3D", true, false)
+	if n is MeshInstance3D: all.append(n)
+	for mi in all: (mi as MeshInstance3D).custom_aabb = AABB(Vector3(-5e3, -5e3, -5e3), Vector3(1e4, 1e4, 1e4))
 
 func _add(path: String, key: String) -> Node3D:
 	var n: Node3D = load(path).instantiate(); add_child(n)

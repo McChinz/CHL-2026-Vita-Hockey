@@ -53,9 +53,8 @@ installs over the last. No data pack: the models are inside the APK.
   every frame it makes (its 2D and its 3D) and gives it the pad, the touch screen and the speakers (`scripts/game.gd`).
 - **In a game, the players are Godot's models**: the game works out each skater's and goalie's pose as it always has
   and writes it down (`natworld.h`); Godot skins the pack's bodies and the gear on the GPU, placed with the game's own
-  camera and lit with its light rig (`scripts/natives.gd`, `nat_skater.gd`, `goalie.gd`, `shaders/kit_native.gdshader`).
-  The shadows, numbers and crests, the centre-ice logo, the rings, the puck, the benches and the HUD are still the
-  game's.
+  camera (`scripts/natives.gd`, `nat_skater.gd`, `goalie.gd`, `shaders/kit_native.gdshader`). The centre-ice logo, the
+  rings, the puck, the benches, the referees and the HUD are still the game's.
 - **The arena is Godot's too** (build 6, `scripts/nat_arena.gd`): the ice with every line and circle worked out for each
   pixel (sharp however close the camera comes), the sponsors and skate cuts, snow along the boards and the roof's lights
   in the polish (`shaders/ice_nat.gdshader`); the boards, kick plate, rail, ads, glass and stanchions; and everything
@@ -71,6 +70,24 @@ installs over the last. No data pack: the models are inside the APK.
   (`shaders/net.gdshaderinc`: its cords worked out for each pixel, a white veil far away). A goal pushes the mesh out
   where the puck hit and sends a ripple across it, the net jiggles on its pegs, and the water bottle flies off the top
   and lands on the ice (the game's NetBulge and Bottle).
+- **Lit as a TV arena lights them** (build 10, `shaders/kit_light.gdshaderinc`): the eight banks of lights over the
+  ice, the ice's bounce from below, the dark stands round them, a rim along the outline - and each part answers as
+  what it's made of: knit jersey with a sheen at a glancing angle, nylon pants, leather gloves, glossy helmets and
+  masks with every light bank in them, steel blades, skin, satin sticks, the goalie's stitched pads.
+- **Their shadows** (build 10): soft, from all eight banks at once, darker where skates and pads meet the ice. A camera
+  straight down writes how high each part of each player is; `shaders/shadow_acc.gdshader` traces toward each light;
+  the ice lays the result over itself.
+- **Numbers, names and crests** (build 10, `shaders/kit_jersey.gdshaderinc`): painted onto the cloth itself, so they
+  bend and move with it - the team's crest on the chest (the game sends each team's crest as a picture, your own logo
+  if it has one), the number a foot tall on the back with the name across the shoulders (spaced letter by letter like
+  real lettering, squeezed to fit a long name), the number on each shoulder, and the collar's laced V with the
+  league's shield. The number is two-tone: its fill and an outline in the sweater's stripe or trim. Goalies too.
+- **The broadcast look** (build 10, `scripts/broadcast.gd`): the LED boards glow (a small camera of their own sees
+  only them, with the players in front blocking it, blurred and laid over the frame); depth of field on whatever's in
+  the middle of the picture - strong on a close-up, so the boards and crowd behind a celebrating scorer go soft,
+  barely at all on the wide shot (`shaders/dof.gdshader` writes how far back each point is into the frame's alpha,
+  since this renderer can't read its depth); and a TV grade - a little more colour, a gentle contrast curve, crisp
+  detail, a faint falloff to the corners (`shaders/post_tv.gdshader`). Menus are left as they are.
 - **A 3D crowd**: two bowls of stepped rows with aisles, a walkway, the ribbon board, the suites, the roof's lights and a
   scoreboard, and a few thousand fans in the seats - each its own look (skin, hair, caps, home and road sweaters,
   T-shirts, hoodies) and its own mind (`shaders/fan_nat.gdshader`, posed on the GPU): they follow the puck, clap, lean
@@ -79,20 +96,23 @@ installs over the last. No data pack: the models are inside the APK.
   in a corner. A practice is played in an empty arena. Only the stands the camera sees are drawn, the near fans finer.
 - Colours: the game's own (Godot's Compatibility renderer works in the screen's colours, as the game's GL always did),
   so the picture matches the C++ app.
-- `tests/arena_test.tscn` draws the arena on its own from any camera (see the script for its options).
+- `tests/arena_test.tscn` draws the arena on its own from any camera (see the script for its options); with
+  `world=PATH` (a frame saved by the game with `dump=PATH`) it replays that frame's players from any camera, and with
+  `post=1` through the broadcast look.
 - **Your saves**: with "All files access" allowed (asked the first time), the app uses `/storage/emulated/0/CHL2026/` -
   the same folder as the C++ app, so careers carry over. Without it, the app keeps its own.
 - The soundtrack, looks and the data pack are inside the APK (`chl/game.pak`, unpacked on the first start).
 
 ## What's next
 
-1. The players' shadows and numbers drawn by Godot too.
-2. Faces with each player's own look, richer animation.
+1. A real stick model (curved blade, tape), faces with each player's own look, richer animation.
+2. The referees, the puck and the benches drawn by Godot.
 
 ## For changes
 
 - Models: `python3 GoalieSimVita/tools/export_godot.py <pack folder> CHL2026-Godot` (the data pack's `.bin` files →
-  `assets/models/*.glb` and `data/skater_rig.json`).
+  `assets/models/*.glb` and `data/skater_rig.json`; the sweaters' marks → `shaders/kit_decals.gdshaderinc`, the
+  number and letter sheet → `assets/textures/kit_glyphs.png`).
 - Ice pictures: `python3 GoalieSimVita/tools/godot_textures.py CHL2026-Godot`.
 - Goalie: `chl_host goaliedump /tmp/goalie.bin` (in a folder with the data pack), then
   `python3 GoalieSimVita/tools/export_godot_goalie.py <pack folder> /tmp/goalie.bin CHL2026-Godot`. Sweater and goalie

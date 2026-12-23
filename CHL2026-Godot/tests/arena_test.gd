@@ -4,11 +4,15 @@
 # net: a goal in the far net that long ago (its bulge); bottle: its water bottle in the air there
 # ledk=K: the boards' LED ads showing their run's Kth (nat_arena.gd PLAYLIST); wipe=FT,AT: a change FT ft round from AT
 # world=PATH: a frame of a game (game.gd dump=PATH) - its players, goalies and arena - seen from this camera
+# post=1: through the game's broadcast look (broadcast.gd: glow, depth of field on what's nearest the middle, grade)
 # cam: the eye and what it looks at, in the game's feet (the broadcast camera sits about 38 ft behind the play, 26 up).
 extends Node3D
 
 const NatArena := preload("res://scripts/nat_arena.gd")
 const Natives := preload("res://scripts/natives.gd")
+const Broadcast := preload("res://scripts/broadcast.gd")
+var look: Node
+var post := false
 var arena: Node3D
 var eye := Vector3(62, 42.5, 26)
 var tgt := Vector3(107, 42.5, 0)
@@ -50,10 +54,17 @@ func _ready() -> void:
 			"bottle": bottle = Vector3(float(v[0]), float(v[1]), float(v[2]))
 			"ledk": ledk = int(v[0])
 			"wipe": wipe_ft = float(v[0]); led_at = float(v[1]) if v.size() > 1 else 0.0
-	var cam := Camera3D.new(); add_child(cam); cam.current = true
-	arena = NatArena.new(); arena.data_dir = OS.get_user_data_dir() + "/data/"; add_child(arena)
+			"post": post = int(v[0]) == 1
+	var holder: Node = self
+	if post:   # (the 3D in its own picture, as the game has it, and the look over it)
+		var sv := SubViewport.new(); sv.size = Vector2i(960, 544); sv.transparent_bg = true; sv.msaa_3d = Viewport.MSAA_4X; sv.own_world_3d = true
+		sv.render_target_update_mode = SubViewport.UPDATE_ALWAYS; add_child(sv); holder = sv
+		var lm := CanvasLayer.new(); add_child(lm); var view := TextureRect.new(); view.texture = sv.get_texture(); view.size = Vector2(960, 544); lm.add_child(view)
+		look = Broadcast.new(); add_child(look); look.setup(sv, view, self)
+	var cam := Camera3D.new(); holder.add_child(cam); cam.current = true
+	arena = NatArena.new(); arena.data_dir = OS.get_user_data_dir() + "/data/"; holder.add_child(arena)
 	if world.size() > 25:
-		natives = Natives.new(); add_child(natives); natives.arena = arena
+		natives = Natives.new(); holder.add_child(natives); natives.arena = arena
 		natives.crest_src = func(t: int) -> PackedByteArray: return FileAccess.get_file_as_bytes(world_path + ".crest%d" % t)   # (the dump's crests)
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("pose="): arena.pose = float(a.substr(5))
@@ -99,6 +110,7 @@ func _process(_dt: float) -> void:
 		if cel >= 0: w[o + 19] = cel
 		if phase != 3: w[o + 18] = phase
 		natives.update(w)
+		if look: look.frame(true, natives.focus, 1.0)
 		if _n == 7:
 			await RenderingServer.frame_post_draw
 			get_viewport().get_texture().get_image().save_png(shot)

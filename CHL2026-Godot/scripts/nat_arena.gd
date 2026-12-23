@@ -252,6 +252,8 @@ func _boards() -> void:
 		acc += sl
 	_put(g, _mat(ARENA_SH, {"kind": 1.0, "gloss": 0.35}), true)
 	var lm := _mat(LED_SH, {"per": per}); _put(ads, lm, true); led_mats = [lm, lm.get_meta("mirror_mat")]
+	for mi in get_children():   # (the boards and their reflection glow: broadcast.gd's glow camera sees layer 3)
+		if mi is MeshInstance3D and (mi as MeshInstance3D).material_override in led_mats: (mi as MeshInstance3D).layers = 1 | 4
 	_put(gl, _mat(ALPHA_SH, {"kind": 0.0}), false, -126)
 	_put(st, _mat(ALPHA_SH, {"kind": 2.0}), false, -126)
 

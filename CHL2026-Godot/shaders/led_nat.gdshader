@@ -117,5 +117,7 @@ void fragment() {
 	float grid = mix(1.0, 0.72 + 0.28 * (1.0 - smoothstep(0.32, 0.5, max(g.x, g.y))), 1.0 - smoothstep(0.25, 0.6, fwidth(s / px)));
 	c = c * grid * 1.04 + vec3(0.025, 0.03, 0.035);
 	if (mirror > 0.5) c = chl_refl(c);
-	ALBEDO = chl_grade(c, vD);
+	// (for the glow's camera - broadcast.gd, a 1-degree lens - its light alone: the deep colours most, as LEDs bloom)
+	if (abs(PROJECTION_MATRIX[1][1]) > 40.0) { float mx = max(c.r, max(c.g, c.b)); ALBEDO = c * c * (0.6 + 0.4 * mx) * (mirror > 0.5 ? 0.6 : 1.0); }
+	else ALBEDO = chl_grade(c, vD);
 }

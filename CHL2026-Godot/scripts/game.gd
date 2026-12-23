@@ -17,12 +17,14 @@ const B_SQUARE := 64; const B_TRIANGLE := 128; const B_UP := 256; const B_DOWN :
 
 const Natives := preload("res://scripts/natives.gd")
 const NatArena := preload("res://scripts/nat_arena.gd")
+const Broadcast := preload("res://scripts/broadcast.gd")
 var game: Object
 var natives: Node3D
 var sv: SubViewport
 var back2d: Node2D
 var front2d: Node2D
 var view3d: TextureRect
+var look: Node            # (the broadcast look over the 3D in a game: broadcast.gd)
 var audio: AudioStreamPlayer
 var touches := {}
 var back_pulse := 0
@@ -74,6 +76,7 @@ func _ready() -> void:
 	var arena: Node3D = NatArena.new(); arena.data_dir = data_dir; arena.visible = false; sv.add_child(arena); natives.arena = arena
 	arena.build()                                     # (the rink and the crowd round them: built now, shown in a game)
 	var lm := CanvasLayer.new(); lm.layer = 1; add_child(lm); view3d = TextureRect.new(); view3d.texture = sv.get_texture(); lm.add_child(view3d)
+	look = Broadcast.new(); add_child(look); look.setup(sv, view3d, self)
 	var lf := CanvasLayer.new(); lf.layer = 2; add_child(lf); front2d = Node2D.new(); lf.add_child(front2d)
 	game = ClassDB.instantiate("ChlGame"); add_child(game)
 	game.setup(back2d.get_canvas_item(), front2d.get_canvas_item(), sv.find_world_3d().scenario)
@@ -140,6 +143,7 @@ func _resize() -> void:
 	var sz := get_viewport().get_visible_rect().size
 	var s := minf(sz.x / 960.0, sz.y / 544.0); var ox := (sz.x - 960.0 * s) * 0.5; var oy := (sz.y - 544.0 * s) * 0.5
 	sv.size = Vector2i(sz); view3d.position = Vector2.ZERO; view3d.size = sz
+	if look: look.resize(sv.size)
 	game.set_view(s, ox, oy, sz.x, sz.y)
 	var gw := 960.0 * s; var gh := 544.0 * s
 	RenderingServer.global_shader_parameter_set("chl_vs", Vector4(gw / sz.x, gh / sz.y, (2.0 * ox + gw) / sz.x - 1.0, 1.0 - (2.0 * oy + gh) / sz.y))
@@ -184,6 +188,7 @@ func _process(_dt: float) -> void:
 	game.set_input(btn, _stick(lx), _stick(ly), _stick(Input.get_joy_axis(d0, JOY_AXIS_RIGHT_X)), _stick(Input.get_joy_axis(d0, JOY_AXIS_RIGHT_Y)), tp)
 	if game.draw_frame():
 		_world = game.world(); natives.update(_world)
+		look.frame(natives.visible and natives.arena.visible, natives.focus, _dt)
 	if audio: game.fill_audio(audio.get_stream_playback(), 48000)
 	if game.quit_asked(): game.stop(); get_tree().quit()
 	if _shot != "":

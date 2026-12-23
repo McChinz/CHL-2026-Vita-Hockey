@@ -15,6 +15,8 @@ var skaters := []
 var goalies := []
 var arena: Node3D        # (the rink round them: nat_arena.gd, set by game.gd)
 var crest_src: Callable  # (a team's crest picture, 128 x 128 RGBA: ChlGame.crest - set by game.gd; tests hand their own)
+var focus := -1.0        # what the camera's on: how far ahead (feet) of it the player nearest the picture's middle is
+                         # (or the puck; < 0 nothing near the middle) - broadcast.gd's depth of field
 var _crestId := [0, 0]
 var _layers := 0
 
@@ -35,6 +37,7 @@ func update(a: PackedFloat32Array) -> void:
 	RenderingServer.global_shader_parameter_set("chl_half", Vector3(a[22], a[23], a[24]))
 	var nsk := int(a[1]); var ngk := int(a[2]); var o := 25
 	_crests(a, 25 + nsk * SKF + ngk * GKF + 74)
+	_focus(a, nsk, ngk)
 	while skaters.size() < nsk:
 		var n := NatSkater.new(); add_child(n); skaters.append(n)
 	for i in skaters.size():
@@ -48,9 +51,25 @@ func update(a: PackedFloat32Array) -> void:
 		if i < ngk: g.apply_native(a, o + i * GKF)
 	o += ngk * GKF
 	_layers += 1
-	if _layers % 30 == 1:   # (they cast shadows: the shadows' camera sees layer 2 - nat_arena.gd)
-		for mi in find_children("*", "MeshInstance3D", true, false): (mi as MeshInstance3D).layers = 3
+	if _layers % 30 == 1:   # (they cast shadows: the shadows' camera sees layer 2 - nat_arena.gd; and hide the boards' glow behind them: layer 3, broadcast.gd)
+		for mi in find_children("*", "MeshInstance3D", true, false): (mi as MeshInstance3D).layers = 7
 	if arena and a.size() >= o + 24: arena.update(a, o, M, get_process_delta_time())
+
+# what the camera's on (focus): of the skaters, goalies (their middles, a little above the pelvis) and the puck, the one
+# nearest the middle of the picture - within 12 degrees of it, at least 3 ft off
+func _focus(a: PackedFloat32Array, nsk: int, ngk: int) -> void:
+	var oa := 25 + nsk * SKF + ngk * GKF; focus = -1.0
+	if a.size() < oa + 6: return
+	var eye := Vector3(a[oa], a[oa + 1], a[oa + 2]); var f := Vector3(a[19], a[20], a[21]).normalized(); var best := 0.978
+	var pts := []
+	for i in nsk: pts.append(Vector3(a[25 + i * SKF], a[25 + i * SKF + 1], a[25 + i * SKF + 2] + 0.8))
+	for i in ngk: var q := 25 + nsk * SKF + i * GKF; pts.append(Vector3(a[q], a[q + 1], a[q + 2] + 0.6))
+	pts.append(Vector3(a[oa + 3], a[oa + 4], a[oa + 5]))
+	for p: Vector3 in pts:
+		var d := p - eye; var al := d.dot(f)
+		if al < 3.0: continue
+		var c := al / d.length()
+		if c > best: best = c; focus = al
 
 # each team's crest for the sweaters (nat_skater.gd): remade only when the game's picture of it changes
 func _crests(a: PackedFloat32Array, o: int) -> void:
