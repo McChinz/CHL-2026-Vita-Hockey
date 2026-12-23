@@ -8,12 +8,15 @@ extends Node3D
 const FT := 0.3048
 const NatSkater := preload("res://scripts/nat_skater.gd")
 const Goalie := preload("res://scripts/goalie.gd")
-const SKF := 326
-const GKF := 294
+const SKF := 352
+const GKF := 324
 
 var skaters := []
 var goalies := []
 var arena: Node3D        # (the rink round them: nat_arena.gd, set by game.gd)
+var crest_src: Callable  # (a team's crest picture, 128 x 128 RGBA: ChlGame.crest - set by game.gd; tests hand their own)
+var _crestId := [0, 0]
+var _layers := 0
 
 func _ready() -> void:
 	transform = Transform3D(Basis(Vector3(0, 1, 0), Vector3(0, 0, 1), Vector3(1, 0, 0)) * (1.0 / FT), Vector3.ZERO)
@@ -23,7 +26,7 @@ func _ready() -> void:
 func update(a: PackedFloat32Array) -> void:
 	if a.size() < 25 or a[0] < 0.5:
 		visible = false
-		if arena: arena.visible = false
+		if arena and arena.visible: arena.shown(false)
 		return
 	visible = true
 	var M := Projection(Vector4(a[3], a[4], a[5], a[6]), Vector4(a[7], a[8], a[9], a[10]), Vector4(a[11], a[12], a[13], a[14]), Vector4(a[15], a[16], a[17], a[18]))
@@ -31,6 +34,7 @@ func update(a: PackedFloat32Array) -> void:
 	RenderingServer.global_shader_parameter_set("chl_f", Vector3(a[19], a[20], a[21]))
 	RenderingServer.global_shader_parameter_set("chl_half", Vector3(a[22], a[23], a[24]))
 	var nsk := int(a[1]); var ngk := int(a[2]); var o := 25
+	_crests(a, 25 + nsk * SKF + ngk * GKF + 74)
 	while skaters.size() < nsk:
 		var n := NatSkater.new(); add_child(n); skaters.append(n)
 	for i in skaters.size():
@@ -43,4 +47,19 @@ func update(a: PackedFloat32Array) -> void:
 		var g: Node3D = goalies[i]; g.visible = i < ngk
 		if i < ngk: g.apply_native(a, o + i * GKF)
 	o += ngk * GKF
+	_layers += 1
+	if _layers % 30 == 1:   # (they cast shadows: the shadows' camera sees layer 2 - nat_arena.gd)
+		for mi in find_children("*", "MeshInstance3D", true, false): (mi as MeshInstance3D).layers = 3
 	if arena and a.size() >= o + 24: arena.update(a, o, M, get_process_delta_time())
+
+# each team's crest for the sweaters (nat_skater.gd): remade only when the game's picture of it changes
+func _crests(a: PackedFloat32Array, o: int) -> void:
+	if a.size() < o + 2 or not crest_src.is_valid(): return
+	if NatSkater.crests.size() != 2: NatSkater.crests = [null, null]
+	for t in 2:
+		var id := int(a[o + t])
+		if id == _crestId[t]: continue
+		_crestId[t] = id; var px: PackedByteArray = crest_src.call(t) if id > 0 else PackedByteArray()
+		if px.size() != 128 * 128 * 4: NatSkater.crests[t] = null; continue
+		var img := Image.create_from_data(128, 128, false, Image.FORMAT_RGBA8, px); img.generate_mipmaps()
+		NatSkater.crests[t] = ImageTexture.create_from_image(img)

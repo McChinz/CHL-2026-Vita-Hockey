@@ -7,8 +7,10 @@
 goalie_body.glb   his jersey over the chest protector, the sleeves over the arm pads, his pants (goalie_body.bin):
                   skinned to the game's 9 body bones (torso, thighs, shins, upper arms, forearms), each bone's bind
                   frame unturned at its joint - the C++ bodyBones turns each one from its bind direction to where it
-                  points now, and scripts/goalie.gd does the same. UV2: x = his kit's part (0-24: data/kits.json
-                  goalie.gmc), y = the baked shading.
+                  points now, and scripts/goalie.gd does the same. UV and UV2's y: each point in the bind pose
+                  (his sweater's marks: kit_jersey.gdshaderinc); UV2's x: his kit's part (0-24: data/kits.json
+                  goalie.gmc) + .05 + .85 x the baked shading.
+shaders/kit_decals_goalie.gdshaderinc  his sweater's marks (crest, number, name, collar) in that pose.
 goalie_gear.glb   the pads (each in two pieces that bend at the knee: below it, the thigh rise above), the skates,
                   the trapper and its cuff, the blocker, the stick, the neck guard - skinned to one bone each (the
                   pads blended over the knee), every bone at the frame the game moves that piece with.
@@ -43,9 +45,24 @@ def read_body(path):
         V = np.frombuffer(b, vdt, nv, o); o += nv * 44
         T = np.frombuffer(b, '<u4', nt * 3, o).reshape(-1, 3); o += nt * 12
         M = np.frombuffer(b, 'u1', nt, o); o += nt
-        na, = struct.unpack_from('<I', b, o); o += 4 + na * 52
-        lods.append((V, T, M))
+        na, = struct.unpack_from('<I', b, o); o += 4; an = []
+        for i in range(na): an.append((b[o], np.frombuffer(b, '<f4', 12, o + 4).astype(float))); o += 52
+        lods.append((V, T, M, an))
     return skel, lods
+
+def decal_frames(an, s, path):
+    """his sweater's marks (goalie_body.bin's anchors: the crest, the number and name on the back, the collar's V) as
+    frames in his bind pose, metres, Godot's axes - as export_godot.decal_frames writes the skater's (DC_), DG_ here"""
+    KINDS = ['crest', 'number', 'name', 'collar']; fr = {}
+    for kind, f in an:
+        p, n, u = g(f[0:3] * s * FT), g(f[3:6]), g(f[9:12]); n = n / np.linalg.norm(n); u = u - n * (u @ n); u /= np.linalg.norm(u); fr[kind] = (p, n, u, np.cross(n, u))
+    L = ['// made by tools/export_godot_goalie.py from the pack\'s goalie_body.bin - do not edit',
+         '// the goalie\'s sweater marks in his bind pose (metres): centre, facing, up, the reader\'s right']
+    for kind in range(4):
+        p, n, u, r = fr[kind]; nm = 'DG_' + KINDS[kind].upper()
+        for k, v in (('P', p), ('N', n), ('U', u), ('R', r)): L.append('const vec3 %s_%s = vec3(%.5f, %.5f, %.5f);' % (nm, k, v[0], v[1], v[2]))
+    L.append('const float DG_S = %.5f;   // (his body\'s unit, metres: the C++ sizes his marks in those)' % (s * FT))
+    open(path, 'w').write('\n'.join(L) + '\n'); print('  %s' % os.path.relpath(path))
 
 def read_dump(path):
     b = open(path, 'rb').read(); assert b[:4] == b'CHLG'; o = 8
@@ -99,12 +116,15 @@ def main(packdir, dump, outdir):
         return len(ROLES) + fixed.index(c)
     drop = {roles['skin'] & 0xffffff} | {int('%02x%02x%02x' % tuple(reversed(c)), 16) for c in [(0xd7, 0xa1, 0x73), (0x98, 0x72, 0x52), (0xca, 0x97, 0x6c)]}   # (the face drawn inside the mask: Godot puts the real head there)
     # ---- the body
-    skel, lods = read_body(os.path.join(packdir, 'goalie_body.bin')); V, F, M = lods[0]
+    skel, lods = read_body(os.path.join(packdir, 'goalie_body.bin')); V, F, M, an = lods[0]
+    decal_frames(an, s, os.path.join(outdir, 'shaders', 'kit_decals_goalie.gdshaderinc'))
     vi, sl, Fi = unweld(F.astype(np.int64), M.astype(np.int64))
     P = g(V['p'][vi].astype(float) * s * FT); N = g(V['n'][vi].astype(float))
     w0 = np.clip(np.round(V['w0'][vi] * 255), 0, 255).astype(int); W = np.stack([w0, 255 - w0, 0 * w0, 0 * w0], 1)
     Jt = np.stack([V['b0'][vi], V['b1'][vi], 0 * V['b0'][vi], 0 * V['b0'][vi]], 1)
-    G = GLB(); mi = G.mesh('goalie_body', P, N, Fi, uv2=np.stack([sl.astype(float), V['ao'][vi] / 255.], 1), joints=Jt, weights=W, mat=G.material('kit', rough=.72))
+    # (UV, UV2.y: where each point sits on him in the bind pose - his sweater's marks ride on it; UV2.x: the part, plus
+    # .05 + .85 x the baked shading: as the skater's, export_godot.skater_glb)
+    G = GLB(); mi = G.mesh('goalie_body', P, N, Fi, uv=P[:, :2].copy(), uv2=np.stack([sl.astype(float) + .05 + .85 * V['ao'][vi] / 255., P[:, 2]], 1), joints=Jt, weights=W, mat=G.material('kit', rough=.72))
     ids = []; ibm = []
     for bn, j in zip(GBONES, GJOINT):
         t = g(skel[j] * s * FT); ids.append(G.node({'name': bn, 'translation': [float(x) for x in t]})); Tm = np.eye(4); Tm[:3, 3] = t; ibm.append(np.linalg.inv(Tm).T)

@@ -111,13 +111,63 @@ def read_skater(path):
             S[part].append((P, N, A, F, M))
     return S
 
+KINDS = ['crest', 'number', 'name', 'collar', 'sleeve_l', 'sleeve_r']
+def decal_frames(S, lod, path, ink=None):
+    """the jersey's marks (skater3.bin's anchors: the crest, the number and name on the back, the collar's V, each
+    sleeve's number) as frames in the model's bind pose, metres, Godot's axes: centre, the way it faces, up, and the
+    reader's right - n x u, not u x n: the game's camera shows the world mirrored (screen right is the rink's +y), so
+    what reads left to right on screen runs the other way on him - written as a shader include (kit_native.gdshader
+    paints them), with each glyph's ink across its cell (ink: glyph_sheet's) for spacing names like real lettering"""
+    an = S['lods'][lod][3]; L = ['// made by tools/export_godot.py from the pack\'s skater3.bin - do not edit',
+                                 '// the jersey\'s marks in the skater\'s bind pose (metres): centre, facing, up, the reader\'s right']
+    fr = {}
+    for kind, b, w, f in an:
+        p, n, u = g(f[0:3] * SU), g(f[3:6]), g(f[9:12]); n = n / np.linalg.norm(n); u = u - n * (u @ n); u /= np.linalg.norm(u); r = np.cross(n, u)
+        fr[kind] = (p, n, u, r)
+    for kind in range(6):
+        p, n, u, r = fr[kind]; nm = 'DC_' + KINDS[kind].upper()
+        for k, v in (('P', p), ('N', n), ('U', u), ('R', r)): L.append('const vec3 %s_%s = vec3(%.5f, %.5f, %.5f);' % (nm, k, v[0], v[1], v[2]))
+    L.append('const float DC_SU = %.5f;   // (the pack\'s skater unit, metres: the C++ sizes them in those)' % SU)
+    if ink is not None:
+        L.append('// each glyph of kit_glyphs.png (0-9, A-Z): where its ink starts and ends across its cell (0..1)')
+        L.append('const vec2 KJ_INK[36] = vec2[36](' + ', '.join('vec2(%.3f, %.3f)' % (a, b) for a, b in ink) + ');')
+    open(path, 'w').write('\n'.join(L) + '\n'); print('  %s' % os.path.relpath(path))
+
+def glyph_sheet(pack, path):
+    """the number and letter sheet for the jerseys: the pack's player.png digits (0-9) and capitals (A-Z), each in a
+    100 x 136 cell (the glyph 92 x 128 in it, a clear margin round it so the smaller copies never bleed), 8 to a row:
+    800 x 680. White fill, a dark outline (kit_native.gdshader colours the fill and the outline)"""
+    from PIL import Image
+    im = Image.open(os.path.join(pack, 'player.png')).convert('RGBA'); W, H = im.size
+    def sub(r): return im.crop((int(round(r[0] * W)), int(round(r[1] * H)), int(round(r[2] * W)), int(round(r[3] * H))))
+    dg = sub((0.007812, 0.260742, 0.789062, 0.309570)); lt = sub((0.007812, 0.317383, 0.682617, 0.385742))
+    out = Image.new('RGBA', (800, 680), (255, 255, 255, 0))
+    cells = []
+    for d in range(10): cells.append(dg.crop((int((d * 80 + 4) / 800 * dg.width), 0, int((d * 80 + 76) / 800 * dg.width), dg.height)))
+    for li in range(26):
+        u0 = ((li % 13) * 76 + 2) / 988; v0 = (li // 13) * .5
+        cells.append(lt.crop((int(u0 * lt.width), int(v0 * lt.height), int((u0 + 72 / 988) * lt.width), int((v0 + .5) * lt.height))))
+    for i, c in enumerate(cells):
+        c = c.resize((92, 128), Image.LANCZOS); out.paste(c, ((i % 8) * 100 + 4, (i // 8) * 136 + 4))
+    a = np.asarray(out).copy(); a[a[..., 3] == 0, :3] = 0   # (clear round them: dark, like the outline they border)
+    Image.fromarray(a).save(path); print('  %s' % os.path.relpath(path))
+    ink = []
+    for i in range(36):
+        x0, y0 = (i % 8) * 100 + 4, (i // 8) * 136 + 4; cols = np.where((a[y0:y0 + 128, x0:x0 + 92, 3] > 100).any(0))[0]
+        ink.append((cols[0] / 92., (cols[-1] + 1) / 92.) if len(cols) else (0., 1.))
+    return ink
+
 def skater_glb(S, lod, path):
     G = GLB(); V, F, M, an = S['lods'][lod]
     vi, slot, Fi = unweld(F, M.astype(np.int64))
-    P = g(V['p'][vi] * SU); N = g(V['n'][vi]); uv2 = np.stack([slot.astype(float), V['ao'][vi] / 255.], 1)   # (UV2: the colour slot, the baked shading - floats, so the import leaves them exactly as they are)
+    P = g(V['p'][vi] * SU); N = g(V['n'][vi])
+    # (UV and UV2's y: where the point sits on him standing in the bind pose - the jersey's numbers, name and crest are
+    # painted by where they fall on him then, so they ride the cloth as he moves (kit_native.gdshader); UV2's x: the
+    # colour slot, plus .05 + .85 x the baked shading - floats, so the import leaves them exactly as they are)
+    uv = P[:, :2].copy(); uv2 = np.stack([slot.astype(float) + .05 + .85 * V['ao'][vi] / 255., P[:, 2]], 1)
     w = V['w'][vi].astype(int); w[:, 0] += 255 - w.sum(1)
     mat = G.material('kit', rough=.72)
-    mi = G.mesh('skater', P, N, Fi, uv2=uv2, joints=V['b'][vi], weights=np.clip(w, 0, 255), mat=mat)
+    mi = G.mesh('skater', P, N, Fi, uv=uv, uv2=uv2, joints=V['b'][vi], weights=np.clip(w, 0, 255), mat=mat)
     # the skeleton: each bone at its bind frame (origin, x/y/z axes) - Godot's rest pose is the pack's bind pose
     Wg = {}
     for i, bn in enumerate(BONES):
@@ -192,6 +242,8 @@ if __name__ == '__main__':
     S = read_skater(os.path.join(pack, 'skater3.bin'))
     print('skater: %d bones, %d levels of detail' % (len(S['bo']), len(S['lods'])))
     skater_glb(S, 1, os.path.join(od, 'skater.glb')); skater_glb(S, 0, os.path.join(od, 'skater_hi.glb'))
+    td = os.path.join(proj, 'assets', 'textures'); os.makedirs(td, exist_ok=True); ink = glyph_sheet(pack, os.path.join(td, 'kit_glyphs.png'))
+    decal_frames(S, 1, os.path.join(proj, 'shaders', 'kit_decals.gdshaderinc'), ink)
     rigid_glb(S['glove'], 1, os.path.join(od, 'glove.glb'), 'glove', SU, .55)
     rigid_glb(S['skate'], 1, os.path.join(od, 'skate.glb'), 'skate', SU, .35)
     HEADH = .47 * 1.6 * 1.25 * FT        # chin to crown, metres (sk_draw3d: HEADH x SKHEAD)

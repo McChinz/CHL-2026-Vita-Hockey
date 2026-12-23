@@ -95,7 +95,8 @@ func _ready() -> void:
 	_skel = body.find_children("*", "Skeleton3D", true, false)[0]
 	for i in _skel.get_bone_count(): _bi[_skel.get_bone_name(i)] = i
 	var pal := _pal_tex(kit["mc"])
-	for mi in body.find_children("*", "MeshInstance3D", true, false): (mi as MeshInstance3D).material_override = _kit_mat(pal, 0.76, 0.3)
+	var bm := _kit_mat(pal, 0.76, 0.3); bm.set_shader_parameter("rest_uv", 1.0)
+	for mi in body.find_children("*", "MeshInstance3D", true, false): (mi as MeshInstance3D).material_override = bm
 	var gl_pal := _pal_tex([kit["glove"], kit["stripe"] if _lum(kit["glove"]) > 0.7 else kit["trim"], kit["stripe"], [176, 150, 112]])
 	for k in 2:
 		var g := _gear("res://assets/models/glove.glb", _kit_mat(gl_pal, 0.6, 0.35)); _glove.append(g)

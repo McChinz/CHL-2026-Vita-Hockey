@@ -320,7 +320,9 @@ func _ready() -> void:
 	_bskel = body.find_children("*", "Skeleton3D", true, false)[0]
 	for bn in r["bones"]: _bbi.append(_bskel.find_bone(bn))
 	var bpal := _pal([[255, 255, 255]]) if native else _pal(kit["goalie"]["gmc"])
-	_bmat = _mk(bpal, 0.74, 0.3, 0.1)
+	_bmat = _mk(bpal, 0.74, 0.3, 0.1, 6)
+	NatSkater.setp(_bmat, "rest_uv", 1.0)   # (his body carries its bind pose: kit_native / kit.gdshader)
+	if native: NatSkater.setp(_bmat, "glyphs", NatSkater.GLYPHS)
 	for mi in body.find_children("*", "MeshInstance3D", true, false): (mi as MeshInstance3D).material_override = _bmat
 	var gear := _scene("res://assets/models/goalie_gear.glb").instantiate(); _mirror.add_child(gear)
 	_gskel = gear.find_children("*", "Skeleton3D", true, false)[0]
@@ -329,12 +331,12 @@ func _ready() -> void:
 	for nm in r["slots"]: cols.append([255, 255, 255] if native else (club["home"]["goalie"] if String(nm).begins_with("m") else kit["goalie"])[nm])
 	for c in r["fixed"]: cols.append(c)
 	var gpal := _pal(cols)
-	_gmat = _mk(gpal, 0.42, 0.45, 0.3)
+	_gmat = _mk(gpal, 0.42, 0.45, 0.3, 7)
 	for mi in gear.find_children("*", "MeshInstance3D", true, false): (mi as MeshInstance3D).material_override = _gmat
 	_head = _scene("res://assets/models/head.glb").instantiate(); _mirror.add_child(_head)
 	if native:
 		for mi in _head.find_children("*", "MeshInstance3D", true, false):
-			var sm: Material = (mi as MeshInstance3D).mesh.surface_get_material(0); var hmat := NatSkater.mat(null, 0.1)
+			var sm: Material = (mi as MeshInstance3D).mesh.surface_get_material(0); var hmat := NatSkater.mat(null, 0.1, Color.WHITE, 4)
 			if sm is BaseMaterial3D and (sm as BaseMaterial3D).albedo_texture: NatSkater.setp(hmat, "tex", (sm as BaseMaterial3D).albedo_texture); NatSkater.setp(hmat, "use_tex", 1.0)
 			(mi as MeshInstance3D).material_override = hmat
 		_set_mask(0); NatSkater.unculled(self); return
@@ -346,16 +348,22 @@ func _ready() -> void:
 	body_pose(false); apply()
 
 const NatSkater := preload("res://scripts/nat_skater.gd")
-func _mk(pal: Texture2D, rough: float, spec: float, gloss: float) -> ShaderMaterial: return NatSkater.mat(pal, gloss) if native else _mat(pal, rough, spec)
+func _mk(pal: Texture2D, rough: float, spec: float, gloss: float, kind := 0) -> ShaderMaterial: return NatSkater.mat(pal, gloss, Color.WHITE, kind) if native else _mat(pal, rough, spec)
+var _mmat: ShaderMaterial   # (the full game: his mask - the gear's colours, glossy)
 func _set_mask(style: int) -> void:
 	if style == _mstyle and _mask: return
 	_mstyle = style
 	if _mask: _mask.queue_free()
 	_mask = _scene("res://assets/models/goalie_mask%d.glb" % clampi(style, 0, 3)).instantiate(); _mirror.add_child(_mask)
-	for mi in _mask.find_children("*", "MeshInstance3D", true, false): (mi as MeshInstance3D).material_override = _gmat
+	var mm: Material = _gmat
+	if native:
+		if not _mmat:
+			_mmat = _gmat.duplicate(true); NatSkater.setp(_mmat, "kind", 8); NatSkater.setp(_mmat, "pal", _gmat.get_shader_parameter("pal"))
+		mm = _mmat
+	for mi in _mask.find_children("*", "MeshInstance3D", true, false): (mi as MeshInstance3D).material_override = mm
 	NatSkater.unculled(_mask)
 
-# ---- the full game: one frame of his pose and his colours from the C++ game (natives.gd; chl_game.cpp world(): 294 floats)
+# ---- the full game: one frame of his pose and his colours from the C++ game (natives.gd; chl_game.cpp world(): 324 floats)
 static func _fr12(a: PackedFloat32Array, i: int) -> Transform3D:
 	return Transform3D(Basis(Vector3(a[i + 3], a[i + 4], a[i + 5]), Vector3(a[i + 6], a[i + 7], a[i + 8]), Vector3(a[i + 9], a[i + 10], a[i + 11])), Vector3(a[i], a[i + 1], a[i + 2]))
 func apply_native(a: PackedFloat32Array, o: int) -> void:
@@ -373,8 +381,26 @@ func apply_native(a: PackedFloat32Array, o: int) -> void:
 		for i in 25: gmc.append([c[i * 3], c[i * 3 + 1], c[i * 3 + 2]])
 		for i in 11: gear.append([c[75 + i * 3], c[75 + i * 3 + 1], c[75 + i * 3 + 2]])
 		for f in rig()["fixed"]: gear.append(f)
-		NatSkater.setp(_bmat, "pal", _pal(gmc)); NatSkater.setp(_gmat, "pal", _pal(gear)); _set_mask(int(c[111]))
+		var gp := _pal(gear); NatSkater.setp(_bmat, "pal", _pal(gmc)); NatSkater.setp(_gmat, "pal", gp); _set_mask(int(c[111]))
+		if _mmat: NatSkater.setp(_mmat, "pal", gp)
+	_sweater(a, o + 294)
 	apply()
+
+# what's on his sweater (natives: chl_game.cpp world() - his number, team, name, the number's two colours, the collar's
+# lace, insert and V-neck): kit_jersey.gdshaderinc paints it, and his team's crest (natives.gd)
+var _marks := PackedFloat32Array()
+var _crest: Texture2D
+func _sweater(a: PackedFloat32Array, o: int) -> void:
+	var t := a.slice(o, o + 29)
+	var cr: Texture2D = NatSkater.crests[int(t[1]) & 1] if NatSkater.crests.size() == 2 else null
+	if cr != _crest:
+		_crest = cr; NatSkater.setp(_bmat, "has_crest", 1.0 if cr else 0.0)
+		if cr: NatSkater.setp(_bmat, "crest", cr)
+	if t == _marks: return
+	_marks = t; NatSkater.marks(_bmat, t[0], t.slice(2, 14))
+	var c := func(i: int) -> Vector3: return Vector3(t[i], t[i + 1], t[i + 2]) / 255.0
+	NatSkater.setp(_bmat, "num_fill", c.call(14)); NatSkater.setp(_bmat, "num_line", c.call(17)); NatSkater.setp(_bmat, "lace_col", c.call(20))
+	NatSkater.setp(_bmat, "collar_col", c.call(23)); NatSkater.setp(_bmat, "vneck_col", c.call(26))
 
 static func _pal(cols: Array) -> ImageTexture:
 	var img := Image.create(maxi(32, cols.size()), 1, false, Image.FORMAT_RGB8)

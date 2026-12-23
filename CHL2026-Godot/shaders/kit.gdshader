@@ -9,13 +9,14 @@ uniform float rough = 0.74;        // cloth: a soft sheen, no hard highlight
 uniform float spec = 0.32;
 uniform float ao_k = 1.0;          // how much of the baked shading to use
 uniform float sheen = 0.18;        // knit fabric catches light at grazing angles
+uniform float rest_uv = 0.0;       // a body (the skater's, the goalie's): UV2.x is slot + .05 + .85 x shading (export_godot.py)
 
 varying float v_slot;
 varying float v_ao;
 
 void vertex() {
-	v_slot = UV2.x;
-	v_ao = UV2.y;
+	if (rest_uv > 0.5) { v_slot = floor(UV2.x); v_ao = (fract(UV2.x) - 0.05) / 0.85; }
+	else { v_slot = UV2.x; v_ao = UV2.y; }
 }
 
 void fragment() {

@@ -155,8 +155,8 @@ static bool sk3Draw(const Skater *p, const Sk3Pose &P, const Kit &K, double s, b
   { const Col SC[5] = {Col(28, 30, 36, 1), Col(236, 238, 242, 1), Col(190, 198, 208, 1), Col(222, 226, 232, 1), Col(70, 74, 82, 1)};
     for (int k = 0; k < 2; k++) rigid(M.skate[(size_t)sg_], P.foot[k], s, k == 1, SC, 5, .55f); }
   g_gloss = g0; }
-  // the crest, numbers, name and lace, on the posed jersey
-  if (!fine || !p) return true;
+  // the crest, numbers, name and lace, on the posed jersey (the Godot app paints them on its own model: NatSk)
+  if (!fine || !p || g_natSk) return true;
   // (the back's number and name ride on the chest alone: the back under them is weighted toward the pelvis too, and when
   // he stands straighter than the pack's crouch it bends in, burying the top of a flat number; on the chest they stay flush
   // with his upper back, just off the small of it)

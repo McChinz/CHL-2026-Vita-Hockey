@@ -29,6 +29,8 @@ var back_pulse := 0
 var data_dir := ""
 var asset_dir := ""
 var _shot := ""
+var _dump := ""
+var _world := PackedFloat32Array()
 var _frames := 0
 var _keys := {}
 var _script := []
@@ -52,6 +54,7 @@ func _ready() -> void:
 	get_tree().set_quit_on_go_back(false)
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("shot="): _shot = a.substr(5)
+		elif a.begins_with("dump="): _dump = a.substr(5)   # (tests: dump=PATH - the last frame's world (natives.gd) saved with the shot: tests/arena_test.gd replays it)
 		elif a.begins_with("frames="): _frames = int(a.substr(7))
 		elif a.begins_with("press="):   # (tests: press=FRAME:BUTTON,... - CROSS CIRCLE SQUARE TRIANGLE START SELECT L R UP DOWN LEFT RIGHT, held 5 frames)
 			for q in a.substr(6).split(","):
@@ -67,6 +70,7 @@ func _ready() -> void:
 	sv.render_target_update_mode = SubViewport.UPDATE_ALWAYS; add_child(sv)
 	var cam := Camera3D.new(); sv.add_child(cam); cam.current = true
 	natives = Natives.new(); sv.add_child(natives)   # (the players in a game: Godot's own models on the game's poses)
+	natives.crest_src = func(t: int) -> PackedByteArray: return game.crest(t)
 	var arena: Node3D = NatArena.new(); arena.data_dir = data_dir; arena.visible = false; sv.add_child(arena); natives.arena = arena
 	arena.build()                                     # (the rink and the crowd round them: built now, shown in a game)
 	var lm := CanvasLayer.new(); lm.layer = 1; add_child(lm); view3d = TextureRect.new(); view3d.texture = sv.get_texture(); lm.add_child(view3d)
@@ -178,7 +182,8 @@ func _process(_dt: float) -> void:
 	for i in touches:
 		var p: Vector2 = touches[i]; tp.append(Vector3(i, (p.x - ox) / s, (p.y - oy) / s))
 	game.set_input(btn, _stick(lx), _stick(ly), _stick(Input.get_joy_axis(d0, JOY_AXIS_RIGHT_X)), _stick(Input.get_joy_axis(d0, JOY_AXIS_RIGHT_Y)), tp)
-	if game.draw_frame(): natives.update(game.world())
+	if game.draw_frame():
+		_world = game.world(); natives.update(_world)
 	if audio: game.fill_audio(audio.get_stream_playback(), 48000)
 	if game.quit_asked(): game.stop(); get_tree().quit()
 	if _shot != "":
@@ -187,7 +192,12 @@ func _process(_dt: float) -> void:
 
 func _save_shot() -> void:
 	await RenderingServer.frame_post_draw
-	get_viewport().get_texture().get_image().save_png(_shot); print("CHL: ", game.stats()); game.stop(); get_tree().quit()
+	get_viewport().get_texture().get_image().save_png(_shot); print("CHL: ", game.stats())
+	if _dump != "":
+		var f := FileAccess.open(_dump, FileAccess.WRITE); f.store_buffer(_world.to_byte_array()); f.close()
+		for t in 2:   # (and the teams' crests beside it: PATH.crest0, PATH.crest1)
+			var cf := FileAccess.open(_dump + ".crest%d" % t, FileAccess.WRITE); cf.store_buffer(game.crest(t)); cf.close()
+	game.stop(); get_tree().quit()
 
 func _exit_tree() -> void:
 	if game != null: game.stop()

@@ -12,6 +12,9 @@ render_mode unshaded, cull_disabled, skip_vertex_transform, shadows_disabled, fo
 uniform sampler2D atlas : filter_linear_mipmap_anisotropic, repeat_disable;
 uniform sampler2D scratch : filter_linear_mipmap_anisotropic, repeat_enable;   // (the atlas's skate cuts, on their own)
 uniform float use_tex = 0.0;
+uniform sampler2D shade_tex : filter_linear, repeat_disable;   // (the players' shadows: nat_arena.gd, shadow_acc.gdshader)
+uniform vec4 shade_area = vec4(-5.0, -10.0, 210.0, 105.0);
+uniform float use_shade = 0.0;
 uniform vec4 r_iceads = vec4(0.007812, 0.5, 0.445312, 0.75);      // (tex_uv.h TA_ICEADS: u0 v0 u1 v1)
 
 const float L = 200.0;
@@ -122,6 +125,8 @@ void fragment() {
 	}
 	// the referee's crease
 	lay(P, A, red, aa(max(ring(p, vec2(L * 0.5, 0.7), 9.6, 10.0), 0.7 - p.y)));
+	// the players' shadows on it, from each of the roof's lights
+	if (use_shade > 0.5) P *= texture(shade_tex, vec2((p.x - shade_area.x) / shade_area.z, 1.0 - (p.y - shade_area.y) / shade_area.w)).r;
 	// THE POLISH: the roof's lights (nat_arena.gd: 8 banks 74 ft up) mirrored where the ice sends them
 	// to the camera, and a little more of the arena's light the flatter you look across it
 	vec3 v = normalize(vw - chl_e); vec3 r = vec3(v.xy, -v.z);

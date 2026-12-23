@@ -19,6 +19,9 @@ bool customLogo2D(const std::string &key, double px, float uv[4], int &tex, bool
 // places that can't blend). Null if the team has no logo of its own. Reads the folders on first use
 struct LTri { float x[3], y[3]; Col c[3]; };
 const std::vector<LTri> *customLogoTris(const std::string &key, int g, bool opaque = false);
+// the team's own logo fitted into an S x S square, RGBA (8 bits a channel, straight alpha, top row first): for the
+// Godot app's jerseys. False if it has none
+bool customLogoPixels(const std::string &key, int S, std::vector<unsigned char> &out);
 // a PNG file's bytes -> RGBA (8 bits a channel). Plain PNGs: any colour type, 8 or 16 bits (1/2/4 for palettes and
 // greys), not interlaced. False (and why) for anything else
 bool pngDecode(const std::string &file, int &w, int &h, std::string &rgba, std::string *why = nullptr);

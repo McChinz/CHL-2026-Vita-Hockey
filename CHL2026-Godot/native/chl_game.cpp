@@ -75,6 +75,7 @@ void ChlGame::_bind_methods() {
   ClassDB::bind_method(D_METHOD("frames_drawn"), &ChlGame::frames_drawn);
   ClassDB::bind_method(D_METHOD("stats"), &ChlGame::stats);
   ClassDB::bind_method(D_METHOD("world"), &ChlGame::world);
+  ClassDB::bind_method(D_METHOD("crest", "team"), &ChlGame::crest);
 }
 
 void ChlGame::start(const String &data_dir, const String &asset_dir) { chlb::start(data_dir.utf8().get_data(), asset_dir.utf8().get_data()); }
@@ -187,28 +188,38 @@ bool ChlGame::draw_frame() {
 Dictionary ChlGame::stats() const { Dictionary d; d["frames"] = (int64_t)nFrames; d["draws2d"] = last2d; d["draws3d"] = last3d; d["verts"] = lastV; d["statics"] = (int64_t)statics.size(); return d; }
 
 // the players' poses for Godot's own models (natives.gd reads it): on, skaters, goalies, the clip matrix, the camera's
-// facing and the light's half vector, then each skater (326 floats) and each goalie (294), then the arena's (ARF: the
-// eye, the puck, the teams' colours, the phase, who scored, how long ago, a big hit, a practice, then each net's bulge
-// and water bottle, then the teams' names - nat_arena.gd)
+// facing and the light's half vector, then each skater (352 floats: his pose, his kit's colours, then his number, team,
+// name and the colours on his sweater) and each goalie (324: the same, after his pose and colours), then the arena's (ARF: the eye, the puck, the teams'
+// colours, the phase, who scored, how long ago, a big hit, a practice, then each net's bulge and water bottle, then the
+// teams' names - nat_arena.gd - and which crest picture each team has: crest())
+PackedByteArray ChlGame::crest(int team) const {
+  PackedByteArray b; if (team < 0 || team > 1 || !fr.nat.crest[team]) return b; const std::vector<uint8_t> &px = *fr.nat.crest[team];
+  b.resize((int64_t)px.size()); memcpy(b.ptrw(), px.data(), px.size()); return b; }
 PackedFloat32Array ChlGame::world() const {
   PackedFloat32Array a; const NatWorld &W = fr.nat;
   if (!W.on) { a.resize(1); a.set(0, 0.f); return a; }
-  const int SKF = 326, GKF = 294, ARF = 80; a.resize(25 + (int64_t)W.sk.size() * SKF + (int64_t)W.gk.size() * GKF + ARF); float *o = a.ptrw();
+  const int SKF = 352, GKF = 324, ARF = 80; a.resize(25 + (int64_t)W.sk.size() * SKF + (int64_t)W.gk.size() * GKF + ARF); float *o = a.ptrw();
   { float *q = o + 25 + W.sk.size() * SKF + W.gk.size() * GKF; const NatArena &A = W.ar;
     memcpy(q, A.eye, 12); memcpy(q + 3, A.puck, 12); q += 6;
     for (const uint8_t *c : {A.home, A.homeS, A.away, A.awayS}) for (int k = 0; k < 3; k++) *q++ = c[k] / 255.f;
     q[0] = (float)A.phase; q[1] = (float)A.cel; q[2] = A.goalT; q[3] = A.hitFl; q[4] = (float)A.empty; q[5] = 0; q += 6;
     memcpy(q, A.nb, sizeof A.nb); q += 8; memcpy(q, A.bt, sizeof A.bt); q += 10;   // (then the nets: their bulges, their bottles)
-    for (int k = 0; k < 16; k++) { q[k] = (float)(unsigned char)A.hn[k]; q[16 + k] = (float)(unsigned char)A.an[k]; } }   // (and the teams' names)
+    for (int k = 0; k < 16; k++) { q[k] = (float)(unsigned char)A.hn[k]; q[16 + k] = (float)(unsigned char)A.an[k]; } q += 32;   // (and the teams' names)
+    q[0] = (float)(W.crest[0] ? W.crestId[0] : 0); q[1] = (float)(W.crest[1] ? W.crestId[1] : 0); }
   o[0] = 1; o[1] = (float)W.sk.size(); o[2] = (float)W.gk.size(); memcpy(o + 3, W.m16, 64); memcpy(o + 19, W.camF, 12); memcpy(o + 22, W.half, 12); o += 25;
   for (const NatSk &n : W.sk) { float *q = o;
     memcpy(q, n.bone, sizeof n.bone); q += 144; memcpy(q, n.hand, sizeof n.hand); q += 24; q[0] = n.flip[0]; q[1] = n.flip[1]; q += 2; memcpy(q, n.foot, sizeof n.foot); q += 24;
     memcpy(q, n.head, 48); q += 12; memcpy(q, n.top, 12); q += 3; memcpy(q, n.blade, 12); q += 3; memcpy(q, n.sd, 12); q += 3; q[0] = n.side; q[1] = n.bladeYaw; q[2] = n.s; q += 3;
     for (int i = 0; i < 36; i++) for (int c = 0; c < 3; c++) *q++ = n.col[i][c];
+    q[0] = (float)n.num; q[1] = (float)n.team; q += 2; for (int k = 0; k < 12; k++) *q++ = (float)(unsigned char)n.nm[k];
+    for (const uint8_t *c : {n.numC, n.numO, n.numSh, n.lace}) for (int k = 0; k < 3; k++) *q++ = c[k];
     o += SKF; }
   for (const NatGk &n : W.gk) { float *q = o;
     memcpy(q, n.v, sizeof n.v); q += 144; memcpy(q, n.gm, 48); q += 12; memcpy(q, n.bm, 48); q += 12; memcpy(q, n.hm, 48); q += 12; q[0] = n.low; q[1] = n.s; q += 2;
     for (int i = 0; i < 25; i++) for (int c = 0; c < 3; c++) *q++ = n.gmc[i][c];
     for (int i = 0; i < 12; i++) for (int c = 0; c < 3; c++) *q++ = n.role[i][c];
-    *q++ = (float)n.mstyle; o += GKF; }
+    *q++ = (float)n.mstyle;
+    q[0] = (float)n.num; q[1] = (float)n.team; q += 2; for (int k = 0; k < 12; k++) *q++ = (float)(unsigned char)n.nm[k];
+    for (const uint8_t *c : {n.numC, n.numO, n.lace, n.collar, n.vneck}) for (int k = 0; k < 3; k++) *q++ = c[k];
+    o += GKF; }
   return a; }

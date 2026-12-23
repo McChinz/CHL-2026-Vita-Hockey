@@ -31,6 +31,7 @@ public:
   int frames_drawn() const { return (int)nFrames; }
   Dictionary stats() const;
   PackedFloat32Array world() const;
+  PackedByteArray crest(int team) const;   // this frame's crest of a team (natworld.h): 128 x 128 RGBA, empty if none
 private:
   struct Slot { RID inst, mesh, mat; bool vis = false; uint64_t used = 0; int mode = -1; };
   void draw3d(const chlb::Cmd &c, const chlb::Frame &f, Slot &s, int order);

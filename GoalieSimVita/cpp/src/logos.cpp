@@ -123,6 +123,12 @@ static bool loadSlot(int s, const std::string &k) {
     for (int y = 0; y < LO; y++) c.append((const char *)&g_loTex[((size_t)y * LO * 2 + s * LO) * 4], (size_t)LO * 4);
     plat_write_file(cachePath(k), c); }
   deriveSlot(s); g_slotKey[s] = k; return true; }
+bool customLogoPixels(const std::string &key, int S, std::vector<unsigned char> &out) {
+  customLogosInit(); auto it = g_files.find(upKey(key)); if (it == g_files.end()) return false;
+  std::string bytes, rgba; int w = 0, h = 0; if (!plat_read_file(it->second, bytes) || !pngDecode(bytes, w, h, rgba)) return false;
+  std::vector<float> sq = fitSquare((const unsigned char *)rgba.data(), w, h, S, std::max(1, S / 40)); out.resize((size_t)S * S * 4);
+  for (size_t i = 0; i < out.size(); i++) out[i] = (unsigned char)std::lround(std::max(0.f, std::min(255.f, sq[i])));
+  return true; }
 // both teams' logos made ready as a game starts (so the work never lands in the middle of play)
 void customLogoPreload(const std::string &a, const std::string &b) {
   customLogosInit(); bool up = false;

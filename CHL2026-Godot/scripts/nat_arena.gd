@@ -67,6 +67,7 @@ var fan_mat: ShaderMaterial
 var seat_mat: ShaderMaterial
 var lit_mats := []          # (the materials with the home colour in them)
 var chunks := []
+var ice_mat: ShaderMaterial
 var nets := []              # (each net: its materials, its bottle, how high its last goal went in)
 var led_mats := []          # (the boards' LED ads, and their reflection)
 var led := {"on": false, "k": -1, "until": 0.0, "goal": -2, "wipe": 1e4, "names": ["HOME", "AWAY"], "cols": []}
@@ -208,7 +209,7 @@ func build() -> void:
 		sc.generate_mipmaps(); scratch = ImageTexture.create_from_image(sc)
 		img.generate_mipmaps(); atlas = ImageTexture.create_from_image(img)
 	var t0 := Time.get_ticks_msec()
-	_ice(); _boards(); _net(0); _net(1); _stands(); _roof(); var t1 := Time.get_ticks_msec(); _crowd()
+	_ice(); _boards(); _net(0); _net(1); _stands(); _roof(); var t1 := Time.get_ticks_msec(); _crowd(); _shadows()
 	print("CHL arena: built in ", Time.get_ticks_msec() - t0, " ms (the crowd ", Time.get_ticks_msec() - t1, ")")
 
 func _ice() -> void:
@@ -216,7 +217,7 @@ func _ice() -> void:
 	for i in O.size():
 		var a := O[i]; var b := O[(i + 1) % O.size()]
 		g.tri(c, Vector3(a.x, a.y, 0), Vector3(b.x, b.y, 0), ZUP, Color.WHITE)
-	_put(g, _mat(ICE_SH, {"use_tex": 1.0 if atlas else 0.0, "scratch": scratch}), false, -128)
+	ice_mat = _mat(ICE_SH, {"use_tex": 1.0 if atlas else 0.0, "scratch": scratch}); _put(g, ice_mat, false, -128)
 	# under it, the floor the reflections stand on (sk_draw3d.cpp: a light grey-blue, well down)
 	var f := Geo.new(); f.quad(Vector3(-1500, -1500, -16), Vector3(L + 1500, -1500, -16), Vector3(L + 1500, WD + 1500, -16), Vector3(-1500, WD + 1500, -16), ZUP, hexc("#bccbdb", 0.0))   # (wide: a low camera looks a long way under the ice)
 	_put(f, _mat(ARENA_SH))
@@ -500,6 +501,31 @@ func _roof() -> void:
 			ring.quad(c - rt * hw + Vector3(0, 0, zz - 54 - 0.6), c + rt * hw + Vector3(0, 0, zz - 54 - 0.6), c + rt * hw + Vector3(0, 0, zz - 54 + 0.6), c - rt * hw + Vector3(0, 0, zz - 54 + 0.6), f[0], hexc("#ffffff", 0.0))
 	var rm := _mat(ARENA_SH); lit_mats.append(rm); _put(ring, rm)
 
+# ---------------------------------------------------------------- the players' shadows
+# A camera straight down over the rink sees only the players (layer 2: natives.gd) and writes how high each point of
+# them is (kit_native.gdshader); a second pass turns that into their shadows from the roof's eight banks of lights
+# (shadow_acc.gdshader), which the ice lays over itself (ice_nat.gdshader). Both small, both once a frame.
+const SH_AREA := Vector4(-5.0, -10.0, 210.0, 105.0)
+var occ_vp: SubViewport
+var sh_vp: SubViewport
+
+func _shadows() -> void:
+	occ_vp = SubViewport.new(); occ_vp.size = Vector2i(1024, 512); occ_vp.world_3d = get_world_3d(); occ_vp.transparent_bg = false
+	occ_vp.msaa_3d = Viewport.MSAA_DISABLED; occ_vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS; add_child(occ_vp)
+	var cam := Camera3D.new(); cam.projection = Camera3D.PROJECTION_ORTHOGONAL; cam.size = SH_AREA.w; cam.near = 1.0; cam.far = 160.0
+	cam.cull_mask = 2; var env := Environment.new(); env.background_mode = Environment.BG_COLOR; env.background_color = Color.BLACK; cam.environment = env
+	occ_vp.add_child(cam); cam.position = Vector3(SH_AREA.x + SH_AREA.z / 2, SH_AREA.y + SH_AREA.w / 2, 120.0); cam.current = true
+	sh_vp = SubViewport.new(); sh_vp.size = Vector2i(512, 256); sh_vp.disable_3d = true; sh_vp.transparent_bg = false
+	sh_vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS; add_child(sh_vp)
+	var cr := ColorRect.new(); cr.size = Vector2(512, 256); var sm := ShaderMaterial.new(); sm.shader = preload("res://shaders/shadow_acc.gdshader")
+	sm.set_shader_parameter("occ", occ_vp.get_texture()); sm.set_shader_parameter("area", SH_AREA); cr.material = sm; sh_vp.add_child(cr)
+	ice_mat.set_shader_parameter("shade_tex", sh_vp.get_texture()); ice_mat.set_shader_parameter("shade_area", SH_AREA); ice_mat.set_shader_parameter("use_shade", 1.0)
+
+func shown(on: bool) -> void:   # (natives.gd: in a game or not - the shadows' cameras only run in one)
+	visible = on
+	for vp in [occ_vp, sh_vp]:
+		if vp: (vp as SubViewport).render_target_update_mode = SubViewport.UPDATE_ALWAYS if on else SubViewport.UPDATE_DISABLED
+
 # ---------------------------------------------------------------- the crowd
 # a fan, seated (feet: x toward the ice, y to his left, z up from the seat; UV2: x the part, y the look; UV.x shade)
 # parts: 0 torso, 1 head, 2 hair, 3 cap, 4/5 left upper arm/forearm, 6/7 right, 8/9 left thigh/shin, 10/11 right
@@ -731,7 +757,7 @@ static func _ease(x: float, to: float, up: float, down: float, dt: float) -> flo
 # a: the game's world (natives.gd), o: where the arena's part starts; M: the camera
 func update(a: PackedFloat32Array, o: int, M: Projection, dt: float) -> void:
 	if not built: build()
-	visible = true
+	if not visible: shown(true)
 	var eye := Vector3(a[o], a[o + 1], a[o + 2]); var pk := Vector3(a[o + 3], a[o + 4], a[o + 5])
 	RenderingServer.global_shader_parameter_set("chl_e", eye)
 	var cols := a.slice(o + 6, o + 18)

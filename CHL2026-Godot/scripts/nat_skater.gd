@@ -9,6 +9,7 @@ const FT := 0.3048
 const BONES := ["PELVIS", "CHEST", "CLAV_L", "CLAV_R", "UARM_L", "UARM_R", "FARM_L", "FARM_R", "THIGH_L", "THIGH_R", "SHIN_L", "SHIN_R"]
 const SHADER := preload("res://shaders/kit_native.gdshader")
 
+static var crests: Array = []         # (each team's crest texture: natives.gd)
 var _skel: Skeleton3D
 var _bi := []
 var _par := []
@@ -19,6 +20,9 @@ var _helmet: Node3D
 var _box := []                     # the shaft, the knob's tape, the blade, the toe's tape
 var _mats := {}
 var _cols := PackedFloat32Array()
+var _marks := PackedFloat32Array()   # (what's on his sweater, as last set: number, team, name, colours)
+var _crest: Texture2D
+const GLYPHS := preload("res://assets/textures/kit_glyphs.png")
 
 static func gp(a: PackedFloat32Array, i: int) -> Vector3: return Vector3(a[i + 1], a[i + 2], a[i]) * FT   # (a point: the game's -> the models')
 static func gd(a: PackedFloat32Array, i: int) -> Vector3: return Vector3(a[i + 1], a[i + 2], a[i])        # (a direction)
@@ -26,8 +30,10 @@ static func gfr(a: PackedFloat32Array, i: int) -> Transform3D: return Transform3
 static func v3(a: PackedFloat32Array, i: int) -> Vector3: return Vector3(a[i], a[i + 1], a[i + 2])
 static func g(v: Vector3) -> Vector3: return Vector3(v.y, v.z, v.x)
 
-static func mat(pal: Texture2D, gloss: float, flat := Color(1, 1, 1)) -> ShaderMaterial:
-	var m := ShaderMaterial.new(); m.shader = SHADER; m.set_shader_parameter("gloss", gloss)
+# kind: what it's made of (kit_native.gdshader: 0 a skater's body, 1 gloves, 2 a helmet, 3 skates, 4 skin, 5 a stick,
+# 6 a goalie's body, 7 his gear, 8 his mask)
+static func mat(pal: Texture2D, gloss: float, flat := Color(1, 1, 1), kind := 0) -> ShaderMaterial:
+	var m := ShaderMaterial.new(); m.shader = SHADER; m.set_shader_parameter("gloss", gloss); m.set_shader_parameter("kind", kind)
 	if pal: m.set_shader_parameter("pal", pal)
 	else: m.set_shader_parameter("use_pal", 0.0); m.set_shader_parameter("flat_col", flat)
 	var r: ShaderMaterial = m.duplicate(); r.set_shader_parameter("mirror", 1.0); m.next_pass = r   # (his reflection in the ice: drawn again, upside down under it)
@@ -53,8 +59,9 @@ func _add(path: String, key: String) -> Node3D:
 
 func _ready() -> void:
 	var white := [Color(1, 1, 1)]
-	_mats["body"] = mat(pal(white), 0.08); _mats["glove"] = mat(pal(white), 0.18); _mats["helmet"] = mat(pal(white), 0.7)
-	_mats["skate"] = mat(pal([Color8(28, 30, 36), Color8(236, 238, 242), Color8(190, 198, 208), Color8(222, 226, 232), Color8(70, 74, 82)]), 0.55)
+	_mats["body"] = mat(pal(white), 0.08); setp(_mats["body"], "rest_uv", 1.0); setp(_mats["body"], "glyphs", GLYPHS)
+	_mats["glove"] = mat(pal(white), 0.18, Color.WHITE, 1); _mats["helmet"] = mat(pal(white), 0.7, Color.WHITE, 2)
+	_mats["skate"] = mat(pal([Color8(28, 30, 36), Color8(236, 238, 242), Color8(190, 198, 208), Color8(222, 226, 232), Color8(70, 74, 82)]), 0.55, Color.WHITE, 3)
 	var body := _add("res://assets/models/skater.glb", "body")
 	_skel = body.find_children("*", "Skeleton3D", true, false)[0]
 	for bn in BONES:
@@ -64,11 +71,11 @@ func _ready() -> void:
 	_helmet = _add("res://assets/models/helmet.glb", "helmet")
 	_head = load("res://assets/models/head.glb").instantiate(); add_child(_head); unculled(_head)
 	for mi in _head.find_children("*", "MeshInstance3D", true, false):
-		var sm: Material = (mi as MeshInstance3D).mesh.surface_get_material(0); var hm := mat(null, 0.1)
+		var sm: Material = (mi as MeshInstance3D).mesh.surface_get_material(0); var hm := mat(null, 0.1, Color.WHITE, 4)
 		if sm is BaseMaterial3D and (sm as BaseMaterial3D).albedo_texture: setp(hm, "tex", (sm as BaseMaterial3D).albedo_texture); setp(hm, "use_tex", 1.0)
 		(mi as MeshInstance3D).material_override = hm
 	for c in [Color8(32, 37, 46), Color8(233, 237, 242), Color8(20, 23, 29), Color8(233, 237, 242)]:
-		var mi := MeshInstance3D.new(); var b := BoxMesh.new(); b.size = Vector3.ONE; mi.mesh = b; mi.material_override = mat(null, 0.45, c); add_child(mi); unculled(mi); _box.append(mi)
+		var mi := MeshInstance3D.new(); var b := BoxMesh.new(); b.size = Vector3.ONE; mi.mesh = b; mi.material_override = mat(null, 0.45, c, 5); add_child(mi); unculled(mi); _box.append(mi)
 
 # the kit: the jersey's 31 parts, glove, stripe, trim, helmet, skin (only rebuilt when it changes)
 func _colors(a: PackedFloat32Array, o: int) -> void:
@@ -113,3 +120,28 @@ func apply(a: PackedFloat32Array, o: int) -> void:
 	var ta := ba - side * 0.28; var tx := Vector3(cos(ta), sin(ta), 0); var ty := Vector3(-sin(ta), cos(ta), 0); var to := bo + bx * (0.35 * s)
 	_place(_box[3], to, tx, ty, Vector3(0, 0, 1), Vector3(0.18 * s, 0, 0.035), Vector3(0.2 * s, 0.032 * s, 0.085 * s))
 	_colors(a, o + 218)
+	_sweater(a, o + 326)
+
+# a sweater's number and name (nm: its letters' codes, 0 past the end) as kit_jersey.gdshaderinc reads them: the
+# name as the sheet's glyphs (10-35: A-Z), < 0 past its end
+static func marks(m: ShaderMaterial, num: float, nm: PackedFloat32Array) -> void:
+	setp(m, "num", num)
+	var gl := PackedFloat32Array()
+	for k in nm.size():
+		var ch := int(nm[k])
+		if ch >= 65 and ch <= 90 and gl.size() == k: gl.append(10 + ch - 65)
+	while gl.size() < 12: gl.append(-1.0)
+	setp(m, "nm0", Vector4(gl[0], gl[1], gl[2], gl[3])); setp(m, "nm1", Vector4(gl[4], gl[5], gl[6], gl[7])); setp(m, "nm2", Vector4(gl[8], gl[9], gl[10], gl[11]))
+
+# what's on his sweater (kit_jersey.gdshaderinc): his number, his name across the shoulders (the sheet's glyphs: the
+# shader spaces and fits them), the number's colours, the collar's lace, his team's crest
+func _sweater(a: PackedFloat32Array, o: int) -> void:
+	var t := a.slice(o, o + 26); var m: ShaderMaterial = _mats["body"]
+	var cr: Texture2D = crests[int(t[1]) & 1] if crests.size() == 2 else null
+	if cr != _crest:
+		_crest = cr; setp(m, "has_crest", 1.0 if cr else 0.0)
+		if cr: setp(m, "crest", cr)
+	if t == _marks: return
+	_marks = t; marks(m, t[0], t.slice(2, 14))
+	setp(m, "num_fill", Vector3(t[14], t[15], t[16]) / 255.0); setp(m, "num_line", Vector3(t[17], t[18], t[19]) / 255.0)
+	setp(m, "num_sleeve", Vector3(t[20], t[21], t[22]) / 255.0); setp(m, "lace_col", Vector3(t[23], t[24], t[25]) / 255.0)

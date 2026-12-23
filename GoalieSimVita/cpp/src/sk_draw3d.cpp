@@ -1423,6 +1423,39 @@ static double crestColsCalc(const std::string &key, Col prim, Col sec, Col bg, C
       if (nearA >= nf) for (int k = 0; k < ECN; k++) { if (close(C[k], bg)) C[k] = fc; else if (close(C[k], fc)) C[k] = dc; } }   // (only when it's the logo's body that matches the jersey, not lines on a fill that already stands out)
   double nr = 0; for (int k = 0; k < ECN; k++) if (area[k] > 0 && close(C[k], bg)) nr += area[k]; return all > 0 ? nr / all : 0;
 }
+// a team's crest as a picture, for the Godot app's jerseys (natworld.h crest): the logo its sweater wears - its own
+// picture if it has one, else the league's emblem in the colours emblem3D gives it on that sweater - painted at four
+// samples a side per pixel, layer over layer as emblem3D stacks them. Clear pixels take their neighbours' colour, so
+// the texture's filtering and smaller copies never pull a dark fringe in round the edge
+static std::shared_ptr<const std::vector<uint8_t>> natCrestPx(const std::string &key, Col prim, Col sec, Col bg) {
+  const int S = 128, SS = 4, G = S * SS; auto out = std::make_shared<std::vector<uint8_t>>((size_t)S * S * 4, 0);
+  if (customLogoPixels(key, S, *out)) return out;
+  Col C[ECN]; crestCols(key, prim, sec, bg, C); const auto &tr = emblemTrisLite(key);
+  std::vector<uint8_t> id((size_t)G * G, 255);
+  for (auto &t : tr) {
+    const float x0 = std::min({t.x[0], t.x[1], t.x[2]}), x1 = std::max({t.x[0], t.x[1], t.x[2]}), y0 = std::min({t.y[0], t.y[1], t.y[2]}), y1 = std::max({t.y[0], t.y[1], t.y[2]});
+    const int gx0 = std::max(0, (int)((x0 + 1) * G / 2)), gx1 = std::min(G - 1, (int)((x1 + 1) * G / 2) + 1), gy0 = std::max(0, (int)((1 - y1) * G / 2)), gy1 = std::min(G - 1, (int)((1 - y0) * G / 2) + 1);
+    for (int gy = gy0; gy <= gy1; gy++) for (int gx = gx0; gx <= gx1; gx++) {
+      const float px = (gx + .5f) * 2.f / G - 1, py = 1 - (gy + .5f) * 2.f / G;
+      const float d0 = (t.x[1] - t.x[0]) * (py - t.y[0]) - (t.y[1] - t.y[0]) * (px - t.x[0]), d1 = (t.x[2] - t.x[1]) * (py - t.y[1]) - (t.y[2] - t.y[1]) * (px - t.x[1]), d2 = (t.x[0] - t.x[2]) * (py - t.y[2]) - (t.y[0] - t.y[2]) * (px - t.x[2]);
+      if ((d0 >= 0 && d1 >= 0 && d2 >= 0) || (d0 <= 0 && d1 <= 0 && d2 <= 0)) id[(size_t)gy * G + gx] = t.c; } }
+  std::vector<uint8_t> &o = *out;
+  for (int y = 0; y < S; y++) for (int x = 0; x < S; x++) { float v[3] = {0, 0, 0}; int n = 0;
+    for (int j = 0; j < SS; j++) for (int i = 0; i < SS; i++) { const uint8_t k = id[(size_t)(y * SS + j) * G + x * SS + i]; if (k >= ECN) continue; v[0] += C[k].r; v[1] += C[k].g; v[2] += C[k].b; n++; }
+    uint8_t *q = &o[((size_t)y * S + x) * 4]; if (n) for (int c = 0; c < 3; c++) q[c] = (uint8_t)std::lround(std::min(255.f, v[c] / n)); q[3] = (uint8_t)(n * 255 / (SS * SS)); }
+  for (int pass = 0; pass < 8; pass++) { std::vector<uint8_t> b = o;
+    for (int y = 0; y < S; y++) for (int x = 0; x < S; x++) { uint8_t *q = &o[((size_t)y * S + x) * 4]; if (q[3] || q[0] || q[1] || q[2]) continue; int s3[3] = {0, 0, 0}, n = 0;
+      for (int dy = -1; dy <= 1; dy++) for (int dx = -1; dx <= 1; dx++) { const int xx = x + dx, yy = y + dy; if (xx < 0 || yy < 0 || xx >= S || yy >= S) continue;
+        const uint8_t *r = &b[((size_t)yy * S + xx) * 4]; if (r[3] || r[0] || r[1] || r[2]) { for (int c = 0; c < 3; c++) s3[c] += r[c]; n++; } }
+      if (n) for (int c = 0; c < 3; c++) q[c] = (uint8_t)std::max(1, s3[c] / n); } }
+  return out; }
+// both teams' crests for this frame (worked out again only when a team or its sweater changes)
+static void natCrests() {
+  static std::string key[2]; static std::shared_ptr<const std::vector<uint8_t>> px[2]; static uint32_t ids[2] = {0, 0}, next = 1;
+  for (int t = 0; t < 2; t++) { const Team &T = SK->T[t]; const std::string k = T.ab.empty() ? T.name : T.ab; const Kit K = kitOf(t);
+    const std::string kk = k + "|" + std::to_string(T.col.pack()) + "|" + std::to_string(T.stripe.pack()) + "|" + std::to_string(K.jersey.pack()) + "|" + (customLogoHas(k) ? "L" : "");
+    if (kk != key[t] || !px[t]) { key[t] = kk; px[t] = natCrestPx(k, T.col, T.stripe, K.jersey); ids[t] = next++; }
+    g_natW.crest[t] = px[t]; g_natW.crestId[t] = ids[t]; } }
 static void emblem3D(V3 c, V3 right, V3 up, V3 n, double r, int team, Col bg) {
   right = right * -1.0;   // (the kit hands us the wearer's right; a crest reads left-to-right to someone facing him)
   const Team &T = SK->T[team]; const std::string key = T.ab.empty() ? T.name : T.ab;
@@ -1478,12 +1511,27 @@ struct SJIn { const Skater *p = nullptr; M3 tor; double s = 1; Kit K; V3 H[2], K
 #include "skater3.inc"
 static void sJersey(const SJIn &J);
 static void sSleeve(V3 sh, V3 el, V3 wr, V3 fwd, V3 side, const Kit &K, double s, bool fine, int j, int num = -1);
-static void drawSkater3(Skater *p) {
+// (the Godot app's sweaters: his last name in capitals, at most 11 letters; the outline round the number - the
+// sweater's stripe or trim, whichever stands well off the number and off the sweater, else a dark tone of a dark
+// number, or navy round a light one)
+static void natName(char *o, const std::string &nm) { size_t sp = nm.find_last_of(' '); int k = 0;
+  for (size_t i = sp == std::string::npos ? 0 : sp + 1; i < nm.size() && k < 11; i++) { char ch = nm[i]; if (ch >= 'a' && ch <= 'z') ch -= 32; if (ch >= 'A' && ch <= 'Z') o[k++] = ch; } o[k] = 0; }
+static Col numLine(const Kit &K) {
+  auto far = [](Col a, Col b) { return std::fabs(lum(a) - lum(b)) > .22 || std::fabs(a.r - b.r) + std::fabs(a.g - b.g) + std::fabs(a.b - b.b) > 230; };
+  return far(K.stripe, K.num) && kitApart(K.stripe, K.jersey) ? K.stripe : far(K.trim, K.num) && kitApart(K.trim, K.jersey) ? K.trim : lum(K.num) > .55 ? hex("#16202e") : shade(K.num, -.5); }
+static void drawSkater3_(Skater *p);
+static void drawSkater3(Skater *p) {   // (the Godot app casts the shadows of the players it draws: none from here)
+  const bool sh = g_shOn; if (g_natW.on && !g_portrait && SK) g_shOn = false;
+  drawSkater3_(p); g_shOn = sh; }
+static void drawSkater3_(Skater *p) {
   if (!nearView(p->x, p->y, 3, 9)) return;
   Kit K = kitOf(p->team); K.skin = p->skin;
   g_natSk = nullptr;
   if (g_natW.on && !g_portrait && SK) { g_natW.sk.emplace_back(); g_natSk = &g_natW.sk.back(); NatSk &n = *g_natSk;   // (Godot draws him: natworld.h)
-    for (int i = 0; i < 31; i++) natC(n.col[i], K.mc[i]); natC(n.col[31], K.glove); natC(n.col[32], K.stripe); natC(n.col[33], K.trim); natC(n.col[34], K.helm); natC(n.col[35], K.skin); }
+    for (int i = 0; i < 31; i++) natC(n.col[i], K.mc[i]); natC(n.col[31], K.glove); natC(n.col[32], K.stripe); natC(n.col[33], K.trim); natC(n.col[34], K.helm); natC(n.col[35], K.skin);
+    // what's on his sweater (Godot puts it there): his number, name and crest, the number's fill and outline
+    n.num = skNum(p); n.team = p->team; natName(n.nm, p->nm);
+    natC(n.numC, K.num); natC(n.numO, numLine(K)); natC(n.numSh, K.numSh); natC(n.lace, K.lace); }
   // the stride, matched to broadcast skating: a slow, long cycle (about two strides a second at full speed, not a
   // fast pedal), each leg pushing OUT to the side and back until it's nearly straight, then the foot comes back in
   // under his hips just off the ice; knees deep, hips low and back, chest well over the knees
@@ -2038,8 +2086,9 @@ static void drawBench3() {
 // and thigh rise; baggy pants; a chest-protector-wide jersey with hem and sleeve bands and a crest; the trapper held
 // open to the shooter and the blocker with its board; a painted mask with a cage and a throat guard; the stick.
 // (the Godot app: a goalie's pose and colours written down for it - natworld.h - in the order goalie.gd reads them)
-static void natGoalie(int ti, const GBody &B, const Kit &K, Col acc, Col acc2, const GCols &GC) {
+static void natGoalie(int ti, const GBody &B, const Kit &K, Col acc, Col acc2, const GCols &GC, int num, const std::string &nm) {
   g_natW.gk.emplace_back(); NatGk &n = g_natW.gk.back();
+  n.num = num; n.team = ti & 1; natName(n.nm, nm); natC(n.numC, K.num); natC(n.numO, numLine(K)); natC(n.lace, K.lace); natC(n.collar, K.collar); natC(n.vneck, K.vneck);
   const V3 q[19] = {B.pel, B.SF, B.SW, B.SD, B.FX, B.UP, B.shL, B.shR, B.elG, B.elB, B.gH, B.bH, B.heel, B.S, B.Bd, B.Hh, B.nb, B.nt, B.sp};
   for (int i = 0; i < 19; i++) natV(n.v[i], q[i]);
   for (int li = 0; li < 2; li++) { const V3 L[8] = {B.hip[li], B.kn[li], B.ank[li], B.bot[li], B.top[li], B.D[li], B.F[li], B.Du[li]}; for (int i = 0; i < 8; i++) natV(n.v[19 + li * 8 + i], L[i]); }
@@ -2074,10 +2123,8 @@ static void drawGoalie3(Goalie &g, int ti) {
   Col acc = lum(K.jersey) > .82 ? K.stripe : K.jersey, acc2 = lum(K.stripe) > .82 ? shade(K.jersey, -.3) : K.stripe;
   Col pants = K.pants, sleeve2 = lum(K.stripe) > .8 ? hex("#f8fafc") : K.stripe;
   GCols GC{K.jersey, K.stripe, sleeve2, kitApart(K.yoke, K.jersey) ? K.yoke : acc2, pants, shade(pants, -.25), hex("#15181e"), shade(K.jersey, -.42)};
-  if (g_natW.on && !g_portrait) {   // (the Godot app draws him: only his pose, and his shadow here)
-    natGoalie(ti, B, K, acc, acc2, GC);
-    for (int li = 0; li < 2; li++) { shCap(B.hip[li], B.kn[li], .34 * s, .28 * s); shCap(B.bot[li], B.kn[li], .4 * s, .4 * s); shCap(B.kn[li], B.top[li], .4 * s, .4 * s); }
-    shCap(B.pel, B.pel + B.sp * .85, .5 * s, .6 * s); shBlob(B.pel, 1.55 * s, 1.1); shCap(B.gH, B.gH + B.UP * (.3 * s), .42 * s, .42 * s); shCap(B.bH, B.bH + B.UP * (.1 * s), .38 * s, .38 * s);
+  if (g_natW.on && !g_portrait) {   // (the Godot app draws him, and his shadows: only his pose here)
+    natGoalie(ti, B, K, acc, acc2, GC, ti ? 35 : 31, g.nm);
     return; }
   g_gloss = .22f;
   for (int li = 0; li < 2; li++) { int j = li ? 1 : -1; CAPPART(0);
@@ -2429,7 +2476,7 @@ void skDraw3D() {
       const Bottle &b = SK->btl[k]; A.bt[k][0] = (float)b.s; A.bt[k][1] = (float)b.x; A.bt[k][2] = (float)b.y; A.bt[k][3] = (float)b.z; A.bt[k][4] = (float)b.a; }
     auto caps = [](char *o, const std::string &n) { int k = 0; for (char c : n) { if (k >= 15) break; int u = toupper((unsigned char)c);
       if ((u >= 'A' && u <= 'Z') || (u >= '0' && u <= '9') || u == ' ' || u == '.' || u == '&' || u == '-' || u == '\'' || u == '!') o[k++] = (char)u; } o[k] = 0; };
-    caps(A.hn, Hm.name); caps(A.an, Aw.name); }
+    caps(A.hn, Hm.name); caps(A.an, Aw.name); natCrests(); }
   { // which size of the people's textures: about 1.5 texels per screen pixel on a jersey
     V3 tc = C3.e + C3.f * 1.0; (void)tc; double dist = std::max(8.0, (double)(C3.e.z / std::max(.15, -(double)C3.f.z))), ppf = C3.F / dist;
     g_plod = ppf > 20 ? 0 : ppf > 13 ? 1 : 2; }
