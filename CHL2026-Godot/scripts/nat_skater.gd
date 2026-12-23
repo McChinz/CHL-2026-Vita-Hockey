@@ -30,7 +30,12 @@ static func mat(pal: Texture2D, gloss: float, flat := Color(1, 1, 1)) -> ShaderM
 	var m := ShaderMaterial.new(); m.shader = SHADER; m.set_shader_parameter("gloss", gloss)
 	if pal: m.set_shader_parameter("pal", pal)
 	else: m.set_shader_parameter("use_pal", 0.0); m.set_shader_parameter("flat_col", flat)
+	var r: ShaderMaterial = m.duplicate(); r.set_shader_parameter("mirror", 1.0); m.next_pass = r   # (his reflection in the ice: drawn again, upside down under it)
 	return m
+
+static func setp(m: ShaderMaterial, k: String, v: Variant) -> void:   # (a setting, for him and his reflection)
+	m.set_shader_parameter(k, v)
+	if m.next_pass: (m.next_pass as ShaderMaterial).set_shader_parameter(k, v)
 
 static func pal(cols: Array) -> ImageTexture:
 	var img := Image.create(maxi(32, cols.size()), 1, false, Image.FORMAT_RGB8)
@@ -60,7 +65,7 @@ func _ready() -> void:
 	_head = load("res://assets/models/head.glb").instantiate(); add_child(_head); unculled(_head)
 	for mi in _head.find_children("*", "MeshInstance3D", true, false):
 		var sm: Material = (mi as MeshInstance3D).mesh.surface_get_material(0); var hm := mat(null, 0.1)
-		if sm is BaseMaterial3D and (sm as BaseMaterial3D).albedo_texture: hm.set_shader_parameter("tex", (sm as BaseMaterial3D).albedo_texture); hm.set_shader_parameter("use_tex", 1.0)
+		if sm is BaseMaterial3D and (sm as BaseMaterial3D).albedo_texture: setp(hm, "tex", (sm as BaseMaterial3D).albedo_texture); setp(hm, "use_tex", 1.0)
 		(mi as MeshInstance3D).material_override = hm
 	for c in [Color8(32, 37, 46), Color8(233, 237, 242), Color8(20, 23, 29), Color8(233, 237, 242)]:
 		var mi := MeshInstance3D.new(); var b := BoxMesh.new(); b.size = Vector3.ONE; mi.mesh = b; mi.material_override = mat(null, 0.45, c); add_child(mi); unculled(mi); _box.append(mi)
@@ -71,10 +76,10 @@ func _colors(a: PackedFloat32Array, o: int) -> void:
 	if c == _cols: return
 	_cols = c; var C := []
 	for i in 36: C.append(Color8(int(c[i * 3]), int(c[i * 3 + 1]), int(c[i * 3 + 2])))
-	_mats["body"].set_shader_parameter("pal", pal(C.slice(0, 31)))
+	setp(_mats["body"], "pal", pal(C.slice(0, 31)))
 	var glove: Color = C[31]; var lum := glove.r * 0.299 + glove.g * 0.587 + glove.b * 0.114
-	_mats["glove"].set_shader_parameter("pal", pal([glove, C[32] if lum > 0.7 else C[33], C[32], Color8(176, 150, 112)]))
-	_mats["helmet"].set_shader_parameter("pal", pal([C[34], Color8(30, 32, 38)]))
+	setp(_mats["glove"], "pal", pal([glove, C[32] if lum > 0.7 else C[33], C[32], Color8(176, 150, 112)]))
+	setp(_mats["helmet"], "pal", pal([C[34], Color8(30, 32, 38)]))
 
 # a box: its centre and half sizes in a frame (the game's: o, x, y, z)
 func _place(mi: MeshInstance3D, o: Vector3, x: Vector3, y: Vector3, z: Vector3, c: Vector3, h: Vector3) -> void:

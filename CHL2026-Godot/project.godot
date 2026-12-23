@@ -47,3 +47,7 @@ chl_half={
 "type": "vec3",
 "value": Vector3(0, 0, 1)
 }
+chl_e={
+"type": "vec3",
+"value": Vector3(0, 0, 0)
+}

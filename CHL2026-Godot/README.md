@@ -45,7 +45,7 @@ installs over the last. No data pack: the models are inside the APK.
   blocker, pads, stick and body stop it and it rebounds - and a frozen puck goes to a faceoff. The new camera (**Y** /
   tap, the fifth) is on the goalie you shoot at.
 
-## Builds 4 and 5: the whole game
+## Builds 4 to 6: the whole game
 
 - **Everything from the C++ game**: Quick Play, Be a Pro, Ultimate Franchise, Practice, the league, the menus, the
   settings, the scorebug and HUD, saves, sound and the soundtrack. The C++ game is built into the app as a native
@@ -54,14 +54,28 @@ installs over the last. No data pack: the models are inside the APK.
 - **In a game, the players are Godot's models**: the game works out each skater's and goalie's pose as it always has
   and writes it down (`natworld.h`); Godot skins the pack's bodies and the gear on the GPU, placed with the game's own
   camera and lit with its light rig (`scripts/natives.gd`, `nat_skater.gd`, `goalie.gd`, `shaders/kit_native.gdshader`).
-  The rink, the crowd, the shadows, numbers and crests, the rings, the puck and the HUD are still the game's.
+  The shadows, numbers and crests, the centre-ice logo, the rings, the puck, the benches and the HUD are still the
+  game's.
+- **The arena is Godot's too** (build 6, `scripts/nat_arena.gd`): the ice with every line and circle worked out for each
+  pixel (sharp however close the camera comes), the sponsors and skate cuts, snow along the boards and the roof's lights
+  in the polish (`shaders/ice_nat.gdshader`); the boards, kick plate, rail, ads, glass and stanchions; the nets; and
+  everything that stands on the ice mirrored under it, the players included.
+- **A 3D crowd**: two bowls of stepped rows with aisles, a walkway, the ribbon board, the suites, the roof's lights and a
+  scoreboard, and a few thousand fans in the seats - each its own look (skin, hair, caps, home and road sweaters,
+  T-shirts, hoodies) and its own mind (`shaders/fan_nat.gdshader`, posed on the GPU): they follow the puck, clap, lean
+  in and take a drink; a goal brings the scoring side's fans up out of their seats one after another, arms up and
+  jumping, while the other side's slump; everyone stands for the teams coming out. The visitors have their own block up
+  in a corner. A practice is played in an empty arena. Only the stands the camera sees are drawn, the near fans finer.
+- Colours: the game's own (Godot's Compatibility renderer works in the screen's colours, as the game's GL always did),
+  so the picture matches the C++ app.
+- `tests/arena_test.tscn` draws the arena on its own from any camera (see the script for its options).
 - **Your saves**: with "All files access" allowed (asked the first time), the app uses `/storage/emulated/0/CHL2026/` -
   the same folder as the C++ app, so careers carry over. Without it, the app keeps its own.
 - The soundtrack, looks and the data pack are inside the APK (`chl/game.pak`, unpacked on the first start).
 
 ## What's next
 
-1. The rink and the crowd as Godot scenes too (lighting and shadows from Godot).
+1. The players' shadows and numbers drawn by Godot too.
 2. Faces with each player's own look, richer animation.
 
 ## For changes

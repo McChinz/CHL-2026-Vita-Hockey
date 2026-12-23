@@ -446,7 +446,10 @@ static void drawCrowd3() {
     C.assign(GB[0].begin() + b0, GB[0].end()); GB[0].resize(b0); cg = SK ? SK->serial : 0; ck = key; g_statVer++; }
   addStatic(0, C);
 }
+static bool g_iceNat = false;   // (building the ice for the Godot app: it paints the ice itself, so only the centre-ice emblem)
+static void iceEmblem();
 static void drawIceGeo() {
+  if (g_iceNat) { iceEmblem(); return; }
   const auto &O = rinkOutline(); std::vector<V3> p; for (auto &q : O) p.push_back({q.x, q.y, 0});
   // the ice as a fan (convex), drawn in slices so the near-plane clip stays small
   V3 c = {RK.L / 2, RK.cy, 0}; Col ice = hex("#d6e0ea");   // (a cool grey-white, not paper white: the white skate marks show on it, as on TV)
@@ -501,7 +504,11 @@ static void drawIceGeo() {
       decalC({ax - hh, cy - hw, .024}, {ax - hh, cy + hw, .024}, {ax + hh, cy + hw, .024}, {ax + hh, cy - hw, .024}, cell(TA_ICEADS, 0, k * .25, 1, k * .25 + .25), ad, up, 1, false); }
     if (!SK) { double r = 8.2; decalC({L / 2 - r, cy - r, .03}, {L / 2 - r, cy + r, .03}, {L / 2 + r, cy + r, .03}, {L / 2 + r, cy - r, .03}, TA_LOGO, Col(255, 255, 255, 1).pack(), up, 1, false); }
   }
-  // centre ice: the home team's emblem (opaque, each layer a hair above the last; reads up the ice for the cameras)
+  iceEmblem();
+}
+// centre ice: the home team's emblem (opaque, each layer a hair above the last; reads up the ice for the cameras)
+static void iceEmblem() {
+  const double L = RK.L, cy = RK.cy;
   if (SK && g_tex && customLogoHas(SK->T[SK->homeTi].ab.empty() ? SK->T[SK->homeTi].name : SK->T[SK->homeTi].ab)) {}   // (your own logo: drawn each frame, see drawIceLogo)
   else if (SK) { const Team &H = SK->T[SK->homeTi]; Col EC[ECN]; emblemCols(H.ab.empty() ? H.name : H.ab, H.col, H.stripe, EC); const auto &tr = emblemTris(H.ab.empty() ? H.name : H.ab);
     double r = 7.6, n = (double)tr.size(); int i = 0;
@@ -520,8 +527,8 @@ static void drawIce() {
 #ifdef HOST_BUILD
   if (getenv("CHL_NOICECACHE")) { drawIceGeo(); return; }
 #endif
-  static std::vector<V3c> C0, C1; static unsigned cg = 0; static uint32_t ck = 0; uint32_t key = (SK ? SK->T[SK->homeTi].col.pack() ^ (SK->T[SK->homeTi].stripe.pack() * 31u) ^ (uint32_t)SK->homeTi * 977u : 0) + (g_tex ? 1 : 0);
-  if (cg != (SK ? SK->serial : 0) || ck != key || C1.empty()) { size_t b0 = GB[0].size(), b1 = GB[1].size(); bool kk = g_keep; g_keep = true; drawIceGeo(); g_keep = kk;
+  static std::vector<V3c> C0, C1; static unsigned cg = 0; static uint32_t ck = 0; uint32_t key = (SK ? SK->T[SK->homeTi].col.pack() ^ (SK->T[SK->homeTi].stripe.pack() * 31u) ^ (uint32_t)SK->homeTi * 977u : 0) + (g_tex ? 1 : 0) + (g_natW.on ? 2 : 0);
+  if (cg != (SK ? SK->serial : 0) || ck != key || (C1.empty() && C0.empty() && !g_natW.on)) { size_t b0 = GB[0].size(), b1 = GB[1].size(); bool kk = g_keep; g_keep = true; g_iceNat = g_natW.on; drawIceGeo(); g_iceNat = false; g_keep = kk;
     C0.assign(GB[0].begin() + b0, GB[0].end()); C1.assign(GB[1].begin() + b1, GB[1].end()); GB[0].resize(b0); GB[1].resize(b1); cg = SK ? SK->serial : 0; ck = key; g_statVer++;
 #ifdef HOST_BUILD
     if (getenv("CHL_PROF")) fprintf(stderr, "ICE cache %zu %zu (GA %zu)\n", C0.size(), C1.size(), GA.size());
@@ -587,6 +594,7 @@ static void drawBoards() {
 static void drawArena() {
   ctx.fill("#0e1422"); ctx.fillRect(0, 0, W, H);
   Grad g = gLin(0, 0, 0, H * .45); g.add(0, hex("#060a14")); g.add(1, hex("#18213a")); ctx.fill(g); ctx.fillRect(0, 0, W, H * .45);
+  if (g_natW.on) { drawIce(); drawIceLogo(); return; }   // (the Godot app draws the stands, the ice and its lights itself: only the centre-ice logo here)
   if (g_gpu) drawCrowd3(); else { drawCrowd(); flushQ(); }
   drawIce(); drawIceLogo();
   if (g_gpu) drawIceLights();
@@ -859,6 +867,7 @@ static void drawNetGeo(int side) {
 static void drawNet(int side) {
   const double gx = defendX(side), d = -tdir(side), cy = RK.cy, dp = RK.netD * 1.25;
   if (!g_gpu) drawNetGeo(side);
+  else if (g_natW.on) {}   // (the Godot app draws the nets: only a goal's bulge here)
   else {
     static std::vector<V3c> C[2][3]; static std::vector<ATri> CA[2]; static bool built[2] = {false, false};
     if (!built[side]) { size_t b0 = GB[0].size(), b2 = GB[2].size(), ba = GA.size(); bool kr = g_refl; g_keep = true; g_refl = true; drawNetGeo(side); g_keep = false; g_refl = kr;
@@ -2361,6 +2370,7 @@ static void drawCrowdFlashes() {
     for (int i = 0; i < 700; i++) { size_t j = (size_t)(R() * n) % n; Pt a = O[j], b = O[(j + 1) % n]; double ex = (a.x + b.x) / 2 - cx, ey = (a.y + b.y) / 2 - cy;
       double ox = b.y - a.y, oy = -(b.x - a.x), ol = hyp(ox, oy); ox /= ol; oy /= ol; if (ox * ex + oy * ey < 0) { ox = -ox; oy = -oy; }
       double t = R(), f = .06 + R() * .9; bool up = R() < .35; double d = up ? 27 + 25 * f : 1.3 + 25.7 * f, z = up ? 24.1 + 17.9 * f : SK_BH + .4 + (21.5 - SK_BH - .4) * f;
+      if (g_natW.on) { d = up ? 28 + 26 * f : 1.3 + 23.7 * f; z = up ? 28.6 + 16.9 * f : 4 + 16.2 * f; }   // (the Godot app's stands: nat_arena.gd LOWER / UPPER)
       bool bench = oy > .9 && (a.x + b.x) / 2 > RK.L / 2 - 43 && (a.x + b.x) / 2 < RK.L / 2 + 43; if (bench && !up && f < .3) continue;
       SP.push_back({a.x + (b.x - a.x) * t + ox * d, a.y + (b.y - a.y) * t + oy * d, z + 1.2}); } }
   double rate = 6;   // flashes a second
@@ -2411,6 +2421,9 @@ void skDraw3D() {
   if (g_gpu && g_texOn) texInit();
   g_tex = g_gpu && g_texOn; g_buf = 0; g_shOn = g_gpu;
   g_natW.clear(); g_natW.on = g_natOn && g_gpu && SK;   // (the Godot app: the players' poses written down for it, their meshes not built)
+  if (g_natW.on) { NatArena &A = g_natW.ar; natV(A.eye, C3.e); const Puck &P = SK->puck; A.puck[0] = (float)P.x; A.puck[1] = (float)P.y; A.puck[2] = (float)(P.bz * VZ);
+    const Team &Hm = SK->T[SK->homeTi], &Aw = SK->T[1 - SK->homeTi]; natC(A.home, Hm.col); natC(A.homeS, Hm.stripe); natC(A.away, Aw.col); natC(A.awayS, Aw.stripe);
+    A.phase = (int)SK->phase; A.cel = SK->phase == PH_GOAL && SK->hasCel ? (SK->cel.team == SK->homeTi ? 0 : 1) : -1; A.goalT = (float)SK->goalT; A.hitFl = (float)SK->hitFl; A.empty = SK->drill ? 1 : 0; }
   { // which size of the people's textures: about 1.5 texels per screen pixel on a jersey
     V3 tc = C3.e + C3.f * 1.0; (void)tc; double dist = std::max(8.0, (double)(C3.e.z / std::max(.15, -(double)C3.f.z))), ppf = C3.F / dist;
     g_plod = ppf > 20 ? 0 : ppf > 13 ? 1 : 2; }
@@ -2436,7 +2449,8 @@ void skDraw3D() {
   auto replayOr = [&](const void *key, bool fresh, double x, double y, const std::function<void()> &build) {
     if (!g_gpu) { build(); return; } GeoRec &R = REC[key]; R.used = frameN;
     if (fresh || !R.ok) { GeoMark m = geoMark(); build(); geoKeep(R, m, x, y); } else geoReplay(R, x, y); };
-  drawBoards(); if (SK) { g_buf = 3; replayOr(&REC, frameN % 5 == 0 || SK->phase == PH_GOAL, 0, 0, [] { drawBench3(); }); g_lod = 1; g_buf = 0; } LAP();
+  if (!g_natW.on) drawBoards();   // (the Godot app: its own boards, glass and nets)
+  if (SK) { g_buf = 3; replayOr(&REC, frameN % 5 == 0 || SK->phase == PH_GOAL, 0, 0, [] { drawBench3(); }); g_lod = 1; g_buf = 0; } LAP();
   drawNet(0); drawNet(1); LAP();
   g_buf = 3;
   for (int ti = 0; ti < 2; ti++) { Goalie &g = SK->T[ti].g; g_lod = lodFor(g.x, g.y, 3);

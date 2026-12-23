@@ -1,8 +1,10 @@
 // natworld.h - the players' poses for the Godot app's own 3D (CHL2026-Godot/native): when the game runs inside Godot,
 // the skaters and goalies are drawn by Godot - skinned on the GPU from the data pack's models - and the game only works
 // out their poses, exactly as it does for its own drawing (drawSkater3 / sk3Bones, drawGoalie3 / gBody), and writes
-// them here instead of building their meshes. Everything else in a game (the rink, the crowd, the shadows, the
-// numbers and crests, the rings, the puck, the HUD) the game still draws itself.
+// them here instead of building their meshes. Godot draws the rink round them too (the ice and its paint, the boards,
+// glass and nets, the stands and a crowd of 3D fans, the roof): the game sends the camera's eye, the puck, the teams'
+// colours and the crowd's mood (NatArena). The shadows, numbers and crests, the centre-ice logo, the rings, the puck,
+// the benches and the HUD the game still draws itself.
 //
 // Frames are 12 floats: origin, then the x, y and z axes - the game's own space (feet, x along the rink, y across,
 // z up), mirrored by its camera exactly as the game shows it.
@@ -25,9 +27,15 @@ struct NatGk {   // a goalie (gBody)
   float low = 0, s = 1.72f;
   uint8_t gmc[25][3], role[12][3]; int mstyle = 0;   // his sweater's 25 parts; acc acc2 lin pantsS stk gfx ma mb mline mbase mcage skin
 };
+struct NatArena {   // the rink round them (Godot draws it too: nat_arena.gd) - what it needs from the game each frame
+  float eye[3] = {0, 0, 0}, puck[3] = {100, 42.5f, 0};
+  uint8_t home[3] = {37, 99, 235}, homeS[3] = {248, 250, 252}, away[3] = {220, 38, 38}, awayS[3] = {248, 250, 252};
+  int phase = 3, cel = -1, empty = 0;   // the game's phase; who just scored (0 the home side, 1 the visitors, -1 nobody); a practice (no crowd)
+  float goalT = 0, hitFl = 0;           // how long since the goal; a big hit's flash (0..1)
+};
 struct NatWorld {
   bool on = false; float m16[16]; float camF[3] = {1, 0, 0}, half[3] = {0, 0, 1};
-  std::vector<NatSk> sk; std::vector<NatGk> gk;
+  std::vector<NatSk> sk; std::vector<NatGk> gk; NatArena ar;
   void clear() { on = false; sk.clear(); gk.clear(); }
 };
 extern NatWorld g_natW;   // this frame's (filled while the game draws a game's 3D)

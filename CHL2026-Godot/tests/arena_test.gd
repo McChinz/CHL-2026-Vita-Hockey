@@ -1,0 +1,78 @@
+# Tests: the arena (nat_arena.gd) on its own, from the game's camera - no game running.
+#   godot --path . res://tests/arena_test.tscn -- cam=EX,EY,EZ,TX,TY,TZ shot=OUT.png [zoom=K] [t=SECONDS] [cel=0|1] [phase=N]
+#                                                 [hit=K] [pose=N] [empty=1] [puck=X,Y]
+# cam: the eye and what it looks at, in the game's feet (the broadcast camera sits about 38 ft behind the play, 26 up).
+extends Node3D
+
+const NatArena := preload("res://scripts/nat_arena.gd")
+var arena: Node3D
+var eye := Vector3(62, 42.5, 26)
+var tgt := Vector3(107, 42.5, 0)
+var zoom := 1.0
+var t_end := 2.0
+var shot := "/tmp/arena.png"
+var cel := -1
+var phase := 3
+var hit := 0.0
+var empty := 0
+var puck := Vector3(100, 42.5, 0)
+var _n := 0
+
+func _ready() -> void:
+	for a in OS.get_cmdline_user_args():
+		var kv := a.split("=")
+		if kv.size() < 2: continue
+		var v := kv[1].split(",")
+		match kv[0]:
+			"cam": eye = Vector3(float(v[0]), float(v[1]), float(v[2])); tgt = Vector3(float(v[3]), float(v[4]), float(v[5]))
+			"zoom": zoom = float(v[0])
+			"t": t_end = float(v[0])
+			"shot": shot = kv[1]
+			"cel": cel = int(v[0])
+			"phase": phase = int(v[0])
+			"hit": hit = float(v[0])
+			"empty": empty = int(v[0])
+			"puck": puck = Vector3(float(v[0]), float(v[1]), 0)
+	var cam := Camera3D.new(); add_child(cam); cam.current = true
+	arena = NatArena.new(); arena.data_dir = OS.get_user_data_dir() + "/data/"; add_child(arena)
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("pose="): arena.pose = float(a.substr(5))
+	RenderingServer.global_shader_parameter_set("chl_vs", Vector4(1, 1, 0, 0))
+
+func clip() -> Projection:
+	const W := 960.0; const H := 544.0
+	var F := W * 0.9 * zoom; var sx := W / 2; var sy := H * 0.5 + 0.05 * 544.0
+	var f := (tgt - eye).normalized(); var r := Vector3(0, 0, 1).cross(f).normalized(); var u := f.cross(r)
+	var n := 4.0; var fa := 500.0; var A := 2 * F / W; var B := 2 * sx / W - 1; var C := 2 * F / H; var D := 1 - 2 * sy / H
+	var E := (fa + n) / (fa - n); var G := -2 * fa * n / (fa - n)
+	var rows := [[A * r.x + B * f.x, A * r.y + B * f.y, A * r.z + B * f.z, -A * r.dot(eye) - B * f.dot(eye)],
+		[C * u.x + D * f.x, C * u.y + D * f.y, C * u.z + D * f.z, -C * u.dot(eye) - D * f.dot(eye)],
+		[E * f.x, E * f.y, E * f.z, -E * f.dot(eye) + G], [f.x, f.y, f.z, -f.dot(eye)]]
+	var cols := []
+	for c in 4: cols.append(Vector4(rows[0][c], rows[1][c], rows[2][c], rows[3][c]))
+	RenderingServer.global_shader_parameter_set("chl_f", f)
+	RenderingServer.global_shader_parameter_set("chl_half", (Vector3(-0.35, 0.45, 1).normalized() - f).normalized())
+	return Projection(cols[0], cols[1], cols[2], cols[3])
+
+func _process(_dt: float) -> void:
+	_n += 1
+	var M := clip(); RenderingServer.global_shader_parameter_set("chl_m", M)
+	var a := PackedFloat32Array([eye.x, eye.y, eye.z, puck.x, puck.y, puck.z, 0.145, 0.388, 0.922, 0.973, 0.98, 0.988, 0.863, 0.149, 0.149, 0.973, 0.98, 0.988, phase, cel, 0, hit, empty, 0])
+	# (the mood eases in: run the clock to t in steps, the last frames drawn)
+	var dt := t_end / 4.0 if _n <= 4 else 0.0
+	arena.update(a, 0, M, dt)
+	if _n == 6 and OS.get_environment("ARENA_DBG") != "":
+		var nf := 0; var vis := 0; var fine := 0; var fh := 0; var fl := 0
+		for ch in arena.chunks:
+			nf += ch.n
+			if (ch.lo as Node3D).visible or (ch.hi as Node3D).visible: vis += 1
+			if (ch.hi as Node3D).visible: fine += 1; fh += ch.n
+			elif (ch.lo as Node3D).visible: fl += ch.n
+		var c0: Dictionary = arena.chunks[0]
+		var vh: int = (c0.hi as MultiMeshInstance3D).multimesh.mesh.get_faces().size() / 3; var vlo: int = (c0.lo as MultiMeshInstance3D).multimesh.mesh.get_faces().size() / 3
+		print("ARENA chunks ", arena.chunks.size(), " fans ", nf, " seen ", vis, " fine ", fine, " | fans fine ", fh, " plain ", fl, " | tris a fan ", vh, " / ", vlo, " -> ", fh * vh + fl * vlo, " tris")
+	if _n == 7:
+		await RenderingServer.frame_post_draw
+		get_viewport().get_texture().get_image().save_png(shot); get_tree().quit()
+
+func _input(_e: InputEvent) -> void: pass

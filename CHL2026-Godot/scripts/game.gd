@@ -16,6 +16,7 @@ const B_L := 1; const B_R := 2; const B_START := 4; const B_SELECT := 8; const B
 const B_SQUARE := 64; const B_TRIANGLE := 128; const B_UP := 256; const B_DOWN := 512; const B_LEFT := 1024; const B_RIGHT := 2048
 
 const Natives := preload("res://scripts/natives.gd")
+const NatArena := preload("res://scripts/nat_arena.gd")
 var game: Object
 var natives: Node3D
 var sv: SubViewport
@@ -66,6 +67,8 @@ func _ready() -> void:
 	sv.render_target_update_mode = SubViewport.UPDATE_ALWAYS; add_child(sv)
 	var cam := Camera3D.new(); sv.add_child(cam); cam.current = true
 	natives = Natives.new(); sv.add_child(natives)   # (the players in a game: Godot's own models on the game's poses)
+	var arena: Node3D = NatArena.new(); arena.data_dir = data_dir; arena.visible = false; sv.add_child(arena); natives.arena = arena
+	arena.build()                                     # (the rink and the crowd round them: built now, shown in a game)
 	var lm := CanvasLayer.new(); lm.layer = 1; add_child(lm); view3d = TextureRect.new(); view3d.texture = sv.get_texture(); lm.add_child(view3d)
 	var lf := CanvasLayer.new(); lf.layer = 2; add_child(lf); front2d = Node2D.new(); lf.add_child(front2d)
 	game = ClassDB.instantiate("ChlGame"); add_child(game)

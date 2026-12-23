@@ -18,6 +18,7 @@ uniform float use_pal = 1.0;
 uniform float use_tex = 0.0;
 uniform vec4 flat_col = vec4(1.0);
 uniform float gloss = 0.1;
+uniform float mirror = 0.0;        // (the next pass: his reflection, upside down under the polished ice)
 
 varying vec3 wn;
 varying float v_slot;
@@ -27,6 +28,7 @@ varying float vD;
 void vertex() {
 	vec3 w = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	wn = mat3(MODEL_MATRIX) * NORMAL;
+	if (mirror > 0.5) w.z = -w.z;
 	vec4 p = chl_m * vec4(w, 1.0);
 	vD = p.w;
 	p.xy = p.xy * chl_vs.xy + chl_vs.zw * p.w;
@@ -37,7 +39,6 @@ void vertex() {
 	v_ao = UV2.y;
 }
 
-vec3 to_lin(vec3 c) { return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(0.04045, c)); }
 
 void fragment() {
 	vec3 n = normalize(wn);
@@ -58,6 +59,7 @@ void fragment() {
 	x = clamp(x, 0.0, 1.0); x = mix(x, x * x * (3.0 - 2.0 * x), 0.32 * (1.0 - smoothstep(0.55, 0.9, l)));
 	x = x * (1.0 - 0.07 * smoothstep(0.7, 1.0, l));
 	x *= mix(vec3(0.965, 0.985, 1.035), vec3(1.025, 1.0, 0.97), smoothstep(0.25, 0.85, l));
+	if (mirror > 0.5) x = x * 0.78 + vec3(8.0, 12.0, 20.0) / 255.0;   // (dimmed and cooled, as the ice shows it)
 	float f = smoothstep(110.0, 340.0, vD) * 0.28; x = mix(x, vec3(0.50, 0.56, 0.66), f);
-	ALBEDO = to_lin(clamp(x, 0.0, 1.0));
+	ALBEDO = clamp(x, 0.0, 1.0);   // (as it is: the Compatibility renderer works in the screen's own colours)
 }

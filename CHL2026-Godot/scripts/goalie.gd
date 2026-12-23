@@ -335,7 +335,7 @@ func _ready() -> void:
 	if native:
 		for mi in _head.find_children("*", "MeshInstance3D", true, false):
 			var sm: Material = (mi as MeshInstance3D).mesh.surface_get_material(0); var hmat := NatSkater.mat(null, 0.1)
-			if sm is BaseMaterial3D and (sm as BaseMaterial3D).albedo_texture: hmat.set_shader_parameter("tex", (sm as BaseMaterial3D).albedo_texture); hmat.set_shader_parameter("use_tex", 1.0)
+			if sm is BaseMaterial3D and (sm as BaseMaterial3D).albedo_texture: NatSkater.setp(hmat, "tex", (sm as BaseMaterial3D).albedo_texture); NatSkater.setp(hmat, "use_tex", 1.0)
 			(mi as MeshInstance3D).material_override = hmat
 		_set_mask(0); NatSkater.unculled(self); return
 	_mask = _scene("res://assets/models/goalie_mask%d.glb" % int(club["home"]["goalie"]["mstyle"])).instantiate(); _mirror.add_child(_mask)
@@ -373,7 +373,7 @@ func apply_native(a: PackedFloat32Array, o: int) -> void:
 		for i in 25: gmc.append([c[i * 3], c[i * 3 + 1], c[i * 3 + 2]])
 		for i in 11: gear.append([c[75 + i * 3], c[75 + i * 3 + 1], c[75 + i * 3 + 2]])
 		for f in rig()["fixed"]: gear.append(f)
-		_bmat.set_shader_parameter("pal", _pal(gmc)); _gmat.set_shader_parameter("pal", _pal(gear)); _set_mask(int(c[111]))
+		NatSkater.setp(_bmat, "pal", _pal(gmc)); NatSkater.setp(_gmat, "pal", _pal(gear)); _set_mask(int(c[111]))
 	apply()
 
 static func _pal(cols: Array) -> ImageTexture:
