@@ -6,6 +6,7 @@
 // would (platform_gles.cpp), and its pad, touch screen and speakers feed the game.
 #pragma once
 #include "platform.h"
+#include "natworld.h"
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -19,6 +20,7 @@ struct TexUp { int slot = 0, w = 0, h = 0; std::vector<uint8_t> px; };
 struct Frame {
   uint32_t clear = 0xff000000u; uint64_t seq = 0;
   std::vector<Cmd> cmd; std::vector<V3c> v; std::vector<TexUp> tex;
+  NatWorld nat;                                // the players' poses, when Godot draws them (natworld.h)
   void reset() { cmd.clear(); v.clear(); tex.clear(); }
 };
 

@@ -28,6 +28,11 @@ enum { GP_NONE, GP_LO, GP_KICK, GP_HI, GP_BODY, GP_DIVE, GP_POKE, GP_COVER, GP_L
 
 static var _rig := {}
 static var _scenes := {}
+static var native := false         # (the full game: the C++ game poses him and Godot draws him - natives.gd, apply_native)
+var _bmat: ShaderMaterial
+var _gmat: ShaderMaterial
+var _mstyle := -1
+var _cols := PackedFloat32Array()
 
 var kit: Dictionary                # the sweater he's in (kits.json: home or away)
 var club: Dictionary               # his club (kits.json), for the mask's paint (its home colours)
@@ -310,27 +315,66 @@ static func fr(o: Vector3, z: Vector3, xh: Vector3) -> Transform3D:
 func _ready() -> void:
 	var r := rig()
 	for i in 9: var jv: Array = r["skel"][r["joints"][i]]; _bind_b.append(Vector3(jv[0], jv[1], jv[2]))
-	_mirror = Node3D.new(); _mirror.scale = Vector3(-1, 1, 1); add_child(_mirror)   # (Godot's x is his across: shown mirrored, he catches left)
+	_mirror = Node3D.new(); _mirror.scale = Vector3.ONE if native else Vector3(-1, 1, 1); add_child(_mirror)   # (Godot's x is his across: shown mirrored, he catches left - in the full game the game's camera mirrors him itself)
 	var body := _scene("res://assets/models/goalie_body.glb").instantiate(); _mirror.add_child(body)
 	_bskel = body.find_children("*", "Skeleton3D", true, false)[0]
 	for bn in r["bones"]: _bbi.append(_bskel.find_bone(bn))
-	var bpal := _pal(kit["goalie"]["gmc"])
-	for mi in body.find_children("*", "MeshInstance3D", true, false): (mi as MeshInstance3D).material_override = _mat(bpal, 0.74, 0.3)
+	var bpal := _pal([[255, 255, 255]]) if native else _pal(kit["goalie"]["gmc"])
+	_bmat = _mk(bpal, 0.74, 0.3, 0.1)
+	for mi in body.find_children("*", "MeshInstance3D", true, false): (mi as MeshInstance3D).material_override = _bmat
 	var gear := _scene("res://assets/models/goalie_gear.glb").instantiate(); _mirror.add_child(gear)
 	_gskel = gear.find_children("*", "Skeleton3D", true, false)[0]
 	for bn in r["gear"]: _gbi.append(_gskel.find_bone(bn))
 	var cols := []
-	for nm in r["slots"]: cols.append((club["home"]["goalie"] if String(nm).begins_with("m") else kit["goalie"])[nm])
+	for nm in r["slots"]: cols.append([255, 255, 255] if native else (club["home"]["goalie"] if String(nm).begins_with("m") else kit["goalie"])[nm])
 	for c in r["fixed"]: cols.append(c)
 	var gpal := _pal(cols)
-	for mi in gear.find_children("*", "MeshInstance3D", true, false): (mi as MeshInstance3D).material_override = _mat(gpal, 0.42, 0.45)
+	_gmat = _mk(gpal, 0.42, 0.45, 0.3)
+	for mi in gear.find_children("*", "MeshInstance3D", true, false): (mi as MeshInstance3D).material_override = _gmat
 	_head = _scene("res://assets/models/head.glb").instantiate(); _mirror.add_child(_head)
+	if native:
+		for mi in _head.find_children("*", "MeshInstance3D", true, false):
+			var sm: Material = (mi as MeshInstance3D).mesh.surface_get_material(0); var hmat := NatSkater.mat(null, 0.1)
+			if sm is BaseMaterial3D and (sm as BaseMaterial3D).albedo_texture: hmat.set_shader_parameter("tex", (sm as BaseMaterial3D).albedo_texture); hmat.set_shader_parameter("use_tex", 1.0)
+			(mi as MeshInstance3D).material_override = hmat
+		_set_mask(0); NatSkater.unculled(self); return
 	_mask = _scene("res://assets/models/goalie_mask%d.glb" % int(club["home"]["goalie"]["mstyle"])).instantiate(); _mirror.add_child(_mask)
 	for mi in _mask.find_children("*", "MeshInstance3D", true, false): (mi as MeshInstance3D).material_override = _mat(gpal, 0.25, 0.7)
 	_blob = MeshInstance3D.new(); var q := QuadMesh.new(); q.size = Vector2(2.6, 2.4); q.orientation = PlaneMesh.FACE_Y; _blob.mesh = q
 	var sm := ShaderMaterial.new(); sm.shader = load("res://shaders/shadow.gdshader"); sm.set_shader_parameter("strength", 0.5); _blob.material_override = sm
 	_blob.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; _blob.position = Vector3(0, 0.02, 0.3); add_child(_blob)
 	body_pose(false); apply()
+
+const NatSkater := preload("res://scripts/nat_skater.gd")
+func _mk(pal: Texture2D, rough: float, spec: float, gloss: float) -> ShaderMaterial: return NatSkater.mat(pal, gloss) if native else _mat(pal, rough, spec)
+func _set_mask(style: int) -> void:
+	if style == _mstyle and _mask: return
+	_mstyle = style
+	if _mask: _mask.queue_free()
+	_mask = _scene("res://assets/models/goalie_mask%d.glb" % clampi(style, 0, 3)).instantiate(); _mirror.add_child(_mask)
+	for mi in _mask.find_children("*", "MeshInstance3D", true, false): (mi as MeshInstance3D).material_override = _gmat
+	NatSkater.unculled(_mask)
+
+# ---- the full game: one frame of his pose and his colours from the C++ game (natives.gd; chl_game.cpp world(): 294 floats)
+static func _fr12(a: PackedFloat32Array, i: int) -> Transform3D:
+	return Transform3D(Basis(Vector3(a[i + 3], a[i + 4], a[i + 5]), Vector3(a[i + 6], a[i + 7], a[i + 8]), Vector3(a[i + 9], a[i + 10], a[i + 11])), Vector3(a[i], a[i + 1], a[i + 2]))
+func apply_native(a: PackedFloat32Array, o: int) -> void:
+	var q := func(i: int) -> Vector3: return Vector3(a[o + i * 3], a[o + i * 3 + 1], a[o + i * 3 + 2])
+	pel = q.call(0); SF = q.call(1); SW = q.call(2); SD = q.call(3); FX = q.call(4); UP = q.call(5)
+	shL = q.call(6); shR = q.call(7); elG = q.call(8); elB = q.call(9); gH = q.call(10); bH = q.call(11)
+	heel = q.call(12); S_ = q.call(13); Bd = q.call(14); Hh = q.call(15); nb = q.call(16); nt = q.call(17); sp = q.call(18)
+	for li in 2:
+		var b := 19 + li * 8
+		hip[li] = q.call(b); kn[li] = q.call(b + 1); ank[li] = q.call(b + 2); bot[li] = q.call(b + 3); top[li] = q.call(b + 4); D[li] = q.call(b + 5); F[li] = q.call(b + 6); Du[li] = q.call(b + 7)
+	gm = _fr12(a, o + 144); bm = _fr12(a, o + 156); hm = _fr12(a, o + 168); low = a[o + 180]; s = a[o + 181]
+	var c := a.slice(o + 182, o + 294)
+	if c != _cols:
+		_cols = c; var gmc := []; var gear := []
+		for i in 25: gmc.append([c[i * 3], c[i * 3 + 1], c[i * 3 + 2]])
+		for i in 11: gear.append([c[75 + i * 3], c[75 + i * 3 + 1], c[75 + i * 3 + 2]])
+		for f in rig()["fixed"]: gear.append(f)
+		_bmat.set_shader_parameter("pal", _pal(gmc)); _gmat.set_shader_parameter("pal", _pal(gear)); _set_mask(int(c[111]))
+	apply()
 
 static func _pal(cols: Array) -> ImageTexture:
 	var img := Image.create(maxi(32, cols.size()), 1, false, Image.FORMAT_RGB8)

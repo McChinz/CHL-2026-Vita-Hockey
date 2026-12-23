@@ -124,6 +124,10 @@ static bool sk3Draw(const Skater *p, const Sk3Pose &P, const Kit &K, double s, b
   const double hpx = g_detK * 3.8 * s * C3.F / std::max(1.0, (double)dot(P.tor.O - C3.e, C3.f));   // (for the detail: see g_detK)
   const int li = std::min<int>((int)M.lod.size() - 1, g_portrait ? 0 : hpx > 260 ? 0 : hpx > 100 ? 1 : hpx > 45 ? 2 : 3); const SkLod &L = M.lod[(size_t)li];
   BoneP Bn[S3_N]; sk3Bones(M, P, s, Bn); DQ dq[S3_N]; for (int b = 0; b < S3_N; b++) dq[b] = dqOf(Bn[b]);
+  if (g_natSk) { NatSk &n = *g_natSk; n.ok = 1;   // (the Godot app draws him from this: natworld.h - only his decals are built here)
+    for (int b = 0; b < S3_N; b++) { const Rot3 Rw = rMul(Bn[b].R, M.br[b]); natV(n.bone[b], Bn[b].pc); natV(n.bone[b] + 3, Rw.c[0]); natV(n.bone[b] + 6, Rw.c[1]); natV(n.bone[b] + 9, Rw.c[2]); }
+    for (int k = 0; k < 2; k++) { natM3(n.hand[k], P.hand[k]); n.flip[k] = P.handFlip[k] ? 1 : 0; natM3(n.foot[k], P.foot[k]); } }
+  else {
   const V3 sway = p && !g_portrait ? sk3Sway(p, V3{(float)p->vx, (float)p->vy, 0}, s) : V3{0, 0, 0};
   static std::vector<V3> Pw, Nw; static std::vector<Lt> Lv; const size_t nv = L.v.size(); Pw.resize(nv); Nw.resize(nv); Lv.resize(nv);
   float g0 = g_gloss; g_gloss = .08f;
@@ -150,7 +154,7 @@ static bool sk3Draw(const Skater *p, const Sk3Pose &P, const Kit &K, double s, b
     for (int k = 0; k < 2; k++) rigid(M.glove[(size_t)gl], P.hand[k], s, P.handFlip[k], GC, 4, .18f); (void)handSide0; }
   { const Col SC[5] = {Col(28, 30, 36, 1), Col(236, 238, 242, 1), Col(190, 198, 208, 1), Col(222, 226, 232, 1), Col(70, 74, 82, 1)};
     for (int k = 0; k < 2; k++) rigid(M.skate[(size_t)sg_], P.foot[k], s, k == 1, SC, 5, .55f); }
-  g_gloss = g0;
+  g_gloss = g0; }
   // the crest, numbers, name and lace, on the posed jersey
   if (!fine || !p) return true;
   // (the back's number and name ride on the chest alone: the back under them is weighted toward the pelvis too, and when

@@ -140,6 +140,15 @@ static int g_buf = 0;                                // where solid shapes go: 0
 static bool g_tex = false;                           // textures are loaded and switched on this frame
 static bool g_refl = false;                          // what's being built shows in the ice (GPU path)
 static bool g_keep = false;                          // building cached geometry: keep every face (no culling)
+#include "natworld.h"
+NatWorld g_natW;
+#ifdef CHL_GODOT
+bool g_natOn = true;                                 // (the Godot app draws the players itself: natworld.h)
+#else
+bool g_natOn = false;
+#endif
+static NatSk *g_natSk = nullptr;                     // the skater whose pose is being written down
+static void natV(float *o, V3 v) { o[0] = v.x; o[1] = v.y; o[2] = v.z; }
 struct ATri { V3c v[3]; float d; }; static std::vector<ATri> GA;
 static const int HEAD_TEX = 8, HEAD_OVER = 9;   // the sculpted heads' texture slots (head3d.inc)
 static std::vector<V3c> GL_HEAD, GL_HEADO;      // this frame's heads (solid, the skin texture) and what's over them (beards, brows: see-through)
@@ -257,6 +266,7 @@ static void clipMatrix(float *m) {
 static void flushGPU() {
   ctx.flush();   // the 2D drawn so far (the backdrop) goes first
   float M[16]; clipMatrix(M);
+  if (g_natW.on) { memcpy(g_natW.m16, M, sizeof M); natV(g_natW.camF, C3.f); natV(g_natW.half, g_half); }
   int ta = g_tex ? 0 : -1, tp = g_tex ? 1 + g_plod : -1;
 #ifdef HOST_BUILD
   { static long sv = 0, dv = 0, fr = 0; for (int b = 0; b < 6; b++) for (auto *v : SB[b]) sv += (long)v->size(); for (int b = 0; b < 6; b++) dv += (long)GB[b].size(); dv += (long)GA.size() * 3 + (long)(GL_ADD.size() + GL_POST.size() + GL_LOGO[0].size() + GL_LOGO[1].size());
@@ -302,6 +312,8 @@ static M3 pitch(M3 m, double a) { double c = std::cos(a), s = std::sin(a); M3 o 
 static M3 roll(M3 m, double a) { double c = std::cos(a), s = std::sin(a); M3 o = m; o.Y = m.Y * c + m.Z * s; o.Z = m.Y * -s + m.Z * c; return o; }
 static M3 pitchF(M3 m, double a) { double c = std::cos(a), s = std::sin(a); M3 o = m; o.X = m.X * c - m.Z * s; o.Z = m.X * s + m.Z * c; return o; }   // tip forward (+X) by a
 static M3 moveTo(M3 m, V3 p) { m.O = m.ap(p); return m; }
+static void natM3(float *o, const M3 &m) { natV(o, m.O); natV(o + 3, m.X); natV(o + 6, m.Y); natV(o + 9, m.Z); }
+static void natC(uint8_t *o, Col c) { o[0] = (uint8_t)std::max(0.f, std::min(255.f, c.r)); o[1] = (uint8_t)std::max(0.f, std::min(255.f, c.g)); o[2] = (uint8_t)std::max(0.f, std::min(255.f, c.b)); }
 static M3 yawFrame(V3 p, double yaw) { return frameAt(p.x, p.y, p.z, yaw); }
 // a box: center c, half sizes h, in frame m
 // a box hanging from a joint: from the joint down its own -z by len
@@ -1459,6 +1471,9 @@ static void sSleeve(V3 sh, V3 el, V3 wr, V3 fwd, V3 side, const Kit &K, double s
 static void drawSkater3(Skater *p) {
   if (!nearView(p->x, p->y, 3, 9)) return;
   Kit K = kitOf(p->team); K.skin = p->skin;
+  g_natSk = nullptr;
+  if (g_natW.on && !g_portrait && SK) { g_natW.sk.emplace_back(); g_natSk = &g_natW.sk.back(); NatSk &n = *g_natSk;   // (Godot draws him: natworld.h)
+    for (int i = 0; i < 31; i++) natC(n.col[i], K.mc[i]); natC(n.col[31], K.glove); natC(n.col[32], K.stripe); natC(n.col[33], K.trim); natC(n.col[34], K.helm); natC(n.col[35], K.skin); }
   // the stride, matched to broadcast skating: a slow, long cycle (about two strides a second at full speed, not a
   // fast pedal), each leg pushing OUT to the side and back until it's nearly straight, then the foot comes back in
   // under his hips just off the ice; knees deep, hips low and back, chest well over the knees
@@ -1541,7 +1556,7 @@ static void drawSkater3(Skater *p) {
   // head: on a neck, held up and looking at the play however far he leans
   { M3 hf = pitch(moveTo(torH, {.03 * s, 0, (s3 ? 1.41 : 1.5) * s}), -lean * .7); hf.O = tor.ap({.03 * s, 0, (s3 ? 1.41 : 1.5) * s}); g_limbTex = nullptr;   // (the new skater: his head down on his shoulders, in the collar - no long bare neck)
     if (idle) { double a = .3 * std::sin(iT * .37) + .08 * std::sin(iT * 1.13), c = std::cos(a), sn = std::sin(a); V3 X = hf.X, Y = hf.Y; hf.X = X * c + Y * sn; hf.Y = Y * c - X * sn; }   // (looking round)
-    g_hl.face = p->face; g_hl.hair = p->hair; g_hl.brow = p->brow; g_hl.build = p->build; g_hl.expr = p->expr; g_hl.eye = p->eye; g_hl.eyeC = p->eyeC; g_hl.hc = hairCol(p->hairC); g_hl.shape = g_prevBody ? g_previewShape : (g_meLookOn && SK && p == SK->user) ? 0u : skHash(p->nm + "#shape") | 1u; drawHead(hf, tor.ap({0, 0, 1.36 * s}), K.skin, 0, K.helm, K.stripe, K.trim, SKHEAD); g_hl = HeadLook(); }
+    g_hl.face = p->face; g_hl.hair = p->hair; g_hl.brow = p->brow; g_hl.build = p->build; g_hl.expr = p->expr; g_hl.eye = p->eye; g_hl.eyeC = p->eyeC; g_hl.hc = hairCol(p->hairC); g_hl.shape = g_prevBody ? g_previewShape : (g_meLookOn && SK && p == SK->user) ? 0u : skHash(p->nm + "#shape") | 1u; if (g_natSk) natM3(g_natSk->head, hf); else drawHead(hf, tor.ap({0, 0, 1.36 * s}), K.skin, 0, K.helm, K.stripe, K.trim, SKHEAD); g_hl = HeadLook(); }
   g_gloss = .1f;
   // the stick: hands low on his stick side, the blade on the ice ahead (raised on a wind-up, out on a poke)
   // (a shot fake: the stick comes up and back like a real shot, then stops - fakeA runs .32 s)
@@ -1629,6 +1644,8 @@ static void drawSkater3(Skater *p) {
   g_limbTex = nullptr; g_gloss = .5f;
   shCap(top, blade, .05 * s, .06 * s);
   // (the knob in his top hand's palm: a couple of inches of taped butt end showing above his glove, capped - not a hollow end)
+  if (g_natSk) { NatSk &n = *g_natSk; natV(n.top, top); natV(n.blade, blade); natV(n.sd, sd); n.side = (float)side; n.s = (float)s;   // (Godot draws the stick)
+    V3 bd = norm(V3{fwd.x, fwd.y, 0}); n.bladeYaw = (float)(std::atan2(bd.y, bd.x) + side * .35); if (!n.ok) g_natW.sk.pop_back(); g_natSk = nullptr; g_gloss = .3f; return; }
   tube(top - sd * (.07 * s), blade, .042 * s, .038 * s, hex("#20252e"), 5, false);                                        // a carbon stick
   tube(top - sd * (.1 * s), top + sd * (.14 * s), .052 * s, .052 * s, hex("#e9edf2"), 5, false);                          // knob tape
   ball(top - sd * (.1 * s), .052 * s, hex("#e9edf2"), 3, 6);                                                              // the knob's end
@@ -2010,6 +2027,23 @@ static void drawBench3() {
 // a goalie: the human model on the pose above. Big flat-faced leg pads with their knee rolls, boot break, outer roll
 // and thigh rise; baggy pants; a chest-protector-wide jersey with hem and sleeve bands and a crest; the trapper held
 // open to the shooter and the blocker with its board; a painted mask with a cage and a throat guard; the stick.
+// (the Godot app: a goalie's pose and colours written down for it - natworld.h - in the order goalie.gd reads them)
+static void natGoalie(int ti, const GBody &B, const Kit &K, Col acc, Col acc2, const GCols &GC) {
+  g_natW.gk.emplace_back(); NatGk &n = g_natW.gk.back();
+  const V3 q[19] = {B.pel, B.SF, B.SW, B.SD, B.FX, B.UP, B.shL, B.shR, B.elG, B.elB, B.gH, B.bH, B.heel, B.S, B.Bd, B.Hh, B.nb, B.nt, B.sp};
+  for (int i = 0; i < 19; i++) natV(n.v[i], q[i]);
+  for (int li = 0; li < 2; li++) { const V3 L[8] = {B.hip[li], B.kn[li], B.ank[li], B.bot[li], B.top[li], B.D[li], B.F[li], B.Du[li]}; for (int i = 0; i < 8; i++) natV(n.v[19 + li * 8 + i], L[i]); }
+  natM3(n.gm, B.gm); natM3(n.bm, B.bm); natM3(n.hm, B.hm); n.low = (float)B.low; n.s = (float)B.s;
+  Col MC[25] = {GC.jersey, GC.stripe, GC.sleeve2, GC.pants, GC.pants, GC.lining, K.yoke, K.collar, GC.pantsS, K.yedge, K.mc[13], K.forearm, K.cuff};
+  for (int i = 0; i < 6; i++) { MC[13 + i] = K.mc[14 + i]; MC[19 + i] = K.mc[20 + i]; }
+  for (int i = 0; i < 25; i++) natC(n.gmc[i], MC[i]);
+  const Team *T = SK && !g_kitOv ? &SK->T[ti] : nullptr; const std::string ab = T ? T->ab : std::string("CHL"); const uint32_t h = kitHash(ab); const bool dark = (h >> 5) & 1;
+  const Kit H = T ? kitFor(T->ab, T->col, T->stripe, false) : K; Col ma = H.jersey, mb = H.stripe; if (lum(ma) > .8) { ma = H.stripe; mb = H.trim; }
+  if (!kitApart(mb, ma)) mb = kitApart(H.trim, ma) ? H.trim : shade(ma, lum(ma) > .5 ? -.4 : .4);
+  Col ml = lum(ma) < .55 ? hex("#f4f6f9") : hex("#151a22"); if (!kitApart(ml, mb)) ml = lum(mb) > .5 ? hex("#151a22") : hex("#f4f6f9");
+  const Col cage = lum(ma) < .35 && ((h >> 17) & 1) ? hex("#1d2026") : hex("#e9edf2");
+  const Col R[12] = {acc, acc2, shade(acc, -.4), GC.pantsS, dark ? hex("#1a1d23") : hex("#eef2f6"), dark ? hex("#e5e7eb") : hex("#1b1f27"), ma, mb, ml, hex("#eef1f5"), cage, K.skin};
+  for (int i = 0; i < 12; i++) natC(n.role[i], R[i]); n.mstyle = (int)((h >> 13) % 4); }
 static void drawGoalie3(Goalie &g, int ti) {
   if (g.out) return; if (!nearView(g.x, g.y, 3, 12)) return; Kit K = kitOf(ti);
   const GBody &B = gBodyC(g, ti);
@@ -2030,6 +2064,11 @@ static void drawGoalie3(Goalie &g, int ti) {
   Col acc = lum(K.jersey) > .82 ? K.stripe : K.jersey, acc2 = lum(K.stripe) > .82 ? shade(K.jersey, -.3) : K.stripe;
   Col pants = K.pants, sleeve2 = lum(K.stripe) > .8 ? hex("#f8fafc") : K.stripe;
   GCols GC{K.jersey, K.stripe, sleeve2, kitApart(K.yoke, K.jersey) ? K.yoke : acc2, pants, shade(pants, -.25), hex("#15181e"), shade(K.jersey, -.42)};
+  if (g_natW.on && !g_portrait) {   // (the Godot app draws him: only his pose, and his shadow here)
+    natGoalie(ti, B, K, acc, acc2, GC);
+    for (int li = 0; li < 2; li++) { shCap(B.hip[li], B.kn[li], .34 * s, .28 * s); shCap(B.bot[li], B.kn[li], .4 * s, .4 * s); shCap(B.kn[li], B.top[li], .4 * s, .4 * s); }
+    shCap(B.pel, B.pel + B.sp * .85, .5 * s, .6 * s); shBlob(B.pel, 1.55 * s, 1.1); shCap(B.gH, B.gH + B.UP * (.3 * s), .42 * s, .42 * s); shCap(B.bH, B.bH + B.UP * (.1 * s), .38 * s, .38 * s);
+    return; }
   g_gloss = .22f;
   for (int li = 0; li < 2; li++) { int j = li ? 1 : -1; CAPPART(0);
     V3 ank = B.ank[li], kn = B.kn[li], hip = B.hip[li], F = B.F[li], Wd = B.Wd[li], bot = B.bot[li], top = B.top[li];
@@ -2371,6 +2410,7 @@ void skDraw3D() {
   { static double last = -1; double t = now(); g_fxDt = last < 0 ? 0 : clamp((t - last) / 1000, 0, .1); last = t; }
   if (g_gpu && g_texOn) texInit();
   g_tex = g_gpu && g_texOn; g_buf = 0; g_shOn = g_gpu;
+  g_natW.clear(); g_natW.on = g_natOn && g_gpu && SK;   // (the Godot app: the players' poses written down for it, their meshes not built)
   { // which size of the people's textures: about 1.5 texels per screen pixel on a jersey
     V3 tc = C3.e + C3.f * 1.0; (void)tc; double dist = std::max(8.0, (double)(C3.e.z / std::max(.15, -(double)C3.f.z))), ppf = C3.F / dist;
     g_plod = ppf > 20 ? 0 : ppf > 13 ? 1 : 2; }
@@ -2416,10 +2456,10 @@ void skDraw3D() {
 #endif
     // (the far goalie with the play at the other end - small on screen, nothing sudden: every other frame is plenty)
     { Puck &P = SK->puck; if (busy && g_lod < .75 && !g.hasRq && g.sv <= 0 && SK->phase == PH_PLAY && hyp(P.x - g.x, P.y - g.y) > (load ? 30 : 45) && (frameN + ti) % 2) busy = false; }
-    replayOr(&g, busy || (frameN + ti) % 3 == 0, g.x, g.y, [&] { drawGoalie3(g, ti); }); } LAP();
+    replayOr(&g, g_natW.on || busy || (frameN + ti) % 3 == 0, g.x, g.y, [&] { drawGoalie3(g, ti); }); } LAP();
   { int k = 0; for (Skater *p : skAll()) { g_lod = lodFor(p->x, p->y, 3); Puck &P = SK->puck;
       bool fresh = p == SK->user || P.owner == p || g_lod > .92 || hyp(P.x - p->x, P.y - p->y) < 7 || p->stun > 0 || p->spin > 0 || p->hasDk || SK->phase == PH_GOAL || (frameN + k) % (load >= 2 && g_lod < .7 ? 6 : 4) == 0;   // (the rest: rebuilt every 4th frame, moved along in between)
-      replayOr(p, fresh, p->x, p->y, [&] { drawSkater3(p); }); k++;
+      replayOr(p, fresh || g_natW.on, p->x, p->y, [&] { drawSkater3(p); }); k++;
 #ifdef HOST_BUILD
       { static long nf = 0, nr = 0; if (fresh) nf++; else nr++; if (getenv("CHL_RECDBG") && (nf + nr) % 500 == 0) fprintf(stderr, "skaters fresh %ld replay %ld\n", nf, nr); }
 #endif

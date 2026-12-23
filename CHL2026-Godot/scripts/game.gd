@@ -15,7 +15,9 @@ const SHARED := "/storage/emulated/0/CHL2026/"
 const B_L := 1; const B_R := 2; const B_START := 4; const B_SELECT := 8; const B_CROSS := 16; const B_CIRCLE := 32
 const B_SQUARE := 64; const B_TRIANGLE := 128; const B_UP := 256; const B_DOWN := 512; const B_LEFT := 1024; const B_RIGHT := 2048
 
+const Natives := preload("res://scripts/natives.gd")
 var game: Object
+var natives: Node3D
 var sv: SubViewport
 var back2d: Node2D
 var front2d: Node2D
@@ -63,6 +65,7 @@ func _ready() -> void:
 	sv = SubViewport.new(); sv.transparent_bg = true; sv.msaa_3d = Viewport.MSAA_4X; sv.own_world_3d = true
 	sv.render_target_update_mode = SubViewport.UPDATE_ALWAYS; add_child(sv)
 	var cam := Camera3D.new(); sv.add_child(cam); cam.current = true
+	natives = Natives.new(); sv.add_child(natives)   # (the players in a game: Godot's own models on the game's poses)
 	var lm := CanvasLayer.new(); lm.layer = 1; add_child(lm); view3d = TextureRect.new(); view3d.texture = sv.get_texture(); lm.add_child(view3d)
 	var lf := CanvasLayer.new(); lf.layer = 2; add_child(lf); front2d = Node2D.new(); lf.add_child(front2d)
 	game = ClassDB.instantiate("ChlGame"); add_child(game)
@@ -131,6 +134,8 @@ func _resize() -> void:
 	var s := minf(sz.x / 960.0, sz.y / 544.0); var ox := (sz.x - 960.0 * s) * 0.5; var oy := (sz.y - 544.0 * s) * 0.5
 	sv.size = Vector2i(sz); view3d.position = Vector2.ZERO; view3d.size = sz
 	game.set_view(s, ox, oy, sz.x, sz.y)
+	var gw := 960.0 * s; var gh := 544.0 * s
+	RenderingServer.global_shader_parameter_set("chl_vs", Vector4(gw / sz.x, gh / sz.y, (2.0 * ox + gw) / sz.x - 1.0, 1.0 - (2.0 * oy + gh) / sz.y))
 
 # ---- the pad, the keyboard (on a PC) and the touch screen
 func _unhandled_input(e: InputEvent) -> void:
@@ -170,7 +175,7 @@ func _process(_dt: float) -> void:
 	for i in touches:
 		var p: Vector2 = touches[i]; tp.append(Vector3(i, (p.x - ox) / s, (p.y - oy) / s))
 	game.set_input(btn, _stick(lx), _stick(ly), _stick(Input.get_joy_axis(d0, JOY_AXIS_RIGHT_X)), _stick(Input.get_joy_axis(d0, JOY_AXIS_RIGHT_Y)), tp)
-	game.draw_frame()
+	if game.draw_frame(): natives.update(game.world())
 	if audio: game.fill_audio(audio.get_stream_playback(), 48000)
 	if game.quit_asked(): game.stop(); get_tree().quit()
 	if _shot != "":

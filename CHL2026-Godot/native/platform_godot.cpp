@@ -136,6 +136,7 @@ void plat_end_frame() {
   if (g_quit) return;
   g_rec.tex.swap(g_pendTex); g_pendTex.clear();
   if (!g_pendFree.empty()) { g_rec.cmd.insert(g_rec.cmd.begin(), g_pendFree.begin(), g_pendFree.end()); g_pendFree.clear(); }
+  std::swap(g_rec.nat, g_natW); g_natW.clear();   // (this frame's players, if it drew a game)
   g_rec.seq = ++g_seq; std::swap(g_ready, g_rec); g_hasReady = true; lk.unlock(); g_cv.notify_all();
   g_rec.tex.clear(); }
 

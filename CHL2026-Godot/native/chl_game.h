@@ -5,6 +5,7 @@
 #include <godot_cpp/variant/rid.hpp>
 #include <godot_cpp/variant/packed_vector3_array.hpp>
 #include <godot_cpp/variant/dictionary.hpp>
+#include <godot_cpp/variant/packed_float32_array.hpp>
 #include <unordered_map>
 #include <vector>
 #include "chl_bridge.h"
@@ -29,6 +30,7 @@ public:
   void fill_audio(const Ref<AudioStreamGeneratorPlayback> &pb, int rate);
   int frames_drawn() const { return (int)nFrames; }
   Dictionary stats() const;
+  PackedFloat32Array world() const;
 private:
   struct Slot { RID inst, mesh, mat; bool vis = false; uint64_t used = 0; int mode = -1; };
   void draw3d(const chlb::Cmd &c, const chlb::Frame &f, Slot &s, int order);

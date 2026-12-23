@@ -28,3 +28,22 @@ anti_aliasing/quality/msaa_3d=2
 lights_and_shadows/directional_shadow/size=4096
 lights_and_shadows/directional_shadow/soft_shadow_filter_quality=3
 environment/defaults/default_clear_color=Color(0.05, 0.06, 0.09, 1)
+
+[shader_globals]
+
+chl_m={
+"type": "mat4",
+"value": Projection(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1)
+}
+chl_vs={
+"type": "vec4",
+"value": Vector4(1, 1, 0, 0)
+}
+chl_f={
+"type": "vec3",
+"value": Vector3(1, 0, 0)
+}
+chl_half={
+"type": "vec3",
+"value": Vector3(0, 0, 1)
+}

@@ -1,0 +1,110 @@
+# A skater in a game, drawn by Godot for the C++ game (natives.gd): the pack's body (skinned to its 12 bones), his
+# gloves, skates, head, helmet and stick, every piece placed exactly where the game's own pose puts it (natworld.h,
+# written by drawSkater3 / sk3Draw) - the game works out the pose, Godot draws the models.
+# Frames arrive in the game's space (feet, z up); this node's parent turns the models' space (metres, Y up: the
+# export's) into it, so a frame is converted here the same way the export converted the models (Skater.gv).
+extends Node3D
+
+const FT := 0.3048
+const BONES := ["PELVIS", "CHEST", "CLAV_L", "CLAV_R", "UARM_L", "UARM_R", "FARM_L", "FARM_R", "THIGH_L", "THIGH_R", "SHIN_L", "SHIN_R"]
+const SHADER := preload("res://shaders/kit_native.gdshader")
+
+var _skel: Skeleton3D
+var _bi := []
+var _par := []
+var _glove := []
+var _skate := []
+var _head: Node3D
+var _helmet: Node3D
+var _box := []                     # the shaft, the knob's tape, the blade, the toe's tape
+var _mats := {}
+var _cols := PackedFloat32Array()
+
+static func gp(a: PackedFloat32Array, i: int) -> Vector3: return Vector3(a[i + 1], a[i + 2], a[i]) * FT   # (a point: the game's -> the models')
+static func gd(a: PackedFloat32Array, i: int) -> Vector3: return Vector3(a[i + 1], a[i + 2], a[i])        # (a direction)
+static func gfr(a: PackedFloat32Array, i: int) -> Transform3D: return Transform3D(Basis(gd(a, i + 3), gd(a, i + 6), gd(a, i + 9)), gp(a, i))
+static func v3(a: PackedFloat32Array, i: int) -> Vector3: return Vector3(a[i], a[i + 1], a[i + 2])
+static func g(v: Vector3) -> Vector3: return Vector3(v.y, v.z, v.x)
+
+static func mat(pal: Texture2D, gloss: float, flat := Color(1, 1, 1)) -> ShaderMaterial:
+	var m := ShaderMaterial.new(); m.shader = SHADER; m.set_shader_parameter("gloss", gloss)
+	if pal: m.set_shader_parameter("pal", pal)
+	else: m.set_shader_parameter("use_pal", 0.0); m.set_shader_parameter("flat_col", flat)
+	return m
+
+static func pal(cols: Array) -> ImageTexture:
+	var img := Image.create(maxi(32, cols.size()), 1, false, Image.FORMAT_RGB8)
+	for i in img.get_width():
+		var c: Color = cols[mini(i, cols.size() - 1)]; img.set_pixel(i, 0, c)
+	return ImageTexture.create_from_image(img)
+
+static func unculled(n: Node) -> void:   # (the game's camera, not Godot's, decides what shows: nothing is culled)
+	for mi in n.find_children("*", "MeshInstance3D", true, false): (mi as MeshInstance3D).custom_aabb = AABB(Vector3(-5e3, -5e3, -5e3), Vector3(1e4, 1e4, 1e4))
+
+func _add(path: String, key: String) -> Node3D:
+	var n: Node3D = load(path).instantiate(); add_child(n)
+	for mi in n.find_children("*", "MeshInstance3D", true, false): (mi as MeshInstance3D).material_override = _mats[key]
+	unculled(n); return n
+
+func _ready() -> void:
+	var white := [Color(1, 1, 1)]
+	_mats["body"] = mat(pal(white), 0.08); _mats["glove"] = mat(pal(white), 0.18); _mats["helmet"] = mat(pal(white), 0.7)
+	_mats["skate"] = mat(pal([Color8(28, 30, 36), Color8(236, 238, 242), Color8(190, 198, 208), Color8(222, 226, 232), Color8(70, 74, 82)]), 0.55)
+	var body := _add("res://assets/models/skater.glb", "body")
+	_skel = body.find_children("*", "Skeleton3D", true, false)[0]
+	for bn in BONES:
+		var i := _skel.find_bone(bn); _bi.append(i); _par.append(_skel.get_bone_parent(i))
+	for k in 2: _glove.append(_add("res://assets/models/glove.glb", "glove"))
+	for k in 2: _skate.append(_add("res://assets/models/skate.glb", "skate"))
+	_helmet = _add("res://assets/models/helmet.glb", "helmet")
+	_head = load("res://assets/models/head.glb").instantiate(); add_child(_head); unculled(_head)
+	for mi in _head.find_children("*", "MeshInstance3D", true, false):
+		var sm: Material = (mi as MeshInstance3D).mesh.surface_get_material(0); var hm := mat(null, 0.1)
+		if sm is BaseMaterial3D and (sm as BaseMaterial3D).albedo_texture: hm.set_shader_parameter("tex", (sm as BaseMaterial3D).albedo_texture); hm.set_shader_parameter("use_tex", 1.0)
+		(mi as MeshInstance3D).material_override = hm
+	for c in [Color8(32, 37, 46), Color8(233, 237, 242), Color8(20, 23, 29), Color8(233, 237, 242)]:
+		var mi := MeshInstance3D.new(); var b := BoxMesh.new(); b.size = Vector3.ONE; mi.mesh = b; mi.material_override = mat(null, 0.45, c); add_child(mi); unculled(mi); _box.append(mi)
+
+# the kit: the jersey's 31 parts, glove, stripe, trim, helmet, skin (only rebuilt when it changes)
+func _colors(a: PackedFloat32Array, o: int) -> void:
+	var c := a.slice(o, o + 108)
+	if c == _cols: return
+	_cols = c; var C := []
+	for i in 36: C.append(Color8(int(c[i * 3]), int(c[i * 3 + 1]), int(c[i * 3 + 2])))
+	_mats["body"].set_shader_parameter("pal", pal(C.slice(0, 31)))
+	var glove: Color = C[31]; var lum := glove.r * 0.299 + glove.g * 0.587 + glove.b * 0.114
+	_mats["glove"].set_shader_parameter("pal", pal([glove, C[32] if lum > 0.7 else C[33], C[32], Color8(176, 150, 112)]))
+	_mats["helmet"].set_shader_parameter("pal", pal([C[34], Color8(30, 32, 38)]))
+
+# a box: its centre and half sizes in a frame (the game's: o, x, y, z)
+func _place(mi: MeshInstance3D, o: Vector3, x: Vector3, y: Vector3, z: Vector3, c: Vector3, h: Vector3) -> void:
+	var p := o + x * c.x + y * c.y + z * c.z
+	mi.transform = Transform3D(Basis(g(x) * (2.0 * h.x * FT), g(y) * (2.0 * h.y * FT), g(z) * (2.0 * h.z * FT)), g(p) * FT)
+
+# one frame of his pose (natives.gd: a, from offset o - see chl_game.cpp world())
+func apply(a: PackedFloat32Array, o: int) -> void:
+	var glob := []
+	for b in 12: glob.append(gfr(a, o + b * 12))
+	for b in 12:
+		var t: Transform3D = glob[b]; var p: int = _par[b]
+		if p >= 0: t = (glob[BONES.find(_skel.get_bone_name(p))] as Transform3D).affine_inverse() * t
+		_skel.set_bone_pose_position(_bi[b], t.origin); _skel.set_bone_pose_rotation(_bi[b], t.basis.get_rotation_quaternion())
+	for k in 2:
+		var h := gfr(a, o + 144 + k * 12)
+		if a[o + 168 + k] > 0.5: h.basis.y = -h.basis.y
+		(_glove[k] as Node3D).transform = h
+		var f := gfr(a, o + 170 + k * 12)
+		if k == 1: f.basis.y = -f.basis.y
+		(_skate[k] as Node3D).transform = f
+	var hf := gfr(a, o + 194); _head.transform = hf; _helmet.transform = hf
+	var top := v3(a, o + 206); var blade := v3(a, o + 209); var sd := v3(a, o + 212); var side := a[o + 215]; var ba := a[o + 216]; var s := a[o + 217]
+	# the stick, as the game builds it: the shaft from the knob to the heel, the knob's tape, the blade and its taped toe
+	var a0 := top - sd * (0.07 * s); var L := (blade - a0).length(); var ax := (blade - a0) / maxf(L, 1e-4)
+	var px := ax.cross(Vector3(0, 0, 1)); px = px.normalized() if px.length() > 1e-3 else Vector3(1, 0, 0); var py := ax.cross(px)
+	_place(_box[0], (a0 + blade) * 0.5, px, py, ax, Vector3.ZERO, Vector3(0.04 * s, 0.04 * s, L * 0.5))
+	_place(_box[1], top + sd * (0.02 * s), px, py, sd, Vector3.ZERO, Vector3(0.052 * s, 0.052 * s, 0.12 * s))
+	var bz := maxf(0.08, blade.z); var bx := Vector3(cos(ba), sin(ba), 0); var by := Vector3(-sin(ba), cos(ba), 0); var bo := Vector3(blade.x, blade.y, bz)
+	_place(_box[2], bo, bx, by, Vector3(0, 0, 1), Vector3(0.16 * s, 0, 0.03), Vector3(0.21 * s, 0.034 * s, 0.09 * s))
+	var ta := ba - side * 0.28; var tx := Vector3(cos(ta), sin(ta), 0); var ty := Vector3(-sin(ta), cos(ta), 0); var to := bo + bx * (0.35 * s)
+	_place(_box[3], to, tx, ty, Vector3(0, 0, 1), Vector3(0.18 * s, 0, 0.035), Vector3(0.2 * s, 0.032 * s, 0.085 * s))
+	_colors(a, o + 218)

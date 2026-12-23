@@ -75,6 +75,7 @@ void ChlGame::_bind_methods() {
   ClassDB::bind_method(D_METHOD("fill_audio", "playback", "rate"), &ChlGame::fill_audio);
   ClassDB::bind_method(D_METHOD("frames_drawn"), &ChlGame::frames_drawn);
   ClassDB::bind_method(D_METHOD("stats"), &ChlGame::stats);
+  ClassDB::bind_method(D_METHOD("world"), &ChlGame::world);
 }
 
 void ChlGame::start(const String &data_dir, const String &asset_dir) { chlb::start(data_dir.utf8().get_data(), asset_dir.utf8().get_data()); }
@@ -185,3 +186,22 @@ bool ChlGame::draw_frame() {
   return true; }
 
 Dictionary ChlGame::stats() const { Dictionary d; d["frames"] = (int64_t)nFrames; d["draws2d"] = last2d; d["draws3d"] = last3d; d["verts"] = lastV; d["statics"] = (int64_t)statics.size(); return d; }
+
+// the players' poses for Godot's own models (natives.gd reads it): on, skaters, goalies, the clip matrix, the camera's
+// facing and the light's half vector, then each skater (326 floats) and each goalie (294)
+PackedFloat32Array ChlGame::world() const {
+  PackedFloat32Array a; const NatWorld &W = fr.nat;
+  if (!W.on) { a.resize(1); a.set(0, 0.f); return a; }
+  const int SKF = 326, GKF = 294; a.resize(25 + (int64_t)W.sk.size() * SKF + (int64_t)W.gk.size() * GKF); float *o = a.ptrw();
+  o[0] = 1; o[1] = (float)W.sk.size(); o[2] = (float)W.gk.size(); memcpy(o + 3, W.m16, 64); memcpy(o + 19, W.camF, 12); memcpy(o + 22, W.half, 12); o += 25;
+  for (const NatSk &n : W.sk) { float *q = o;
+    memcpy(q, n.bone, sizeof n.bone); q += 144; memcpy(q, n.hand, sizeof n.hand); q += 24; q[0] = n.flip[0]; q[1] = n.flip[1]; q += 2; memcpy(q, n.foot, sizeof n.foot); q += 24;
+    memcpy(q, n.head, 48); q += 12; memcpy(q, n.top, 12); q += 3; memcpy(q, n.blade, 12); q += 3; memcpy(q, n.sd, 12); q += 3; q[0] = n.side; q[1] = n.bladeYaw; q[2] = n.s; q += 3;
+    for (int i = 0; i < 36; i++) for (int c = 0; c < 3; c++) *q++ = n.col[i][c];
+    o += SKF; }
+  for (const NatGk &n : W.gk) { float *q = o;
+    memcpy(q, n.v, sizeof n.v); q += 144; memcpy(q, n.gm, 48); q += 12; memcpy(q, n.bm, 48); q += 12; memcpy(q, n.hm, 48); q += 12; q[0] = n.low; q[1] = n.s; q += 2;
+    for (int i = 0; i < 25; i++) for (int c = 0; c < 3; c++) *q++ = n.gmc[i][c];
+    for (int i = 0; i < 12; i++) for (int c = 0; c < 3; c++) *q++ = n.role[i][c];
+    *q++ = (float)n.mstyle; o += GKF; }
+  return a; }
