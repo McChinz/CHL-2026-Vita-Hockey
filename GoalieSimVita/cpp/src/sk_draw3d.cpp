@@ -1,5 +1,6 @@
 #include <map>
 #include <chrono>
+#include <cctype>
 // CHL 2026 native - the 3D view (first pass): a perspective broadcast camera behind the play, and the arena,
 // nets, puck, skaters, goalies and the ref as low-poly lit models. Everything is projected here and drawn as
 // flat-shaded triangles, back to front (no depth buffer on vita2d). The game itself is unchanged: same world
@@ -2425,7 +2426,10 @@ void skDraw3D() {
     const Team &Hm = SK->T[SK->homeTi], &Aw = SK->T[1 - SK->homeTi]; natC(A.home, Hm.col); natC(A.homeS, Hm.stripe); natC(A.away, Aw.col); natC(A.awayS, Aw.stripe);
     A.phase = (int)SK->phase; A.cel = SK->phase == PH_GOAL && SK->hasCel ? (SK->cel.team == SK->homeTi ? 0 : 1) : -1; A.goalT = (float)SK->goalT; A.hitFl = (float)SK->hitFl; A.empty = SK->drill ? 1 : 0;
     for (int k = 0; k < 2; k++) { const NetBulge &o = SK->nb[k]; A.nb[k][0] = o.on; A.nb[k][1] = (float)o.y; A.nb[k][2] = (float)o.a; A.nb[k][3] = (float)o.t;
-      const Bottle &b = SK->btl[k]; A.bt[k][0] = (float)b.s; A.bt[k][1] = (float)b.x; A.bt[k][2] = (float)b.y; A.bt[k][3] = (float)b.z; A.bt[k][4] = (float)b.a; } }
+      const Bottle &b = SK->btl[k]; A.bt[k][0] = (float)b.s; A.bt[k][1] = (float)b.x; A.bt[k][2] = (float)b.y; A.bt[k][3] = (float)b.z; A.bt[k][4] = (float)b.a; }
+    auto caps = [](char *o, const std::string &n) { int k = 0; for (char c : n) { if (k >= 15) break; int u = toupper((unsigned char)c);
+      if ((u >= 'A' && u <= 'Z') || (u >= '0' && u <= '9') || u == ' ' || u == '.' || u == '&' || u == '-' || u == '\'' || u == '!') o[k++] = (char)u; } o[k] = 0; };
+    caps(A.hn, Hm.name); caps(A.an, Aw.name); }
   { // which size of the people's textures: about 1.5 texels per screen pixel on a jersey
     V3 tc = C3.e + C3.f * 1.0; (void)tc; double dist = std::max(8.0, (double)(C3.e.z / std::max(.15, -(double)C3.f.z))), ppf = C3.F / dist;
     g_plod = ppf > 20 ? 0 : ppf > 13 ? 1 : 2; }

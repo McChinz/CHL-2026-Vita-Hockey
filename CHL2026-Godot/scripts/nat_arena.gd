@@ -34,6 +34,7 @@ const ICE_SH := preload("res://shaders/ice_nat.gdshader")
 const FAN_SH := preload("res://shaders/fan_nat.gdshader")
 const NET_SH := preload("res://shaders/net_nat.gdshader")
 const NETR_SH := preload("res://shaders/net_refl.gdshader")
+const LED_SH := preload("res://shaders/led_nat.gdshader")
 
 # the arena atlas's pictures (tex_uv.h: u0 v0 u1 v1)
 const TA_ADS := Vector4(0.007812, 0.404297, 0.5, 0.486328)
@@ -67,6 +68,8 @@ var seat_mat: ShaderMaterial
 var lit_mats := []          # (the materials with the home colour in them)
 var chunks := []
 var nets := []              # (each net: its materials, its bottle, how high its last goal went in)
+var led_mats := []          # (the boards' LED ads, and their reflection)
+var led := {"on": false, "k": -1, "until": 0.0, "goal": -2, "wipe": 1e4, "names": ["HOME", "AWAY"], "cols": []}
 var mood := Vector4.ZERO
 var tm := 0.0
 var built := false
@@ -230,15 +233,9 @@ func _boards() -> void:
 		g.quad(A.call(BH - 0.16, -0.03), B.call(BH - 0.16, -0.03), B.call(BH, -0.03), A.call(BH, -0.03), inn, rail)   # the cap's lip
 		g.quad(A.call(BH, -0.03), B.call(BH, -0.03), B.call(BH, 0.5), A.call(BH, 0.5), ZUP, rail)    # the top rail
 		g.quad(A.call(BH, 0.5), B.call(BH, 0.5), B.call(BH - 0.3, 0.5), A.call(BH - 0.3, 0.5), e, rail)
-		if a.distance_to(b) > 8:   # an ad (seen from inside the rink: left to right)
-			var ad := (i * 5 + 3) % 8; var pa: Vector3 = A.call(0.0, -0.07); var pb: Vector3 = B.call(0.0, -0.07)
-			var dd := Vector3(b.x - a.x, b.y - a.y, 0)
-			if dd.cross(Vector3(0, 0, 1)).dot(inn) > 0:
-				var t := pa; pa = pb; pb = t
-			var u0 := TA_ADS.x + (TA_ADS.z - TA_ADS.x) * (ad % 4) * 0.25; var u1 := u0 + (TA_ADS.z - TA_ADS.x) * 0.25
-			var v0 := TA_ADS.y + (TA_ADS.w - TA_ADS.y) * (ad / 4) * 0.5; var v1 := v0 + (TA_ADS.w - TA_ADS.y) * 0.5
-			ads.quad(pa + Vector3(0, 0, 1.0), pb + Vector3(0, 0, 1.0), pb + Vector3(0, 0, BH - 0.2), pa + Vector3(0, 0, BH - 0.2), inn, hexc("#fafafa"),
-				PackedVector2Array([Vector2(u0, v1), Vector2(u1, v1), Vector2(u1, v0), Vector2(u0, v0)]))
+		# the LED band, all the way round (UV: how far round, how far up)
+		ads.quad(A.call(1.0, -0.07), B.call(1.0, -0.07), B.call(BH - 0.2, -0.07), A.call(BH - 0.2, -0.07), inn, hexc("#ffffff", 0.0),
+			PackedVector2Array([Vector2(CUM[i], 0), Vector2(CUM[i + 1], 0), Vector2(CUM[i + 1], 1), Vector2(CUM[i], 1)]))
 		gl.quad(A.call(BH, 0.12), B.call(BH, 0.12), B.call(BH + GH, 0.12), A.call(BH + GH, 0.12), inn, Color(200 / 255.0, 225 / 255.0, 245 / 255.0, 0.16))   # the glass
 		gl.quad(A.call(BH + GH - 0.12, 0.11), B.call(BH + GH - 0.12, 0.11), B.call(BH + GH + 0.05, 0.11), A.call(BH + GH + 0.05, 0.11), inn, Color(236 / 255.0, 244 / 255.0, 252 / 255.0, 0.5))
 	# the stanchions: the glass is in panels, each held in a post about every 8 ft round the rink
@@ -253,7 +250,7 @@ func _boards() -> void:
 			nxt += step
 		acc += sl
 	_put(g, _mat(ARENA_SH, {"kind": 1.0, "gloss": 0.35}), true)
-	if atlas: _put(ads, _mat(ARENA_SH, {"use_tex": 1.0, "gloss": 0.3}), true)
+	var lm := _mat(LED_SH, {"per": per}); _put(ads, lm, true); led_mats = [lm, lm.get_meta("mirror_mat")]
 	_put(gl, _mat(ALPHA_SH, {"kind": 0.0}), false, -126)
 	_put(st, _mat(ALPHA_SH, {"kind": 2.0}), false, -126)
 
@@ -656,6 +653,77 @@ func _crowd() -> void:
 		add_child(si); ch["seats"] = si
 		chunks.append(ch)
 
+# ---------------------------------------------------------------- the boards' LED ads
+# the run of what they show (led_nat.gdshader): the sponsors' panels (a new line-up every few seconds), a ticker
+# scrolling round, a message over the teams' colours; a goal takes them over (GOAL! and the scorer, in his colours)
+# and the teams coming out get a welcome. Each change is a wave round the rink from where the puck is.
+const FONTMAP := "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 !-.&'>"
+const PLAYLIST := [[0, 0, 9.0], [0, 1, 9.0], [1, 0, 12.0], [0, 2, 9.0], [2, 0, 7.0], [0, 3, 9.0], [1, 4, 12.0], [2, 1, 7.0]]   # mode, line-up (or message), seconds
+
+func _msg(txt: String) -> PackedInt32Array:
+	var m := PackedInt32Array(); m.resize(32)
+	for i in mini(32, txt.length()):
+		var k := FONTMAP.find(txt[i].to_upper()); m[i] = k if k >= 0 else 36
+	return m
+
+# what to show next: [mode, line-up, scroll speed, colour, colour, message]
+func _led_state(k: int) -> Array:
+	var hc: Color = led.cols[0] if led.cols.size() > 0 else Color(0.15, 0.39, 0.92); var hs: Color = led.cols[1] if led.cols.size() > 1 else Color.WHITE
+	var ac: Color = led.cols[2] if led.cols.size() > 2 else Color(0.86, 0.15, 0.15)
+	var e: Array = PLAYLIST[k % PLAYLIST.size()]
+	if e[0] == 0: return [0, e[1] * 2, 0.0, hc, hs, ""]
+	if e[0] == 1: return [1, e[1], 7.0, hc, hs, ""]
+	if e[1] == 0: return [2, 0, 9.0, hc, ac, "CHL 2026"]
+	return [2, 0, 9.0, hc, hc.darkened(0.55), "GO " + str(led.names[0]) + " GO"]
+
+func _led_show(st: Array, at: float) -> void:
+	for m in led_mats:
+		var sm := m as ShaderMaterial
+		for k in [["stB", "stA"], ["b1", "a1"], ["b2", "a2"], ["msgB", "msgA"], ["lenB", "lenA"]]: sm.set_shader_parameter(k[1], sm.get_shader_parameter(k[0]))
+		sm.set_shader_parameter("stB", Vector4(st[0], st[1], tm, st[2]))
+		sm.set_shader_parameter("b1", Vector3((st[3] as Color).r, (st[3] as Color).g, (st[3] as Color).b)); sm.set_shader_parameter("b2", Vector3((st[4] as Color).r, (st[4] as Color).g, (st[4] as Color).b))
+		sm.set_shader_parameter("msgB", _msg(st[5])); sm.set_shader_parameter("lenB", mini(32, (st[5] as String).length()))
+		sm.set_shader_parameter("wipe_at", at)
+	led.wipe = 0.0
+
+func _led(a: PackedFloat32Array, o: int, pk: Vector3, phase: int, cel: int, dt: float) -> void:
+	if led_mats.is_empty(): return
+	if a.size() >= o + 74:
+		for t in 2:
+			var nm := ""
+			for k in 16:
+				var c := int(a[o + 42 + t * 16 + k])
+				if c == 0: break
+				nm += String.chr(c)
+			if nm != "": led.names[t] = nm.strip_edges()
+	led.cols = [Color(_cols[0], _cols[1], _cols[2]), Color(_cols[3], _cols[4], _cols[5]), Color(_cols[6], _cols[7], _cols[8]), Color(_cols[9], _cols[10], _cols[11])] if _cols.size() >= 12 else []
+	# where the change starts: the boards nearest the puck
+	var at := 0.0; var best := 1e9
+	for i in O.size():
+		var dd := O[i].distance_squared_to(Vector2(pk.x, pk.y))
+		if dd < best:
+			best = dd; at = CUM[i]
+	var ev := 2 if phase <= 1 else (cel if cel >= 0 else -1)   # (what's happening: the teams coming out, a goal by 0 / 1, or the game)
+	if not led.on:
+		led.on = true; led.k = 0; _led_show(_led_state(0), at); _led_show(_led_state(0), at); led.wipe = 1e4; led.until = tm + PLAYLIST[0][2]
+		if ev == -1: led.goal = -1
+	if ev != led.goal:
+		if ev == 2: _led_show([2, 0, 9.0, led.cols[0] if led.cols.size() > 0 else Color.BLUE, led.cols[2] if led.cols.size() > 2 else Color.RED, "WELCOME TO CHL 2026"], at)
+		elif ev >= 0:
+			# (in the scorer's colour; the letters white, or on a pale colour his other colour or navy)
+			var c1: Color = led.cols[ev * 2] if led.cols.size() > 3 else Color.BLUE; var st: Color = led.cols[ev * 2 + 1] if led.cols.size() > 3 else Color.WHITE
+			var ink := Color.WHITE
+			if c1.get_luminance() > 0.6: ink = st if absf(st.get_luminance() - c1.get_luminance()) > 0.35 else Color("#0b1d3a")
+			_led_show([3, 0, 22.0, c1, ink, "GOAL! " + str(led.names[ev])], at)
+		else:
+			led.k += 1; _led_show(_led_state(led.k), at)
+		led.goal = ev; led.until = tm + (PLAYLIST[led.k % PLAYLIST.size()][2] as float)
+	elif ev == -1 and tm > led.until:
+		led.k += 1; _led_show(_led_state(led.k), at); led.until = tm + (PLAYLIST[led.k % PLAYLIST.size()][2] as float)
+	if led.wipe < per: led.wipe += 140.0 * dt
+	for m in led_mats:
+		(m as ShaderMaterial).set_shader_parameter("t", tm); (m as ShaderMaterial).set_shader_parameter("wipe", led.wipe)
+
 # ---------------------------------------------------------------- each frame
 static func _ease(x: float, to: float, up: float, down: float, dt: float) -> float:
 	return minf(to, x + up * dt) if to > x else maxf(to, x - down * dt)
@@ -704,6 +772,7 @@ func update(a: PackedFloat32Array, o: int, M: Projection, dt: float) -> void:
 			if bs == 0: bm.transform = nt.shelf
 			elif bs == 1: bm.transform = Transform3D(Basis(ZUP, spin * 0.35) * Basis(Vector3(0, 1, 0), spin), Vector3(a[b + 1], a[b + 2], a[b + 3] + 0.2))
 			else: bm.transform = Transform3D(Basis(ZUP, spin), Vector3(a[b + 1], a[b + 2], 0.17))
+	_led(a, o, pk, phase, cel, dt)
 	if empty != _empty:
 		_empty = empty
 		for ch in chunks:

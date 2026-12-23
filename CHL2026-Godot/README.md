@@ -60,6 +60,11 @@ installs over the last. No data pack: the models are inside the APK.
   pixel (sharp however close the camera comes), the sponsors and skate cuts, snow along the boards and the roof's lights
   in the polish (`shaders/ice_nat.gdshader`); the boards, kick plate, rail, ads, glass and stanchions; and everything
   that stands on the ice mirrored under it, the players included.
+- **LED boards** (build 9, `shaders/led_nat.gdshader`): one LED band all the way round the rink, the way NHL arenas'
+  digital dasher boards run - the sponsors a panel each with a new line-up every few seconds, a ticker scrolling them
+  round, big dot-matrix messages over the teams' colours (CHL 2026, GO <home team> GO), WELCOME TO CHL 2026 while the
+  teams come out, and for a goal GOAL! and the scorer's name racing round, strobing in his colours. Every change runs
+  round the rink as a wave from where the puck is; close up you can see the LEDs; it shows in the ice too.
 - **NHL nets** (build 8): the posts and crossbar one bent steel tube in glossy red paint with the mesh laced round its
   back; a white steel base frame with the white pad inside it, the top shelf's frame and a padded centre post; flexible
   pegs; a white skirt inside along the bottom; and the mesh itself - white knotted cord, hanging with a sag and a bow

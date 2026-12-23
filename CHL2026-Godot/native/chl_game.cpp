@@ -189,16 +189,17 @@ Dictionary ChlGame::stats() const { Dictionary d; d["frames"] = (int64_t)nFrames
 // the players' poses for Godot's own models (natives.gd reads it): on, skaters, goalies, the clip matrix, the camera's
 // facing and the light's half vector, then each skater (326 floats) and each goalie (294), then the arena's (ARF: the
 // eye, the puck, the teams' colours, the phase, who scored, how long ago, a big hit, a practice, then each net's bulge
-// and water bottle - nat_arena.gd)
+// and water bottle, then the teams' names - nat_arena.gd)
 PackedFloat32Array ChlGame::world() const {
   PackedFloat32Array a; const NatWorld &W = fr.nat;
   if (!W.on) { a.resize(1); a.set(0, 0.f); return a; }
-  const int SKF = 326, GKF = 294, ARF = 48; a.resize(25 + (int64_t)W.sk.size() * SKF + (int64_t)W.gk.size() * GKF + ARF); float *o = a.ptrw();
+  const int SKF = 326, GKF = 294, ARF = 80; a.resize(25 + (int64_t)W.sk.size() * SKF + (int64_t)W.gk.size() * GKF + ARF); float *o = a.ptrw();
   { float *q = o + 25 + W.sk.size() * SKF + W.gk.size() * GKF; const NatArena &A = W.ar;
     memcpy(q, A.eye, 12); memcpy(q + 3, A.puck, 12); q += 6;
     for (const uint8_t *c : {A.home, A.homeS, A.away, A.awayS}) for (int k = 0; k < 3; k++) *q++ = c[k] / 255.f;
     q[0] = (float)A.phase; q[1] = (float)A.cel; q[2] = A.goalT; q[3] = A.hitFl; q[4] = (float)A.empty; q[5] = 0; q += 6;
-    memcpy(q, A.nb, sizeof A.nb); q += 8; memcpy(q, A.bt, sizeof A.bt); }   // (then the nets: their bulges, their bottles)
+    memcpy(q, A.nb, sizeof A.nb); q += 8; memcpy(q, A.bt, sizeof A.bt); q += 10;   // (then the nets: their bulges, their bottles)
+    for (int k = 0; k < 16; k++) { q[k] = (float)(unsigned char)A.hn[k]; q[16 + k] = (float)(unsigned char)A.an[k]; } }   // (and the teams' names)
   o[0] = 1; o[1] = (float)W.sk.size(); o[2] = (float)W.gk.size(); memcpy(o + 3, W.m16, 64); memcpy(o + 19, W.camF, 12); memcpy(o + 22, W.half, 12); o += 25;
   for (const NatSk &n : W.sk) { float *q = o;
     memcpy(q, n.bone, sizeof n.bone); q += 144; memcpy(q, n.hand, sizeof n.hand); q += 24; q[0] = n.flip[0]; q[1] = n.flip[1]; q += 2; memcpy(q, n.foot, sizeof n.foot); q += 24;

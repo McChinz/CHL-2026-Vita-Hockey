@@ -2,6 +2,7 @@
 #   godot --path . res://tests/arena_test.tscn -- cam=EX,EY,EZ,TX,TY,TZ shot=OUT.png [zoom=K] [t=SECONDS] [cel=0|1] [phase=N]
 #                                                 [hit=K] [pose=N] [empty=1] [puck=X,Y[,Z]] [net=SECONDS] [bottle=X,Y,Z]
 # net: a goal in the far net that long ago (its bulge); bottle: its water bottle in the air there
+# ledk=K: the boards' LED ads showing their run's Kth (nat_arena.gd PLAYLIST); wipe=FT,AT: a change FT ft round from AT
 # cam: the eye and what it looks at, in the game's feet (the broadcast camera sits about 38 ft behind the play, 26 up).
 extends Node3D
 
@@ -19,6 +20,9 @@ var empty := 0
 var puck := Vector3(100, 42.5, 0)
 var net_t := -1.0
 var bottle := Vector3.ZERO
+var ledk := -1
+var wipe_ft := -1.0
+var led_at := 0.0
 var _n := 0
 
 func _ready() -> void:
@@ -38,6 +42,8 @@ func _ready() -> void:
 			"puck": puck = Vector3(float(v[0]), float(v[1]), float(v[2]) if v.size() > 2 else 0.0)
 			"net": net_t = float(v[0])
 			"bottle": bottle = Vector3(float(v[0]), float(v[1]), float(v[2]))
+			"ledk": ledk = int(v[0])
+			"wipe": wipe_ft = float(v[0]); led_at = float(v[1]) if v.size() > 1 else 0.0
 	var cam := Camera3D.new(); add_child(cam); cam.current = true
 	arena = NatArena.new(); arena.data_dir = OS.get_user_data_dir() + "/data/"; add_child(arena)
 	for a in OS.get_cmdline_user_args():
@@ -69,8 +75,15 @@ func _process(_dt: float) -> void:
 	a.append_array([0, 0, 0, 0, 0])
 	if bottle.x > 0: a.append_array([1, bottle.x, bottle.y, bottle.z, 2.3])
 	else: a.append_array([0, 0, 0, 0, 0])
+	for nm in ["NORTH STARS", "RIVER KINGS"]:   # (the teams' names)
+		for k in 16: a.append(nm.unicode_at(k) if k < nm.length() else 0)
 	# (the mood eases in: run the clock to t in steps, the last frames drawn)
 	var dt := t_end / 4.0 if _n <= 4 else 0.0
+	if _n == 5 and ledk >= 0:   # (the boards showing one thing of their run, a change part way round)
+		arena._led_show(arena._led_state(ledk), led_at); arena.led.until = 1e9; arena.led.k = ledk
+	if _n == 5 and wipe_ft >= 0 and ledk < 0:
+		for m in arena.led_mats: (m as ShaderMaterial).set_shader_parameter("wipe_at", led_at)
+	if _n == 6: arena.led.wipe = wipe_ft if wipe_ft >= 0 else 1e4   # (the change all the way round, unless asked)
 	arena.update(a, 0, M, dt)
 	if _n == 6 and OS.get_environment("ARENA_DBG") != "":
 		var nf := 0; var vis := 0; var fine := 0; var fh := 0; var fl := 0

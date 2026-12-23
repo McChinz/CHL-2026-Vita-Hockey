@@ -34,6 +34,7 @@ struct NatArena {   // the rink round them (Godot draws it too: nat_arena.gd) - 
   float goalT = 0, hitFl = 0;           // how long since the goal; a big hit's flash (0..1)
   float nb[2][4] = {};                  // each net's bulge (game.h NetBulge): on, where across (y), how hard, how long ago
   float bt[2][5] = {};                  // each net's water bottle (game.h Bottle): where it is (0 on the net, 1 flying, 2 on the ice), x, y, z, its spin
+  char hn[16] = {}, an[16] = {};        // the teams' names (capitals; the boards' LED ads spell them out for a goal)
 };
 struct NatWorld {
   bool on = false; float m16[16]; float camF[3] = {1, 0, 0}, half[3] = {0, 0, 1};
