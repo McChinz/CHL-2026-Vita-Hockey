@@ -45,10 +45,24 @@ installs over the last. No data pack: the models are inside the APK.
   blocker, pads, stick and body stop it and it rebounds - and a frozen puck goes to a faceoff. The new camera (**Y** /
   tap, the fifth) is on the goalie you shoot at.
 
+## Builds 4 and 5: the whole game
+
+- **Everything from the C++ game**: Quick Play, Be a Pro, Ultimate Franchise, Practice, the league, the menus, the
+  settings, the scorebug and HUD, saves, sound and the soundtrack. The C++ game is built into the app as a native
+  library (`native/`: `ChlGame`, `platform_godot.cpp`) and runs on its own thread, exactly as on Android; Godot draws
+  every frame it makes (its 2D and its 3D) and gives it the pad, the touch screen and the speakers (`scripts/game.gd`).
+- **In a game, the players are Godot's models**: the game works out each skater's and goalie's pose as it always has
+  and writes it down (`natworld.h`); Godot skins the pack's bodies and the gear on the GPU, placed with the game's own
+  camera and lit with its light rig (`scripts/natives.gd`, `nat_skater.gd`, `goalie.gd`, `shaders/kit_native.gdshader`).
+  The rink, the crowd, the shadows, numbers and crests, the rings, the puck and the HUD are still the game's.
+- **Your saves**: with "All files access" allowed (asked the first time), the app uses `/storage/emulated/0/CHL2026/` -
+  the same folder as the C++ app, so careers carry over. Without it, the app keeps its own.
+- The soundtrack, looks and the data pack are inside the APK (`chl/game.pak`, unpacked on the first start).
+
 ## What's next
 
-1. The game itself: the C++ simulation, AI, rules, modes and menus moved over to GDScript.
-2. Numbers and crests on the sweaters, faces with eyes and ears, richer animation.
+1. The rink and the crowd as Godot scenes too (lighting and shadows from Godot).
+2. Faces with each player's own look, richer animation.
 
 ## For changes
 

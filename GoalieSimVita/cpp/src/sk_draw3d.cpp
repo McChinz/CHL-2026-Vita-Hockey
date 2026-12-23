@@ -80,7 +80,7 @@ static void cam3Update() {
       if (gk <= 0) { ge = e2; gt = t2; } else { ge = ge + (e2 - ge) * .12; gt = gt + (t2 - gt) * .2; } }
     gk = clamp(gk + (on ? .05 : -.07), 0, 1);
     if (gk > 0) { double k = gk * gk * (3 - 2 * gk); C3.e = C3.e + (ge - C3.e) * k; t = t + (gt - t) * k; } }
-#ifdef HOST_BUILD
+#if defined(HOST_BUILD) || defined(CHL_GODOT)
   if (const char *cs = getenv("CHL_CAM")) { double v[6]; if (sscanf(cs, "%lf,%lf,%lf,%lf,%lf,%lf", &v[0], &v[1], &v[2], &v[3], &v[4], &v[5]) == 6) { C3.e = {v[0], v[1], v[2]}; t = {v[3], v[4], v[5]}; } }   // tests: a close-up camera
   if (const char *cs = getenv("CHL_CAMSK")) { int i = 0; double dx = 10, dy = -10, dz = 6; sscanf(cs, "%d,%lf,%lf,%lf", &i, &dx, &dy, &dz); auto all = skAll(); if (SK && i < (int)all.size()) { Skater *q = all[i]; C3.e = {q->x + dx, q->y + dy, dz}; t = {q->x, q->y, getenv("CHL_CAMSKZ") ? atof(getenv("CHL_CAMSKZ")) : 3.4}; } }   // tests: close on one skater
   if (const char *cs = getenv("CHL_CAMG")) { int ti = 1; double dx = -14, dy = 0, dz = 4.5, tz = 4, ty = 0, tx = 0; sscanf(cs, "%d,%lf,%lf,%lf,%lf,%lf,%lf", &ti, &dx, &dy, &dz, &tz, &ty, &tx); if (SK) { const Goalie &q = SK->T[ti & 1].g; C3.e = {q.x + dx, q.y + dy, dz}; t = {q.x + tx, q.y + ty, tz}; } }   // tests: on a goalie
