@@ -1517,8 +1517,8 @@ static void sSleeve(V3 sh, V3 el, V3 wr, V3 fwd, V3 side, const Kit &K, double s
 static void natName(char *o, const std::string &nm) { size_t sp = nm.find_last_of(' '); int k = 0;
   for (size_t i = sp == std::string::npos ? 0 : sp + 1; i < nm.size() && k < 11; i++) { char ch = nm[i]; if (ch >= 'a' && ch <= 'z') ch -= 32; if (ch >= 'A' && ch <= 'Z') o[k++] = ch; } o[k] = 0; }
 static Col numLine(const Kit &K) {
-  auto far = [](Col a, Col b) { return std::fabs(lum(a) - lum(b)) > .22 || std::fabs(a.r - b.r) + std::fabs(a.g - b.g) + std::fabs(a.b - b.b) > 230; };
-  return far(K.stripe, K.num) && kitApart(K.stripe, K.jersey) ? K.stripe : far(K.trim, K.num) && kitApart(K.trim, K.jersey) ? K.trim : lum(K.num) > .55 ? hex("#16202e") : shade(K.num, -.5); }
+  auto wellApart = [](Col a, Col b) { return std::fabs(lum(a) - lum(b)) > .22 || std::fabs(a.r - b.r) + std::fabs(a.g - b.g) + std::fabs(a.b - b.b) > 230; };   // (not "far": a macro on some compilers)
+  return wellApart(K.stripe, K.num) && kitApart(K.stripe, K.jersey) ? K.stripe : wellApart(K.trim, K.num) && kitApart(K.trim, K.jersey) ? K.trim : lum(K.num) > .55 ? hex("#16202e") : shade(K.num, -.5); }
 static void drawSkater3_(Skater *p);
 static void drawSkater3(Skater *p) {   // (the Godot app casts the shadows of the players it draws: none from here)
   const bool sh = g_shOn; if (g_natW.on && !g_portrait && SK) g_shOn = false;
