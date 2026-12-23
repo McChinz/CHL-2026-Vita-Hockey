@@ -58,8 +58,14 @@ installs over the last. No data pack: the models are inside the APK.
   game's.
 - **The arena is Godot's too** (build 6, `scripts/nat_arena.gd`): the ice with every line and circle worked out for each
   pixel (sharp however close the camera comes), the sponsors and skate cuts, snow along the boards and the roof's lights
-  in the polish (`shaders/ice_nat.gdshader`); the boards, kick plate, rail, ads, glass and stanchions; the nets; and
-  everything that stands on the ice mirrored under it, the players included.
+  in the polish (`shaders/ice_nat.gdshader`); the boards, kick plate, rail, ads, glass and stanchions; and everything
+  that stands on the ice mirrored under it, the players included.
+- **NHL nets** (build 8): the posts and crossbar one bent steel tube in glossy red paint with the mesh laced round its
+  back; a white steel base frame with the white pad inside it, the top shelf's frame and a padded centre post; flexible
+  pegs; a white skirt inside along the bottom; and the mesh itself - white knotted cord, hanging with a sag and a bow
+  (`shaders/net.gdshaderinc`: its cords worked out for each pixel, a white veil far away). A goal pushes the mesh out
+  where the puck hit and sends a ripple across it, the net jiggles on its pegs, and the water bottle flies off the top
+  and lands on the ice (the game's NetBulge and Bottle).
 - **A 3D crowd**: two bowls of stepped rows with aisles, a walkway, the ribbon board, the suites, the roof's lights and a
   scoreboard, and a few thousand fans in the seats - each its own look (skin, hair, caps, home and road sweaters,
   T-shirts, hoodies) and its own mind (`shaders/fan_nat.gdshader`, posed on the GPU): they follow the puck, clap, lean

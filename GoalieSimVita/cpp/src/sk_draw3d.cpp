@@ -867,7 +867,7 @@ static void drawNetGeo(int side) {
 static void drawNet(int side) {
   const double gx = defendX(side), d = -tdir(side), cy = RK.cy, dp = RK.netD * 1.25;
   if (!g_gpu) drawNetGeo(side);
-  else if (g_natW.on) {}   // (the Godot app draws the nets: only a goal's bulge here)
+  else if (g_natW.on) return;   // (the Godot app draws the nets, their bulge and the water bottle: NatArena)
   else {
     static std::vector<V3c> C[2][3]; static std::vector<ATri> CA[2]; static bool built[2] = {false, false};
     if (!built[side]) { size_t b0 = GB[0].size(), b2 = GB[2].size(), ba = GA.size(); bool kr = g_refl; g_keep = true; g_refl = true; drawNetGeo(side); g_keep = false; g_refl = kr;
@@ -2423,7 +2423,9 @@ void skDraw3D() {
   g_natW.clear(); g_natW.on = g_natOn && g_gpu && SK;   // (the Godot app: the players' poses written down for it, their meshes not built)
   if (g_natW.on) { NatArena &A = g_natW.ar; natV(A.eye, C3.e); const Puck &P = SK->puck; A.puck[0] = (float)P.x; A.puck[1] = (float)P.y; A.puck[2] = (float)(P.bz * VZ);
     const Team &Hm = SK->T[SK->homeTi], &Aw = SK->T[1 - SK->homeTi]; natC(A.home, Hm.col); natC(A.homeS, Hm.stripe); natC(A.away, Aw.col); natC(A.awayS, Aw.stripe);
-    A.phase = (int)SK->phase; A.cel = SK->phase == PH_GOAL && SK->hasCel ? (SK->cel.team == SK->homeTi ? 0 : 1) : -1; A.goalT = (float)SK->goalT; A.hitFl = (float)SK->hitFl; A.empty = SK->drill ? 1 : 0; }
+    A.phase = (int)SK->phase; A.cel = SK->phase == PH_GOAL && SK->hasCel ? (SK->cel.team == SK->homeTi ? 0 : 1) : -1; A.goalT = (float)SK->goalT; A.hitFl = (float)SK->hitFl; A.empty = SK->drill ? 1 : 0;
+    for (int k = 0; k < 2; k++) { const NetBulge &o = SK->nb[k]; A.nb[k][0] = o.on; A.nb[k][1] = (float)o.y; A.nb[k][2] = (float)o.a; A.nb[k][3] = (float)o.t;
+      const Bottle &b = SK->btl[k]; A.bt[k][0] = (float)b.s; A.bt[k][1] = (float)b.x; A.bt[k][2] = (float)b.y; A.bt[k][3] = (float)b.z; A.bt[k][4] = (float)b.a; } }
   { // which size of the people's textures: about 1.5 texels per screen pixel on a jersey
     V3 tc = C3.e + C3.f * 1.0; (void)tc; double dist = std::max(8.0, (double)(C3.e.z / std::max(.15, -(double)C3.f.z))), ppf = C3.F / dist;
     g_plod = ppf > 20 ? 0 : ppf > 13 ? 1 : 2; }

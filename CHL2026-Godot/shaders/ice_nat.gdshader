@@ -112,6 +112,14 @@ void fragment() {
 		float bk = e == 0 ? 0.8 : L - 0.8;
 		for (int s = 0; s < 2; s++) { float sy = s == 0 ? -1.0 : 1.0; lay(P, A, red, aa(seg(p, vec2(gx, CY + sy * 11.0), vec2(bk, CY + sy * 14.0), 0.1))); }
 	}
+	// in the nets: the ice a little shaded under the frame and the mesh (the base's shape: game.h's net)
+	for (int e = 0; e < 2; e++) {
+		float gx = e == 0 ? GL : L - GL, dir = e == 0 ? -1.0 : 1.0;
+		float xq = (p.x - gx) * dir / 3.25, yq = abs(p.y - CY) / 4.1;
+		float f = pow(max(xq, 0.0), 3.2) + pow(yq, 3.2);
+		float sh = step(0.0, xq) * (1.0 - smoothstep(0.72, 1.08, f));
+		P *= 1.0 - 0.13 * sh; 
+	}
 	// the referee's crease
 	lay(P, A, red, aa(max(ring(p, vec2(L * 0.5, 0.7), 9.6, 10.0), 0.7 - p.y)));
 	// THE POLISH: the roof's lights (nat_arena.gd: 8 banks 74 ft up) mirrored where the ice sends them

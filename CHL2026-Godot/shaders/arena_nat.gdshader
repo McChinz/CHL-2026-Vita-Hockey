@@ -12,16 +12,20 @@ render_mode unshaded, cull_disabled, skip_vertex_transform, shadows_disabled, fo
 uniform sampler2D atlas : filter_linear_mipmap_anisotropic, repeat_disable;
 uniform float use_tex = 0.0;
 uniform float mirror = 0.0;
-uniform float kind = 0.0;          // 0 plain, 1 the boards (puck marks and scuffs), 2 the suites' windows, 3 the stands (dimmer the higher)
+uniform float kind = 0.0;          // 0 plain, 1 the boards (puck marks and scuffs), 2 the suites' windows, 3 the stands (dimmer the higher),
+                                   // 4 painted steel (a net's frame: the arena in its clear coat; UV: along the tube, round it -
+                                   // the net laced on round its back), 5 fabric (a net's skirt: its weave and folds)
 uniform float gloss = 0.2;
 uniform vec3 tint = vec3(1.0);
+uniform vec3 shift = vec3(0.0);    // (a net: its jiggle on its pegs after a goal)
+uniform float lace = 0.0;          // (painted steel: the net's lacing round it, a loop every this many ft)
 
 varying vec3 vw;
 varying vec3 vn;
 varying float vD;
 
 void vertex() {
-	vec3 w = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	vec3 w = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz + shift;
 	vn = normalize(mat3(MODEL_MATRIX) * NORMAL);
 	if (mirror > 0.5) w.z = -w.z;
 	vw = w;
@@ -52,8 +56,31 @@ void fragment() {
 		c = mix(vec3(0.035, 0.04, 0.05), mix(glass, vec3(0.85, 0.7, 0.48), on), win);
 	}
 	vec3 n = normalize(vn);
+	if (kind > 4.5 && kind < 5.5) {
+		// fabric: a fine weave, and soft folds where it hangs
+		vec2 q = vec2(w.x + w.y, w.z) * 14.0;
+		float weave = 0.975 + 0.025 * (step(0.5, fract(q.x)) == step(0.5, fract(q.y)) ? 1.0 : 0.0);
+		float fold = 0.95 + 0.05 * sin((w.x * 0.7 + w.y * 1.3) * 2.6 + sin(w.z * 2.0) * 0.8);
+		c *= weave * fold;
+	}
 	vec3 x = mix(c, chl_light_arena(c, n, gloss), COLOR.a);
-	if (kind > 2.5) x *= mix(0.86, 0.64, smoothstep(6.0, 44.0, w.z));
+	if (kind > 3.5 && kind < 4.5) {
+		// painted steel: the arena in its clear coat - the roof's lights looking up, the dark crowd level with it, the
+		// bright ice and boards looking down - strongest at a glancing angle; a tight highlight of the rafters' light
+		vec3 v = normalize(w - chl_e); if (dot(n, v) > 0.0) n = -n;
+		vec3 r = reflect(v, n);
+		vec3 env = mix(vec3(0.10, 0.11, 0.14), vec3(1.0, 0.98, 0.95), smoothstep(0.3, 0.85, r.z)) + vec3(0.62, 0.68, 0.75) * smoothstep(-0.15, -0.6, r.z);
+		float fr = 0.07 + 0.55 * pow(1.0 - abs(dot(n, -v)), 4.0);
+		x = mix(x * 0.92, env, fr) + vec3(1.0) * pow(max(0.0, dot(r, normalize(vec3(-0.35, 0.45, 1.0)))), 60.0) * 0.6;
+		if (lace > 0.0) {
+			// the lacing: the net's edge cord wound round the back of the tube, a loop at every cell
+			float a = sin(6.28318 * UV.y);
+			float s0 = fract(UV.x / lace + UV.y * 0.8);
+			float k = smoothstep(0.2, 0.45, a) * (1.0 - smoothstep(0.08, 0.16, abs(s0 - 0.5)));
+			x = mix(x, chl_light_arena(vec3(0.93, 0.94, 0.95), n, 0.05) * (0.78 + 0.22 * a), k);
+		}
+	}
+	if (kind > 2.5 && kind < 3.5) x *= mix(0.86, 0.64, smoothstep(6.0, 44.0, w.z));
 	x = x * UV2.y + c * UV2.x;
 	if (mirror > 0.5) x = chl_refl(x);
 	ALBEDO = chl_grade(x, vD);

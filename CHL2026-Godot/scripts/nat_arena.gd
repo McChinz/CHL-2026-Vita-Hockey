@@ -32,6 +32,8 @@ const ARENA_SH := preload("res://shaders/arena_nat.gdshader")
 const ALPHA_SH := preload("res://shaders/arena_alpha.gdshader")
 const ICE_SH := preload("res://shaders/ice_nat.gdshader")
 const FAN_SH := preload("res://shaders/fan_nat.gdshader")
+const NET_SH := preload("res://shaders/net_nat.gdshader")
+const NETR_SH := preload("res://shaders/net_refl.gdshader")
 
 # the arena atlas's pictures (tex_uv.h: u0 v0 u1 v1)
 const TA_ADS := Vector4(0.007812, 0.404297, 0.5, 0.486328)
@@ -64,6 +66,7 @@ var fan_mat: ShaderMaterial
 var seat_mat: ShaderMaterial
 var lit_mats := []          # (the materials with the home colour in them)
 var chunks := []
+var nets := []              # (each net: its materials, its bottle, how high its last goal went in)
 var mood := Vector4.ZERO
 var tm := 0.0
 var built := false
@@ -119,6 +122,24 @@ class Geo:
 			for j in sl:
 				var q := [P[i][j], P[i + 1][j], P[i + 1][j + 1], P[i][j + 1]]
 				for k in [0, 1, 2, 0, 2, 3]: vtx(q[k][0], q[k][1], col, Vector2(ao, 0))
+	# a tube along a path (rings at every point; UV: x how far along, y round it - y = 0.25 faces ref's way)
+	func sweep(pts: Array, r: float, sides: int, col: Color, ref: Vector3) -> void:
+		var rings := []; var s := 0.0
+		for i in pts.size():
+			var p: Vector3 = pts[i]
+			if i > 0: s += p.distance_to(pts[i - 1])
+			var t: Vector3 = ((pts[mini(i + 1, pts.size() - 1)] as Vector3) - (pts[maxi(i - 1, 0)] as Vector3)).normalized()
+			var b := (ref - t * ref.dot(t)); if b.length() < 1e-4: b = t.cross(Vector3(1, 0, 0) if absf(t.x) < 0.9 else Vector3(0, 1, 0))
+			b = b.normalized(); var nn := b.cross(t).normalized()
+			var ring := []
+			for k in sides + 1:
+				var th := TAU * k / sides; var o := nn * cos(th) + b * sin(th)
+				ring.append([p + o * r, o, Vector2(s, float(k) / sides)])
+			rings.append(ring)
+		for i in pts.size() - 1:
+			for k in sides:
+				var q := [rings[i][k], rings[i + 1][k], rings[i + 1][k + 1], rings[i][k + 1]]
+				for j in [0, 1, 2, 0, 2, 3]: vtx(q[j][0], q[j][1], col, q[j][2])
 	func mesh() -> ArrayMesh:
 		var a := []; a.resize(Mesh.ARRAY_MAX)
 		a[Mesh.ARRAY_VERTEX] = v; a[Mesh.ARRAY_NORMAL] = n; a[Mesh.ARRAY_COLOR] = c; a[Mesh.ARRAY_TEX_UV] = uv; a[Mesh.ARRAY_TEX_UV2] = uv2
@@ -140,6 +161,7 @@ func _put(g: Geo, m: ShaderMaterial, mirrored := false, prio := 0) -> MeshInstan
 	if mirrored:   # (its reflection under the ice: the same mesh, drawn upside down below it)
 		var r := MeshInstance3D.new(); r.mesh = mi.mesh; var rm: ShaderMaterial = m.duplicate(); rm.set_shader_parameter("mirror", 1.0)
 		r.material_override = rm; r.custom_aabb = BIG; r.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; add_child(r)
+		m.set_meta("mirror_mat", rm)
 	return mi
 
 # ---------------------------------------------------------------- the rink's outline (sk_draw3d.cpp rinkOutline)
@@ -193,7 +215,7 @@ func _ice() -> void:
 		g.tri(c, Vector3(a.x, a.y, 0), Vector3(b.x, b.y, 0), ZUP, Color.WHITE)
 	_put(g, _mat(ICE_SH, {"use_tex": 1.0 if atlas else 0.0, "scratch": scratch}), false, -128)
 	# under it, the floor the reflections stand on (sk_draw3d.cpp: a light grey-blue, well down)
-	var f := Geo.new(); f.quad(Vector3(-40, -40, -16), Vector3(L + 40, -40, -16), Vector3(L + 40, WD + 40, -16), Vector3(-40, WD + 40, -16), ZUP, hexc("#bccbdb", 0.0))
+	var f := Geo.new(); f.quad(Vector3(-1500, -1500, -16), Vector3(L + 1500, -1500, -16), Vector3(L + 1500, WD + 1500, -16), Vector3(-1500, WD + 1500, -16), ZUP, hexc("#bccbdb", 0.0))   # (wide: a low camera looks a long way under the ice)
 	_put(f, _mat(ARENA_SH))
 
 func _boards() -> void:
@@ -235,13 +257,19 @@ func _boards() -> void:
 	_put(gl, _mat(ALPHA_SH, {"kind": 0.0}), false, -126)
 	_put(st, _mat(ALPHA_SH, {"kind": 2.0}), false, -126)
 
-# a net (sk_draw3d.cpp drawNetGeo): red posts and crossbar, a deep rounded base frame wrapped in white padding, a
-# shallow top shelf, one padded support down the back, a water bottle on the shelf, the mesh right up to the posts
+# a net, the way an NHL one is built (the game's own size and shape: sk_draw3d.cpp drawNetGeo): the posts and crossbar
+# one bent steel tube painted red, with the mesh laced round them; a white steel base frame and, inside it, the
+# white pad; the top shelf's white frame and a padded centre post down the back; the mesh - white knotted cord,
+# hanging (net_nat.gdshader) - from the pad up to the top shelf and across the roof; a white skirt inside along the
+# bottom; flexible pegs under the posts; a water bottle on top (it flies off when a goal goes in). The mesh gives where
+# a goal hits it and the net jiggles on its pegs (update: the game's NetBulge); all but the mesh mirrored in the ice.
+const CELL := 0.33          # the mesh's cells (ft: real ones are 2.5 in; this rink is a third bigger than life)
+
 func _net(side: int) -> void:
 	var gx := GL if side == 0 else L - GL; var d := -1.0 if side == 0 else 1.0
 	var hw := POST; var h := (PZ + 0.2) * VZ; var dp := NETD * 1.25; var r := 0.2
-	var red := hexc("#d42020"); var white := hexc("#eef2f7"); var padc := hexc("#e7ebf1")
-	var g := Geo.new(); var mesh := Geo.new(); const N := 28
+	var red := hexc("#d21f26"); var white := hexc("#eef1f5"); var padc := hexc("#e9edf2")
+	var g := Geo.new(); var steel := Geo.new(); var lacing := Geo.new(); var skirt := Geo.new(); var mesh := Geo.new(); const N := 28
 	var se := func(x: float) -> float: return signf(x) * pow(absf(x), 2.0 / 3.2)
 	var base := []; var top := []; var bn := []
 	for i in N + 1:
@@ -250,43 +278,117 @@ func _net(side: int) -> void:
 		var sy: float = -1.0 if i == 0 else (1.0 if i == N else se.call(sin(a)))
 		base.append(Vector3(gx + d * dp * cx, CY + sy * hw, 0.3)); top.append(Vector3(gx + d * dp * 0.46 * cx, CY + sy * hw, h - 0.05))
 	for i in N + 1:
-		var tg: Vector3 = base[mini(N, i + 1)] - base[maxi(0, i - 1)]; var o := tg.cross(Vector3(0, 0, 1)).normalized()
+		var tg: Vector3 = base[mini(N, i + 1)] - base[maxi(0, i - 1)]; var o := tg.cross(ZUP).normalized()
 		if o.dot(Vector3(d, 0, 0) + Vector3(0, base[i].y - CY, 0) * 0.2) < 0: o = -o
 		bn.append(o)
-	# the padded base: a soft white cushion following the frame on the ice
+	var into := Vector3(d, 0, 0)
+	# the posts and crossbar: one tube, bent round at the top corners, the mesh laced round its back
+	var R := 0.38; var fp := [Vector3(gx, CY - hw, -0.05), Vector3(gx, CY - hw, h - R)]
+	for k in range(1, 7):
+		var a := PI - PI / 2 * k / 6.0; fp.append(Vector3(gx, CY - hw + R + R * cos(a), h - R + R * sin(a)))
+	fp.append(Vector3(gx, CY + hw - R, h))
+	for k in range(1, 7):
+		var a := PI / 2 - PI / 2 * k / 6.0; fp.append(Vector3(gx, CY + hw - R + R * cos(a), h - R + R * sin(a)))
+	fp.append(Vector3(gx, CY + hw, -0.05))
+	lacing.sweep(fp, r, 12, red, into)
+	# the base frame (white steel, round the back on the ice) with the white pad inside it
+	var bp := []
+	for i in N + 1: bp.append((base[i] as Vector3) + (bn[i] as Vector3) * 0.22 + Vector3(0, 0, -0.17))
+	steel.sweep(bp, 0.13, 8, white, ZUP)
 	var rings := []
 	for i in N + 1:
-		var c0: Vector3 = base[i] + Vector3(0, 0, -0.02); var ring := []
+		var c0: Vector3 = base[i] + (bn[i] as Vector3) * -0.06 + Vector3(0, 0, -0.03); var ring := []
 		for k in 9:
 			var th := TAU * k / 8.0; var cs := cos(th); var sn := sin(th)
 			var sx := signf(cs) * pow(absf(cs), 0.7); var sz := signf(sn) * pow(absf(sn), 0.7)
-			ring.append([c0 + (bn[i] as Vector3) * (0.36 * sx) + Vector3(0, 0, 0.32 * sz), ((bn[i] as Vector3) * cs + Vector3(0, 0, sn)).normalized()])
+			ring.append([c0 + (bn[i] as Vector3) * (0.34 * sx) + Vector3(0, 0, 0.32 * sz), ((bn[i] as Vector3) * cs + Vector3(0, 0, sn)).normalized()])
 		rings.append(ring)
 	for i in N:
 		for k in 8:
 			var q := [rings[i][k], rings[i + 1][k], rings[i + 1][k + 1], rings[i][k + 1]]
 			for j in [0, 1, 2, 0, 2, 3]: g.vtx(q[j][0], q[j][1], padc, Vector2(1, 0))
-	for i in N: g.tube(top[i], top[i + 1], 0.11, 0.11, 6, white)      # the top shelf
-	var tc: Vector3 = top[N / 2]; var bc: Vector3 = base[N / 2] + Vector3(-d * 0.3, 0, 0.2)
-	g.tube(tc, bc, 0.3, 0.3, 8, white); g.ell(tc, Vector3(0.3, 0.3, 0.3), 4, 8, white)   # the support
-	var wb: Vector3 = top[N / 2 - 6] + Vector3(-d * 0.4, 0, 0.25)                       # a water bottle
-	var fr := Transform3D(Basis(Vector3(0, 0, 1), PI / 2 + 0.3), wb)
-	g.box(fr, Vector3(0.5, 0.18, 0.18), hexc("#dc2626")); g.box(fr * Transform3D(Basis.IDENTITY, Vector3(0.52, 0, 0)), Vector3(0.08, 0.1, 0.1), white)
-	var pl := Vector3(gx, CY - hw, 0); var pr := Vector3(gx, CY + hw, 0)
-	g.tube(pl, pl + Vector3(0, 0, h), r, r, 10, red); g.tube(pr, pr + Vector3(0, 0, h), r, r, 10, red)
-	g.tube(pl + Vector3(0, 0, h), pr + Vector3(0, 0, h), r, r, 10, red)
-	g.ell(pl + Vector3(0, 0, h), Vector3(r, r, r), 4, 10, red); g.ell(pr + Vector3(0, 0, h), Vector3(r, r, r), 4, 10, red)
-	for p in [pl, pr]: g.ell(p + Vector3(0, 0, 0.5), Vector3(0.3, 0.3, 0.1), 3, 8, white)
-	# the mesh: the back and sides from the base up to the top shelf, the roof from the crossbar back to it (UV: cords)
-	var mc := Color(236 / 255.0, 240 / 255.0, 246 / 255.0, 0.2)
+	# the top shelf's frame, and the centre post down the back (padded low down)
+	var tp := []
+	for i in N + 1: tp.append((top[i] as Vector3) + Vector3(0, 0, 0.02))
+	steel.sweep(tp, 0.12, 8, white, ZUP)
+	var tc: Vector3 = top[N / 2]; var bc: Vector3 = base[N / 2] + Vector3(-d * 0.25, 0, -0.1)
+	steel.sweep([tc, bc], 0.13, 8, white, ZUP)
+	g.tube(bc + (tc - bc) * 0.04, bc + (tc - bc) * 0.42, 0.25, 0.23, 10, padc); g.ell(bc + (tc - bc) * 0.42, Vector3(0.23, 0.23, 0.12), 3, 10, padc)
+	# the pegs under the posts
+	for p in [Vector3(gx, CY - hw, 0), Vector3(gx, CY + hw, 0)]:
+		g.tube(p + Vector3(0, 0, 0.0), p + Vector3(0, 0, 0.42), 0.24, 0.23, 10, white); g.ell(p + Vector3(0, 0, 0.42), Vector3(0.23, 0.23, 0.05), 2, 10, white)
+	# the skirt: white fabric inside along the bottom of the back and sides
+	for i in range(1, N - 1):
+		var vt := (1.45 - 0.3) / (h - 0.35)
+		var a0: Vector3 = (base[i] as Vector3).lerp(top[i], vt) - (bn[i] as Vector3) * 0.12; var a1: Vector3 = (base[i + 1] as Vector3).lerp(top[i + 1], vt) - (bn[i + 1] as Vector3) * 0.12
+		var b0: Vector3 = (base[i] as Vector3) - (bn[i] as Vector3) * 0.3 + Vector3(0, 0, 0.02); var b1: Vector3 = (base[i + 1] as Vector3) - (bn[i + 1] as Vector3) * 0.3 + Vector3(0, 0, 0.02)
+		skirt.quad(b0, b1, a1, a0, -(bn[i] as Vector3), hexc("#f1f3f6"))
+	# THE MESH: from the pad up to the top shelf (bowing out, hanging a little) and across the roof (sagging); UV: its
+	# cells, UV2: where it's tied to the frame; COLOR.a: how much light gets in
+	const V := 8
+	var arcb := [0.0]; var arct := [0.0]
 	for i in N:
-		var a0: Vector3 = base[i] + Vector3(0, 0, 0.3); var a1: Vector3 = base[i + 1] + Vector3(0, 0, 0.3)
-		var nn: Vector3 = bn[i]
-		mesh.quad(a0, a1, top[i + 1], top[i], nn, mc, PackedVector2Array([Vector2(i, 0), Vector2(i + 1, 0), Vector2(i + 1, 10), Vector2(i, 10)]))
-		var c0 := Vector3(gx, top[i].y, h); var c1 := Vector3(gx, top[i + 1].y, h)
-		mesh.quad(c0, c1, top[i + 1], top[i], ZUP, mc, PackedVector2Array([Vector2(i, 0), Vector2(i + 1, 0), Vector2(i + 1, 4), Vector2(i, 4)]))
-	_put(g, _mat(ARENA_SH, {"gloss": 0.5}), true)
-	_put(mesh, _mat(ALPHA_SH, {"kind": 1.0, "cord": 0.07}), false, -126)
+		arcb.append(arcb[i] + (base[i + 1] as Vector3).distance_to(base[i])); arct.append(arct[i] + (top[i + 1] as Vector3).distance_to(top[i]))
+	var wall := []   # [i][v] = [position, uv]
+	for i in N + 1:
+		var col := []; var u := float(i) / N
+		for v in V + 1:
+			var t := float(v) / V
+			var p: Vector3 = ((base[i] as Vector3) + Vector3(0, 0, 0.3)).lerp(top[i], t)
+			var hold := smoothstep(0.0, 0.2, u) * smoothstep(1.0, 0.8, u)
+			p += (bn[i] as Vector3) * (0.13 * sin(PI * t) * hold) + Vector3(0, 0, -0.05 * sin(PI * t) * hold)
+			var su: float = lerpf(arcb[i], arct[i], t) / CELL; var sv := t * ((base[i] as Vector3) + Vector3(0, 0, 0.3)).distance_to(top[i]) / CELL
+			col.append([p, Vector2(su, sv), Vector2(t, u), lerpf(0.55, 1.0, t)])
+		wall.append(col)
+	for i in N:
+		for v in V:
+			var q := [wall[i][v], wall[i + 1][v], wall[i + 1][v + 1], wall[i][v + 1]]
+			var nn: Vector3 = ((bn[i] as Vector3) + (bn[i + 1] as Vector3)).normalized()
+			for j in [0, 1, 2, 0, 2, 3]:
+				mesh.e2 = q[j][2]; mesh.vtx(q[j][0], nn, Color(1, 1, 1, q[j][3]), q[j][1])
+	const RV := 4
+	var roof := []
+	for i in N + 1:
+		var col := []; var u := float(i) / N
+		for v in RV + 1:
+			var t := float(v) / RV
+			var c0 := Vector3(gx, (top[i] as Vector3).y, h); var p: Vector3 = c0.lerp(top[i], t)
+			p.z -= 0.15 * sin(PI * t) * pow(sin(PI * u), 0.6)
+			col.append([p, Vector2(p.y / CELL, absf(p.x - gx) / CELL), Vector2(t, u), 0.95])
+		roof.append(col)
+	for i in N:
+		for v in RV:
+			var q := [roof[i][v], roof[i + 1][v], roof[i + 1][v + 1], roof[i][v + 1]]
+			for j in [0, 1, 2, 0, 2, 3]:
+				mesh.e2 = q[j][2]; mesh.vtx(q[j][0], ZUP, Color(1, 1, 1, q[j][3]), q[j][1])
+	var ms := {"cord": 0.075}
+	var fr := []; var nm := []
+	var m0 := _mat(ARENA_SH, {"gloss": 0.35}); fr.append(m0); _put(g, m0, true)
+	var m1 := _mat(ARENA_SH, {"kind": 4.0, "gloss": 0.4}); fr.append(m1); _put(steel, m1, true)
+	var m2 := _mat(ARENA_SH, {"kind": 4.0, "gloss": 0.5, "lace": CELL}); fr.append(m2); _put(lacing, m2, true)
+	var m3 := _mat(ARENA_SH, {"kind": 5.0, "gloss": 0.05}); fr.append(m3); _put(skirt, m3, true)
+	var m4 := _mat(NET_SH, ms); nm.append(m4); var mmi := _put(mesh, m4, false, -126)
+	var m5 := _mat(NETR_SH, ms); nm.append(m5); var rmi := MeshInstance3D.new(); rmi.mesh = mmi.mesh   # (the mesh in the ice)
+	rmi.material_override = m5; rmi.custom_aabb = BIG; rmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; add_child(rmi)
+	var mirrors := []   # (the frame in the ice: it jiggles too)
+	for m in fr: mirrors.append(m.get_meta("mirror_mat"))
+	# the water bottle, on the top shelf
+	var bg := Geo.new(); bottle_geo(bg)
+	var bmi := MeshInstance3D.new(); bmi.mesh = bg.mesh(); bmi.material_override = _mat(ARENA_SH, {"gloss": 0.8}); bmi.custom_aabb = BIG
+	bmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; add_child(bmi)
+	var shelf := Transform3D(Basis(ZUP, PI / 2 + 0.3), (top[N / 2 - 6] as Vector3) + Vector3(-d * 0.4, 0, 0.22))
+	bmi.transform = shelf
+	nets.append({"d": d, "h": h, "frame": fr + mirrors, "mesh": nm, "bottle": bmi, "shelf": shelf, "hz": 1.6, "t": 0.0})
+
+# a squeeze bottle lying on its side (along x): see-through blue plastic, a white cap and its spout
+static func bottle_geo(g: Geo) -> void:
+	var plastic := hexc("#bcd5f2"); var cap := hexc("#f4f6f8")
+	g.tube(Vector3(-0.42, 0, 0), Vector3(0.3, 0, 0), 0.17, 0.17, 10, plastic)
+	g.ell(Vector3(-0.42, 0, 0), Vector3(0.04, 0.17, 0.17), 2, 10, plastic)
+	g.tube(Vector3(0.3, 0, 0), Vector3(0.42, 0, 0), 0.17, 0.12, 10, cap)
+	g.tube(Vector3(0.42, 0, 0), Vector3(0.52, 0, 0), 0.12, 0.11, 10, cap)
+	g.tube(Vector3(0.52, 0, 0), Vector3(0.63, 0, 0), 0.04, 0.03, 6, cap)
+	g.tube(Vector3(-0.2, 0, 0), Vector3(0.05, 0, 0), 0.172, 0.172, 10, hexc("#1e3a8a"))   # (a label)
 
 # the stands: two bowls of stepped rows (a tread and a riser each), aisles with their steps, the ledge behind the
 # glass, the wall behind the benches, the ribbon board and the upper deck's front, the suites, the walls to the roof
@@ -582,6 +684,26 @@ func update(a: PackedFloat32Array, o: int, M: Projection, dt: float) -> void:
 	tm += dt
 	fan_mat.set_shader_parameter("mood", mood); fan_mat.set_shader_parameter("t", tm); fan_mat.set_shader_parameter("puck", pk)
 	fan_mat.set_shader_parameter("pose", pose)
+	# the nets: a goal pushes the mesh out where it hit (as high as the puck was) and the net jiggles on its pegs; the
+	# water bottle flies off and lands on the ice
+	if a.size() >= o + 42 and nets.size() == 2:
+		for k in 2:
+			var nt: Dictionary = nets[k]; var q := o + 24 + k * 4
+			var on := a[q] > 0.5; var na := a[q + 2]; var t := a[q + 3]
+			if on and (not nt.get("on", false) or t < nt.t): nt.hz = clampf(pk.z, 0.8, nt.h - 0.8)
+			if on or nt.get("on", false):
+				var W := 0.0; var rip := 0.0; var j := 0.0
+				if on:
+					var kk := na * exp(-3.2 * t); W = minf(1.5, kk * (0.62 + 0.38 * cos(t * 20.0))); rip = 0.22 * na * exp(-2.2 * t); j = na * 0.18 * exp(-5.0 * t) * sin(t * 30.0)
+				var bv := Vector4(W, CY + a[q + 1], nt.hz, t); var sh := Vector3(nt.d * j * 0.22, 0, 0)
+				for m in nt.mesh:
+					(m as ShaderMaterial).set_shader_parameter("bulge", bv); (m as ShaderMaterial).set_shader_parameter("ripple", rip); (m as ShaderMaterial).set_shader_parameter("shift", sh)
+				for m in nt.frame: (m as ShaderMaterial).set_shader_parameter("shift", sh)
+			nt.on = on; nt.t = t
+			var b := o + 32 + k * 5; var bs := int(a[b] + 0.5); var bm: MeshInstance3D = nt.bottle; var spin := a[b + 4]
+			if bs == 0: bm.transform = nt.shelf
+			elif bs == 1: bm.transform = Transform3D(Basis(ZUP, spin * 0.35) * Basis(Vector3(0, 1, 0), spin), Vector3(a[b + 1], a[b + 2], a[b + 3] + 0.2))
+			else: bm.transform = Transform3D(Basis(ZUP, spin), Vector3(a[b + 1], a[b + 2], 0.17))
 	if empty != _empty:
 		_empty = empty
 		for ch in chunks:

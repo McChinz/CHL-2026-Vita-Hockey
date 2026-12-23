@@ -1,6 +1,7 @@
 # Tests: the arena (nat_arena.gd) on its own, from the game's camera - no game running.
 #   godot --path . res://tests/arena_test.tscn -- cam=EX,EY,EZ,TX,TY,TZ shot=OUT.png [zoom=K] [t=SECONDS] [cel=0|1] [phase=N]
-#                                                 [hit=K] [pose=N] [empty=1] [puck=X,Y]
+#                                                 [hit=K] [pose=N] [empty=1] [puck=X,Y[,Z]] [net=SECONDS] [bottle=X,Y,Z]
+# net: a goal in the far net that long ago (its bulge); bottle: its water bottle in the air there
 # cam: the eye and what it looks at, in the game's feet (the broadcast camera sits about 38 ft behind the play, 26 up).
 extends Node3D
 
@@ -16,6 +17,8 @@ var phase := 3
 var hit := 0.0
 var empty := 0
 var puck := Vector3(100, 42.5, 0)
+var net_t := -1.0
+var bottle := Vector3.ZERO
 var _n := 0
 
 func _ready() -> void:
@@ -32,7 +35,9 @@ func _ready() -> void:
 			"phase": phase = int(v[0])
 			"hit": hit = float(v[0])
 			"empty": empty = int(v[0])
-			"puck": puck = Vector3(float(v[0]), float(v[1]), 0)
+			"puck": puck = Vector3(float(v[0]), float(v[1]), float(v[2]) if v.size() > 2 else 0.0)
+			"net": net_t = float(v[0])
+			"bottle": bottle = Vector3(float(v[0]), float(v[1]), float(v[2]))
 	var cam := Camera3D.new(); add_child(cam); cam.current = true
 	arena = NatArena.new(); arena.data_dir = OS.get_user_data_dir() + "/data/"; add_child(arena)
 	for a in OS.get_cmdline_user_args():
@@ -58,6 +63,12 @@ func _process(_dt: float) -> void:
 	_n += 1
 	var M := clip(); RenderingServer.global_shader_parameter_set("chl_m", M)
 	var a := PackedFloat32Array([eye.x, eye.y, eye.z, puck.x, puck.y, puck.z, 0.145, 0.388, 0.922, 0.973, 0.98, 0.988, 0.863, 0.149, 0.149, 0.973, 0.98, 0.988, phase, cel, 0, hit, empty, 0])
+	# (the nets: a bulge in the far one, net_t after the goal; its bottle flying)
+	var nt := net_t + t_end * minf(_n, 4) / 4.0 - t_end
+	a.append_array([0, 0, 0, 0, 1 if net_t >= 0 else 0, 1.5, 2.0, maxf(nt, 0.0)])
+	a.append_array([0, 0, 0, 0, 0])
+	if bottle.x > 0: a.append_array([1, bottle.x, bottle.y, bottle.z, 2.3])
+	else: a.append_array([0, 0, 0, 0, 0])
 	# (the mood eases in: run the clock to t in steps, the last frames drawn)
 	var dt := t_end / 4.0 if _n <= 4 else 0.0
 	arena.update(a, 0, M, dt)
