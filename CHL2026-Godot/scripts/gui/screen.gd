@@ -7,6 +7,8 @@ class_name GuiScreen
 var gui: Node                 # (gui.gd: sends what's pressed to the game)
 var d := {}
 var back_id := ""
+var l_id := ""                # (what L and R send: turning a page)
+var r_id := ""
 var x_for := {}               # tile id -> the id X sends for it
 var first: Control            # (where the focus starts)
 var _anim := []               # (what settles in, in order)

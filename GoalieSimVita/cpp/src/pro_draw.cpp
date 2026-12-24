@@ -1587,12 +1587,43 @@ bool proTap(const std::string &id) {
   if (id == "nav:main") { screen = "main"; return true; }
   return false;
 }
-#undef C
-
 // ---------------------------------------------------------------- the Godot app's screens (gui.h)
 // the ones it draws: the career files (more as they move over)
-bool proGuiOwns() { return screen == "proslots" && !phOn && phApp < 0; }
+bool proGuiOwns() {
+  if (screen == "proslots") return !phOn && phApp < 0;
+  if (!CR || C.phase == "retired" || pickOpt >= 0) return false;
+  if (screen == "main") return phOn && phApp < 0 && aptOv.empty() && aptReady();   // the phone's home screen
+  return phApp >= 0 && screen == "sched";                                             // its apps, as they move over
+}
+// behind the phone: the apartment, as you left it (Godot softens it)
+void proGuiBackdrop() { if (screen != "proslots" && CR && aptReady()) aptDraw(); }
 void proGui(J &o) {
+  if (screen != "proslots" && CR) {
+    o["bg"] = "apt"; o["cash"] = "$" + fmtN(C.money); o["xp"] = fmtN(C.xp) + " XP"; o["nm"] = upper(C.nm); o["ovr"] = proOvr();
+    o["jc"] = teamCol(C.me); o["js"] = teamStr(C.me); o["team"] = upper(C.L[C.me].n);
+    std::string msg = now() - aptToastT < 3200 ? aptToast : !C.wkMsg.empty() ? C.wkMsg : !C.injMsg.empty() ? C.injMsg : proMsg; if (!msg.empty()) { o["toast"] = msg; o["toastT"] = now() - aptToastT < 3200 ? aptToastT : 0.0; }
+  }
+  if (screen == "main") {
+    o["next"] = C.phase == "over" ? std::string("OFF-SEASON: THE DOOR STARTS NEXT SEASON") : C.need ? std::string("CONTRACT EXPIRED: SEE GM CONNECT") : offDay() ? std::string("OFF DAY  |  TRAIN OR REST") : userHurt() ? "INJURED  |  OUT " + istr(youMe()->inj) : (proAway() ? "NEXT: AT " : "NEXT: VS ") + upper(C.L[C.opp].n);
+    J &A = o["apps"]; A = J::arr();
+    for (int i = 0; i < NAPPS; i++) { J q = J::obj(); q["id"] = "app:" + istr(i); q["n"] = APPS[i].n; q["c0"] = APPS[i].c0; q["c1"] = APPS[i].c1; q["k"] = i;
+      int b = appBadge(i); if (b) q["badge"] = b < 0 ? std::string("!") : istr(b); if (i == 3) q["dim"] = !canTrain(); A.push(q); }
+    o["last"] = "app:" + istr(phLast);
+    return; }
+  if (screen == "sched") {
+    PTeam &r = C.L[C.me]; o["rec"] = istr(r.w) + "-" + istr(r.l);
+    int per = 20, pages = (PRO_GAMES + per - 1) / per; if (schedPg < 0) schedPg = std::min(pages - 1, C.day / per); schedPg = std::max(0, std::min(pages - 1, schedPg));
+    o["pg"] = schedPg; o["pages"] = pages;
+    std::map<int, const PHist *> res; for (auto &h : C.hist) if (!h.po) res[h.d] = &h;
+    J &R = o["rows"]; R = J::arr();
+    for (int k = 0; k < per; k++) { int d = schedPg * per + k; if (d >= (int)C.sched.size()) break; int op = C.sched[d]; J q = J::obj();
+      int gi = -1; for (size_t i = 0; i < C.cal.size(); i++) if (C.cal[i] == d) gi = (int)i;
+      q["g"] = d + 1; q["date"] = gi >= 0 ? calDate(gi) : std::string(); q["opp"] = upper(C.L[op].n); q["ab"] = C.L[op].ab; q["oc"] = teamCol(op); q["os"] = teamStr(op);
+      q["next"] = d == C.day && C.phase == "reg";
+      auto it = res.find(d); if (it != res.end()) { const PHist &h = *it->second; q["res"] = (h.w ? "W " : "L ") + istr(h.hs) + "-" + istr(h.as); q["w"] = h.w;
+        q["me"] = h.ln && !h.dnp ? istr(h.g) + "G " + istr(h.a) + "A" : h.dnp ? std::string("DNP") : std::string(); }
+      R.push(q); }
+    return; }
   if (screen == "proslots") {
     J &S = o["slots"]; S = J::arr();
     for (int i = 0; i < 3; i++) { ProSlotInfo s = proSlotInfo(i); J e = J::obj(); e["i"] = i; e["on"] = s.on;
@@ -1602,3 +1633,5 @@ void proGui(J &o) {
     if (proHofCareers) o["hof"] = "HALL OF FAME: " + istr(proHofCareers) + (proHofCareers == 1 ? " CAREER" : " CAREERS") + " COMPLETE  |  MOST TITLES " + istr(proHofBest);
   }
 }
+#undef C
+

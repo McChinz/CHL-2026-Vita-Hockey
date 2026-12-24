@@ -62,7 +62,8 @@ func resize(sz: Vector2i) -> void:
 
 # each frame: in a game or not; the camera (its eye and the way it looks, the game's feet); what it's on (feet ahead
 # of it along its view; < 0 nothing)
-func frame(in_game: bool, focus: float, dt: float) -> void:
+func frame(in_game: bool, focus: float, dt: float, soft := 0.0) -> void:
+	mat.set_shader_parameter("soft", soft)
 	if in_game != on:
 		on = in_game; mat.set_shader_parameter("on", 1.0 if on else 0.0)
 		for v in vps + [glow_vp]: (v as SubViewport).render_target_update_mode = SubViewport.UPDATE_ALWAYS if on else SubViewport.UPDATE_DISABLED

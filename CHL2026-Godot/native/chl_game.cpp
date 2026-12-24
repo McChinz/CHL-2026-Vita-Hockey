@@ -163,18 +163,19 @@ bool ChlGame::draw_frame() {
   { const float gw = 960 * vScale, gh = 544 * vScale; (void)gh;
     rs->canvas_item_add_rect(back, Rect2(-vOx / vScale - 4, -vOy / vScale - 4, vW / vScale + 8, vH / vScale + 8), Color(0, 0, 0, 1));
     rs->canvas_item_add_rect(back, Rect2(0, 0, 960, 544), col(fr.clear | 0xff000000u)); (void)gw; }
-  bool seen3d = false; int n2 = 0, n3 = 0, order = 0; size_t dyn = 0;
+  bool seen3d = false, front2 = false; int n2 = 0, n3 = 0, order = 0; size_t dyn = 0;   // (front2: the rest of the 2D goes over the Godot app's menus - gui.h)
   { static const char *dc = getenv("CHL_DUMPCMD"); if (dc && nFrames == (uint64_t)atoi(dc)) for (const chlb::Cmd &c : fr.cmd) {   // (tests: what a frame drew)
       float zmin = 1e9, zmax = -1e9; for (uint32_t i = 0; i < c.n; i++) { const V3c &q = fr.v[c.first + i]; zmin = std::min(zmin, q.z); zmax = std::max(zmax, q.z); }
       UtilityFunctions::print("cmd kind ", c.kind, " mode ", c.mode, " tex ", c.tex, " n ", (int64_t)c.n, " z ", zmin, "..", zmax, " m0 ", c.m[0], " m5 ", c.m[5], " m10 ", c.m[10], " m14 ", c.m[14], " clip ", c.clip[2]); } }
   for (const chlb::Cmd &c : fr.cmd) {
     if (c.kind == 0) {
-      RID item = seen3d || !fr.gui.empty() ? front : back; const int n = (int)c.n; if (n < 3) continue;   // (over the Godot app's menu screens, all of it: gui.h)
+      RID item = seen3d || front2 ? front : back; const int n = (int)c.n; if (n < 3) continue;
       Array a = arrays(&fr.v[c.first], n, true);
       PackedInt32Array idx; idx.resize(n); int32_t *iw = idx.ptrw(); for (int i = 0; i < n; i++) iw[i] = i;
       RID t = c.tex == -2 ? fontTex : (c.tex >= 0 ? tex[c.tex] : RID());
       rs->canvas_item_add_triangle_array(item, idx, a[Mesh::ARRAY_VERTEX], a[Mesh::ARRAY_COLOR], a[Mesh::ARRAY_TEX_UV], PackedInt32Array(), PackedFloat32Array(), t);
       n2++; }
+    else if (c.kind == 4) front2 = true;
     else if (c.kind == 1) { seen3d = true; if (dyn >= pool.size()) pool.push_back(makeSlot()); draw3d(c, fr, pool[dyn++], order++); n3++; }
     else if (c.kind == 2) { seen3d = true; auto it = statics.find(c.key);
       if (it == statics.end()) { if (c.n == 0) continue; it = statics.emplace(c.key, makeSlot()).first; }

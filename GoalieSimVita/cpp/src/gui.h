@@ -9,6 +9,8 @@ struct J;
 
 extern bool g_guiOn;               // the Godot app is drawing the menus it knows (set as it starts)
 extern std::string g_guiJson;      // this frame's screen for it (empty: the game drew it)
+extern void (*g_guiFront)();       // (the Godot app: what the game draws after this goes over its menus - what came
+                                   // before, the 3D and any picture behind a screen, under them)
 bool guiOwns();                    // the screen on now is one the Godot app draws
 void guiFrame();                   // (drawMenu, on those screens) describe it into g_guiJson
 void guiPush(const std::string &key, const std::string &id);   // pressed in Godot (any thread): key = the screen it was on
@@ -16,4 +18,4 @@ void guiDrain();                   // (menuPad, the game's thread) do what was p
 
 // each mode's own screens (ut_draw.cpp, pro_draw.cpp): true if it's one of theirs that Godot draws; o: its details
 bool utGuiOwns(); void utGui(J &o);
-bool proGuiOwns(); void proGui(J &o);
+bool proGuiOwns(); void proGui(J &o); void proGuiBackdrop();   // (behind Be a Pro's: the apartment)

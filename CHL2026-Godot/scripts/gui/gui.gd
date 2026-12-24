@@ -9,6 +9,8 @@ extends Control
 const SCREENS := {
 	"ut|utslots": preload("res://scripts/gui/screens/files.gd"),
 	"pro|proslots": preload("res://scripts/gui/screens/files.gd"),
+	"pro|main": preload("res://scripts/gui/screens/pro_phone.gd"),
+	"pro|sched": preload("res://scripts/gui/screens/pro_sched.gd"),
 	"ut|main": preload("res://scripts/gui/screens/ut_hub.gd"),
 	"ut|utopp": preload("res://scripts/gui/screens/ut_opp.gd"),
 	"ut|utpacks": preload("res://scripts/gui/screens/ut_shop.gd"),
@@ -27,6 +29,7 @@ var _key := ""
 var _body := ""                 # (the description without its toast and question: a change there rebuilds the screen)
 var _toastT := -1.0
 var on := false                 # a screen of ours is up (game.gd: the arena goes behind it)
+var bg := ""                    # what's behind it: "" the arena, "apt" the game's own 3D (the Be a Pro apartment)
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE; set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -49,8 +52,9 @@ func frame(s: String) -> void:
 		return
 	if s == _json: return
 	_json = s; var p: Variant = JSON.parse_string(s)
-	if typeof(p) != TYPE_DICTIONARY: return
-	var d: Dictionary = p; var key := String(d.get("key", ""))
+	if typeof(p) != TYPE_DICTIONARY:
+		push_warning("GUI: the game's screen didn't parse: " + s.left(400)); return
+	var d: Dictionary = p; var key := String(d.get("key", "")); bg = String(d.get("bg", ""))
 	if not SCREENS.has(key): if on: _close(); return
 	var body := d.duplicate(); body.erase("toast"); body.erase("toastT"); body.erase("modal"); var bs := JSON.stringify(body)
 	if key != _key or bs != _body:
@@ -66,6 +70,7 @@ func _open(key: String, d: Dictionary, fresh: bool, keep := "") -> void:
 	_key = key; on = true; visible = true
 	screen = SCREENS[key].new(); screen.gui = self; screen.animate = fresh; root.add_child(screen); root.move_child(screen, 0)
 	screen.build(d)
+	if OS.get_environment("GUI_DBG") != "": print("GUI open ", key, " nodes ", screen.get_child_count(), " fresh ", fresh)
 	if modal: return
 	if keep != "" and screen.focus_id(keep): return
 	if screen.first: screen.first.call_deferred("grab_focus")
@@ -114,5 +119,8 @@ func _input(e: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 		if modal: tap("mdl:no")
 		else: tap(screen.back_id)
+	elif e is InputEventJoypadButton and e.pressed and not modal and (e.button_index == JOY_BUTTON_LEFT_SHOULDER or e.button_index == JOY_BUTTON_RIGHT_SHOULDER):
+		var lr := screen.l_id if e.button_index == JOY_BUTTON_LEFT_SHOULDER else screen.r_id
+		if lr != "": get_viewport().set_input_as_handled(); tap(lr)
 	elif xk and not modal:
 		var id := screen.focused_id(); if screen.x_for.has(id): get_viewport().set_input_as_handled(); tap(String(screen.x_for[id]))

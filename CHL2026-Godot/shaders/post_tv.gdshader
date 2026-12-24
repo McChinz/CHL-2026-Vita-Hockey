@@ -15,6 +15,7 @@ uniform sampler2D glow1 : filter_linear, repeat_disable;   // what glows, blurre
 uniform sampler2D glow2 : filter_linear, repeat_disable;
 uniform float on = 0.0;
 uniform float dof = 0.0;        // how strong (0: none)
+uniform float soft = 0.0;       // everything out of focus (the Be a Pro apartment behind its phone: no veils there)
 uniform float glow = 0.45;
 uniform float sharpen = 0.22;
 
@@ -24,7 +25,7 @@ void fragment() {
 	else {
 		vec3 b1 = texture(dof1, UV).rgb;
 		vec3 c = s.rgb + (s.rgb - b1) * sharpen;   // (broadcast crispness)
-		float b = dof * clamp((1.0 - s.a) / (1.0 - pow(0.8, 6.0)), 0.0, 1.0);
+		float b = max(dof * clamp((1.0 - s.a) / (1.0 - pow(0.8, 6.0)), 0.0, 1.0), soft);
 		c = mix(c, b1, smoothstep(0.0, 0.6, b));
 		if (b > 0.45) {   // (the eighth-size copy read at four points round this one: smooth, not blocky, blown up)
 			vec2 t = 0.5 / vec2(textureSize(dof2, 0));

@@ -655,7 +655,7 @@ static void drawMenuScreens() {
 static std::string MSk; static double MSt = 0;
 void drawMenu() {
   TXL = 0; TXR = 1e4;
-  if (guiOwns()) { btns.clear(); guiFrame(); drawMusicPopup(); return; }   // (the Godot app draws this screen: gui.h)
+  if (guiOwns()) { btns.clear(); guiFrame(); if (g_guiFront) g_guiFront(); drawMusicPopup(); return; }   // (the Godot app draws this screen: gui.h)
   g_guiJson.clear();
   std::string key = mode + "|" + screen + "|" + istr((int)state); double t = now(); if (key != MSk) { MSk = key; MSt = trActive() ? 0 : t; }
   double k = clamp((t - MSt) / 190, 0, 1);

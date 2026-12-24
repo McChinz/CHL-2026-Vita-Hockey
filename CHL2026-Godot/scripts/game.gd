@@ -208,9 +208,11 @@ func _process(_dt: float) -> void:
 	if game.draw_frame():
 		_world = game.world(); natives.update(_world)
 		gui.frame(game.gui_state())
-		stage.arena = natives.arena; stage.frame(gui.on and not natives.visible, _dt)
-		# (the broadcast look: in a game, on what the camera's on; behind the menus, everything soft)
-		look.frame((natives.visible and natives.arena.visible) or stage.on, natives.focus if natives.visible else 3.0, _dt)
+		stage.arena = natives.arena; stage.frame(gui.on and gui.bg == "" and not natives.visible, _dt)
+		# (the broadcast look: in a game, on what the camera's on; behind the menus, everything soft - the arena, or the
+		# game's own 3D behind its phone)
+		var apt: bool = gui.on and gui.bg == "apt"
+		look.frame((natives.visible and natives.arena.visible) or stage.on or apt, natives.focus if natives.visible else (-1.0 if apt else 3.0), _dt, 1.0 if apt else 0.0)
 	if audio: game.fill_audio(audio.get_stream_playback(), 48000)
 	if game.quit_asked(): game.stop(); get_tree().quit()
 	if _shot != "":

@@ -8,6 +8,7 @@
 
 bool g_guiOn = false;
 std::string g_guiJson;
+void (*g_guiFront)() = nullptr;
 static std::mutex g_mx;
 static std::deque<std::pair<std::string, std::string>> g_q;
 
@@ -29,6 +30,7 @@ void guiDrain() {
 }
 
 void guiFrame() {
+  if (mode == "pro") proGuiBackdrop();   // (the 3D behind a screen, where it has one of its own)
   J o = J::obj(); o["key"] = key(); o["mode"] = mode; o["screen"] = screen;
   if (mode == "ut") utGui(o); else if (mode == "pro") proGui(o);
   if (modal.on) { J &m = o["modal"]; m["t"] = modal.t; m["s"] = modal.s; }
