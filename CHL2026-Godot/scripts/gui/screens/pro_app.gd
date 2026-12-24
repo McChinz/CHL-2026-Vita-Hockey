@@ -86,7 +86,7 @@ func build(dd: Dictionary) -> void:
 			var t := button(Rect2(fx, GuiKit.H - 100, fw, 46), String(b.id), String(b.n), GuiKit.hexc(b.get("c", "#475569")), bool(b.get("on", true)), 18)
 			if String(b.id) == want: first = t
 			fx += fw + 14
-	if d.has("note"): GuiKit.text_at(self, String(d.note), GuiKit.W * 0.5, 96, GuiKit.W * 0.5 - GuiKit.M, 14, GuiKit.DIM, 700, false, HORIZONTAL_ALIGNMENT_RIGHT)
+	if d.has("note"): GuiKit.fit_at(self, String(d.note), GuiKit.M, GuiKit.H - 40, GuiKit.W * 0.6, 14, GuiKit.DIM, 700)   # (a word on the screen, at the foot)
 	var pr: Array = d.get("prompts", [["A", "SELECT"], ["B", "BACK"]])
 	GuiKit.prompts(self, pr)
 	settle()

@@ -1642,7 +1642,7 @@ static void foot(J &o, const std::string &id, const std::string &n, const std::s
 static void prompts(J &o, std::initializer_list<std::pair<const char *, const char *>> L) { J &a = o["prompts"]; a = J::arr(); for (auto &p : L) { J q = J::arr(); q.push(p.first); q.push(p.second); a.push(q); } }
 }
 // which of the phone's apps Godot draws (the rest still in the game's own phone)
-static bool appGui(const std::string &s) { return s == "sched" || s == "health" || s == "msgs" || s == "myteam" || s == "perf" || s == "news" || s == "goals" || s == "stand" || s == "upg" || s == "train"; }
+static bool appGui(const std::string &s) { return s == "sched" || s == "health" || s == "msgs" || s == "myteam" || s == "perf" || s == "news" || s == "goals" || s == "stand" || s == "upg" || s == "train" || s == "shop" || s == "office" || s == "neg" || s == "ntc" || s == "treq" || s == "toff" || s == "trade"; }
 static void appGuiJson(J &o) {
   using namespace gq; o["back"] = "ph:close"; prompts(o, {{"B", "BACK"}});
   if (screen == "health") { PP *Y = youMe(); InjRisk k = injRisk(); bool hurt = C.phase != "over" && userHurt();
@@ -1748,6 +1748,95 @@ static void appGuiJson(J &o) {
       g[i].add(gap(20)).add(btn("train:" + istr(i), "TRAIN  $" + istr(c), "", "", "", can && C.money >= c)); }
     cols(o, {&g[0], &g[1], &g[2], &g[3]}); o["note"] = "A SESSION PUSHES EVERY RATING IN THE GROUP TOWARD ITS NEXT POINT. TRAINING USES UP THE OFF DAY.";
     prompts(o, {{"A", "TRAIN"}, {"B", "BACK"}}); return; }
+  if (screen == "shop") { shopCat = std::max(0, std::min(shopCat, (int)GEARF.size() - 1)); o["title"] = "GEAR SHOP"; o["sub"] = "STICKS, HELMETS, SKATES AND PADS  |  EVERYTHING COSTS CASH";
+    int nc = (int)GEARF.size(); o["l"] = "gcat:" + istr((shopCat + nc - 1) % nc); o["r"] = "gcat:" + istr((shopCat + 1) % nc);
+    J tabs = it("pill"); J &to = tabs["opts"]; to = J::arr(); for (int i = 0; i < nc; i++) { J q = J::obj(); q["id"] = "gcat:" + istr(i); q["n"] = GEARF[(size_t)i].n; q["on"] = shopCat == i; to.push(q); } o["tabs"] = tabs;
+    const GearCat &cat = GEARF[(size_t)shopCat]; int eqI = -1; { auto f = C.gearEq.find(cat.k); if (f != C.gearEq.end()) eqI = f->second; else for (size_t i = 0; i < cat.it.size(); i++) if (!cat.it[i].c) { eqI = (int)i; break; } }
+    Col_ a; a.c["bare"] = true;
+    for (size_t i = 0; i < cat.it.size(); i++) { const GearIt &g = cat.it[i]; bool eq = eqI == (int)i, own = !g.c || C.gearOwn.count(std::string(cat.k) + ":" + istr((int)i));
+      std::string fx = fxTxt(g.fx); if (g.inj != 1) fx += std::string(fx.empty() ? "" : "   ") + (g.inj < 1 ? "-" : "+") + istr((int)jround(std::fabs(1 - g.inj) * 100)) + "% INJURY RISK";
+      J q = eq ? card(g.n, {bt("-", "EQUIPPED", "#38bdf8", false)}, 82) : card(g.n, {bt("gear:" + std::string(cat.k) + ":" + istr((int)i), own ? "EQUIP" : "BUY  $" + fmtN(g.c), own ? "#2563eb" : "#16a34a", own || C.money >= g.c)}, 82);
+      q["d"] = g.d; q["sub"] = fx.empty() ? std::string("NO RATING CHANGES") : fx; q["sc"] = fx.empty() ? "#64748b" : "#7dd3fc"; q["hi"] = eq; q["bw"] = 220; a.add(q); }
+    std::string wear; for (size_t i = 0; i < GEARF.size(); i++) { const GearCat &g = GEARF[i]; int e = 0; auto f = C.gearEq.find(g.k); if (f != C.gearEq.end()) e = f->second; else for (size_t j = 0; j < g.it.size(); j++) if (!g.it[j].c) { e = (int)j; break; }
+      wear += (wear.empty() ? "" : "   |   ") + std::string(g.n) + ": " + g.it[(size_t)e].n; }
+    std::string tot; for (auto k : FKEYS) { int v = (int)gearPts(k); if (v) tot += (tot.empty() ? "" : "   ") + std::string(v > 0 ? "+" : "") + istr(v) + " " + FNICE(k); }
+    a.add(gap(6)).add(txt("WEARING:  " + wear, "#cbd5e1", 15)).add(txt("TOTAL:  " + (tot.empty() ? std::string("NO RATING CHANGES") : tot) + (gearInj() != 1 ? "   INJURY RISK x" + fixed(gearInj(), 2) : ""), "#ffd54a", 15));
+    cols(o, {&a}); prompts(o, {{"L", "PREV"}, {"R", "NEXT"}, {"A", "BUY / EQUIP"}, {"B", "BACK"}}); return; }
+  if (screen == "office") { PP *Y = youMe(); double cap = capOf(), pay = payroll(orgOf(C.me)); PTeam &L = C.L[orgOf(C.me)];
+    o["title"] = "OFFICE"; o["sub"] = "GENERAL MANAGER  |  " + upper(L.city + " " + L.n) + (C.need ? "  |  YOUR CONTRACT HAS EXPIRED" : ""); if (C.need) o["subc"] = "#f87171";
+    Col_ a(.36, "#f26b5b"); a.add(chip(orgOf(C.me), upper(L.n), C.me >= NA ? "YOUR CONTRACT  |  TWO-WAY" : "YOUR CONTRACT"));
+    a.add(kv("SALARY", money2(Y->sal) + " / YR", "#ffffff")).add(kv("CONTRACT", C.deals ? (C.perfB ? "STANDARD + BONUSES" : "STANDARD") : "ENTRY-LEVEL", C.deals ? "#ffffff" : "#fde68a"))
+     .add(kv("YEARS LEFT", C.need ? "EXPIRED" : istr(Y->cy) + (Y->cy == 1 ? "  (FINAL YEAR)" : ""), C.need || Y->cy <= 1 ? "#fca5a5" : "#ffffff")).add(kv("NO-TRADE CLAUSE", C.ntc ? "YES" : "NO", C.ntc ? "#7CFC9A" : "#cbd5e1"));
+    if (Y->hasExt) a.add(kv("NEXT CONTRACT", istr(Y->extYrs) + " x " + money2(Y->extSal) + (Y->extNtc ? " + NTC" : ""), "#7CFC9A"));
+    a.add(kv("GAME PAY", "$" + istr(gamePay()) + " PER GAME", "#ffd54a")).add(kv("MARKET VALUE", money2(market(proOvr())), "#ffffff")).add(kv("TEAM PAYROLL", "$" + fixed(pay, 1) + "M / $" + fixed(cap, 1) + "M", pay > cap ? "#fca5a5" : "#7CFC9A"));
+    a.add(bar("PERFORMANCE", istr((int)jround(perfScore() * 100)), perfScore(), "#38bdf8")).add(bar("LOYALTY", istr((int)jround(loyalty() * 100)), loyalty(), "#f59e0b"));
+    a.c["scroll"] = true;
+    bool canExt = !C.need && C.phase != "over" && C.phase != "retired" && Y->cy <= 1 && !Y->hasExt; int n = (int)C.offers.size();
+    Col_ b(.3, "", "ACTIONS"); b.add(btn("off:neg", C.need ? "SIGN NEW CONTRACT" : "NEGOTIATE EXTENSION", "", "", "", C.need || canExt)).add(btn("nav:treq", C.hasTreq ? "TRADE REQUESTED" : "REQUEST A TRADE", "", "", "", tradeOpen() && !C.hasTreq && !C.need))
+     .add(btn("nav:toff", "TRADE OFFERS" + (n ? "  (" + istr(n) + ")" : std::string())))
+     .add(gap(8)).add(para(C.need ? "You cannot play until you sign - or walk away into free agency." : !canExt ? "Extensions open in the final year of your deal." : "Sign now and the new deal starts next season.", 3, "#94a3b8", 15));
+    b.add(gap(10)).add(lab("BIGGEST CONTRACTS"));
+    std::vector<PP *> bg; for (auto &q : C.P) if ((q->t == orgOf(C.me) || q->me) && !q->isCu) bg.push_back(q.get()); std::sort(bg.begin(), bg.end(), [](PP *x, PP *y) { return x->sal > y->sal; });
+    for (size_t i = 0; i < bg.size() && i < 6; i++) b.add(row({cell(bg[i]->nm() + (bg[i]->g ? " (G)" : ""), .62, bg[i]->me ? "#ffd54a" : "#e2e8f0"), cell("$" + fixed(bg[i]->sal, 1) + "M  " + istr(bg[i]->cy) + "Y", .38, "#7CFC9A", "r")}));
+    Col_ c(-1, "", "INBOX");
+    if (!C.offMsg.empty()) c.add(para(C.offMsg, 3, "#ffd54a"));
+    { std::string pn = prospectNote(); if (!pn.empty()) c.add(para("PROSPECT REPORT: " + pn, 3, "#fde68a")); }
+    if (C.need) c.add(para("Your contract is up and the " + L.n + " want to talk. Sign here before your next game - or walk away and test free agency.", 3, "#fca5a5"));
+    if (C.hasTreq) { std::string l; for (int t : C.treqT) l += C.L[t].ab + " "; c.add(para("TRADE REQUEST: you move in " + istr(std::max(0, C.treqAt - C.ci)) + " day(s). Your list: " + l, 3, "#e2e8f0")); }
+    if (n) c.add(para(istr(n) + (n > 1 ? " teams want" : " team wants") + " you. Open TRADE OFFERS to answer.", 2, "#7CFC9A"));
+    c.add(para(C.phase == "reg" ? (tradeOpen() ? "Trade deadline: game " + istr(PRO_DEADLINE) + " (" + istr(PRO_DEADLINE - C.day) + " games away)." : "The trade deadline has passed. Requests carry over to the summer.") : "Trades reopen next season.", 2, "#94a3b8"));
+    c.add(para(C.ntc ? "Your no-trade clause means no team can move you without your OK." : "Without a no-trade clause the team can trade you at any time. A no-trade clause can only come with a new contract.", 3, "#94a3b8"));
+    cols(o, {&a, &b, &c}); o["focus"] = C.need ? "off:neg" : ""; return; }
+  if (screen == "neg") { if (!C.hasNeg) negStart(C.need); PNeg &N = C.neg; double sv = negSal(); bool ok = ntcChance(false) >= .5; PTeam &L = C.L[orgOf(C.me)];
+    o["title"] = "CONTRACT TALKS"; o["sub"] = upper(L.n) + "  |  " + (C.deals ? "" : "YOUR ENTRY-LEVEL DEAL IS DONE  |  ") + (N.forced ? "NEW CONTRACT" : "EXTENSION: STARTS NEXT SEASON");
+    o["back"] = "neg:walk";
+    Col_ a(.56, "#16a34a"); a.add(lab(N.fin ? "THEIR FINAL OFFER" : "THEIR OFFER")).add(big(money2(sv) + "  PER SEASON", "#ffffff", 50)).add(txt("$" + fixed(sv * N.yrs, 1) + "M TOTAL", "#ffd54a", 20)).add(gap(6));
+    J yr = it("pill"); J &yo = yr["opts"]; yo = J::arr(); { J q = J::obj(); q["id"] = "neg:y-"; q["n"] = "<  SHORTER"; q["on"] = false; yo.push(q); J r2 = J::obj(); r2["id"] = "neg:y+"; r2["n"] = "LONGER  >"; r2["on"] = false; yo.push(r2); }
+    a.add(kv("TERM", istr(N.yrs) + (N.yrs > 1 ? " YEARS" : " YEAR"), "#ffffff")).add(yr);
+    a.add(btn("neg:ntc", N.ntc ? "NO-TRADE CLAUSE: ASKING" : "NO-TRADE CLAUSE: NO", "", "", N.ntc ? (ok ? "They will agree to it - it costs you 6% of the salary." : "They will refuse it. You can still sign without one.") : (ok ? "They would agree to a no-trade clause." : "They would not give you a no-trade clause right now.")));
+    static const char *BN[3] = {"SIGNING BONUS: NONE", "SIGNING BONUS: SMALL", "SIGNING BONUS: BIG"};
+    a.add(btn("neg:bonus", BN[N.bonus], "", "", N.bonus ? "+$" + fmtN(negBonusCash()) + " cash the day you sign, for " + istr(4 * N.bonus) + "% less salary." : std::string("Cash up front for a little less salary.")));
+    a.add(btn("neg:perf", N.perf ? "PERFORMANCE BONUSES: YES" : "PERFORMANCE BONUSES: NO", "", "", N.perf ? "Season goals pay 50% more (Goals app), for 5% less salary." : "Bet on yourself: bigger season bonuses for a little less salary."));
+    a.add(para(std::string(C.age <= 26 ? "Young players get a little more per year on longer deals. " : C.age >= 32 ? "At your age, longer deals pay less per year. " : "") + "Ask for more and they might come up - or lose patience.", 2, "#94a3b8", 15));
+    a.c["scroll"] = true;
+    Col_ b(-1, "", "YOUR VALUE"); b.c["tc"] = "#94a3b8"; b.add(kv(money2(market(proOvr())), "OVR " + istr(proOvr()), "#ffd54a")).add(bar("PERFORMANCE", "", perfScore(), "#38bdf8")).add(bar("LOYALTY", "", loyalty(), "#f59e0b"));
+    b.add(kv("THEIR PATIENCE", std::string((size_t)std::max(0, N.pat), '|') + std::string((size_t)std::max(0, 3 - N.pat), '.'), N.pat > 1 ? "#f59e0b" : "#fca5a5"));
+    if (!N.msg.empty()) b.add(txt(N.msg, "#ffd54a", 18));
+    b.add(gap(6)).add(lab("COMPARABLE CONTRACTS"));
+    int me = proOvr(); std::vector<PP *> pool; for (auto &q : C.P) if (!q->me && !q->g && q->t >= 0 && !q->isCu && q->cy > 0) pool.push_back(q.get());
+    std::sort(pool.begin(), pool.end(), [me](PP *x, PP *y) { int da = std::abs(ovQ(x) - me), db = std::abs(ovQ(y) - me); return da != db ? da < db : x->sal > y->sal; });
+    for (size_t i = 0; i < pool.size() && i < 7; i++) { PP *q = pool[i]; b.add(row({cell(q->nm() + "  " + C.L[q->t].ab + "  OVR " + istr(ovQ(q)), .7, "#e2e8f0"), cell(money2(q->sal), .3, "#7CFC9A", "r")})); }
+    cols(o, {&a, &b}); foot(o, "neg:ok", "SIGN IT", "#16a34a"); foot(o, "neg:push", "ASK FOR MORE", "#d97706", N.pat > 0);
+    if (N.forced) foot(o, "neg:walk", N.sure ? "SURE? GO TO FREE AGENCY" : "WALK AWAY", "#dc2626"); else foot(o, "neg:walk", "BACK");
+    o["focus"] = "neg:ok"; prompts(o, {{"A", "SELECT"}, {"B", N.forced ? "WALK AWAY" : "BACK"}}); return; }
+  if (screen == "ntc") { PP *Y = youMe(); o["title"] = "NO-TRADE CLAUSE"; o["sub"] = "OFFICE  |  ONE ASK PER SEASON"; o["back"] = "nav:office";
+    Col_ a(.62, "#f26b5b", "ASK THE " + upper(C.L[orgOf(C.me)].n) + " FOR A NO-TRADE CLAUSE"); a.c["tc"] = "#ffffff";
+    a.add(para("They decide on how you are playing and how much you seem to want to stay. A pay cut shows you mean it. If they say no, you can ask again next season.", 3)).add(gap(8))
+     .add(bar("PERFORMANCE", "", perfScore(), "#38bdf8")).add(bar("LOYALTY", "", loyalty(), "#f59e0b")).add(gap(10));
+    double c0 = ntcChance(false), c1 = ntcChance(true);
+    a.add(btn("ntc:0", "JUST ASK", istr((int)jround(c0 * 100)) + "%", "#7dd3fc")).add(btn("ntc:1", "TAKE 10% LESS", istr((int)jround(c1 * 100)) + "%", "#7CFC9A", "Pay cut: " + money2(Y->sal) + "  ->  " + money2(Y->sal * .9)));
+    cols(o, {&a}); foot(o, "nav:office", "BACK"); return; }
+  if (screen == "treq") { PP *Y = youMe(); o["title"] = "REQUEST A TRADE"; o["sub"] = "PICK UP TO 10 TEAMS  |  " + istr((int)tqSel.size()) + " / 10 PICKED  |  ONE OF THEM GETS YOU IN 7 DAYS" + std::string(C.me >= NA ? "  |  YOU REPORT TO THEIR AHL CLUB" : ""); o["back"] = "nav:office";
+    Col_ d4[4]; for (int d = 0; d < 4; d++) { d4[d] = Col_(-1, "", DIVN[d]); d4[d].c["tc"] = "#94a3b8"; d4[d].c["bare"] = true; std::vector<int> ids; for (int i = 0; i < 32; i++) if (C.L[i].d == d) ids.push_back(i);
+      for (int t : standOrd(ids)) { bool sel = std::find(tqSel.begin(), tqSel.end(), t) != tqSel.end(), me = t == orgOf(C.me); double room = capOf() - payroll(t);
+        J q = btn("tq:" + istr(t), upper(C.L[t].n), sel ? "PICKED" : "", "#f26b5b", istr(C.L[t].w) + "-" + istr(C.L[t].l) + "   " + (room >= .05 ? "CAP ROOM $" + fixed(room, 1) + "M" : room > -.05 ? "AT THE CAP" : "$" + fixed(-room, 1) + "M OVER"), !me);
+        q["h"] = 52; q["hi"] = sel; q["c"] = teamCol(t); q["sc"] = room >= Y->sal ? "#7CFC9A" : "#94a3b8"; d4[d].add(q); } }
+    cols(o, {&d4[0], &d4[1], &d4[2], &d4[3]}); foot(o, "tq:go", "SUBMIT REQUEST", "#16a34a", !tqSel.empty()); foot(o, "tq:clr", "CLEAR", "#334155", !tqSel.empty()); foot(o, "nav:office", "BACK");
+    o["note"] = "ASKING OUT HURTS YOUR LOYALTY. TEAMS HAVE TO SEND BACK PLAYERS SO BOTH PAYROLLS STAY UNDER THE CAP."; return; }
+  if (screen == "toff") { o["title"] = "TRADE OFFERS"; o["sub"] = C.ntc ? "YOUR NO-TRADE CLAUSE GIVES YOU THE FINAL SAY" : "NO NO-TRADE CLAUSE: OFFERS ARE DECIDED WITHOUT YOU"; o["back"] = "nav:office";
+    Col_ a; a.c["bare"] = true;
+    if (C.offers.empty()) a.add(gap(40)).add(txt("No offers right now.", "#ffffff", 30)).add(txt(C.ntc ? "When a team calls about you, the offer lands here and you can accept or reject it." : "Get a no-trade clause in the Office to have a say when teams call.", "#94a3b8", 18));
+    for (size_t i = 0; i < C.offers.size() && i < 3; i++) { const POffer &of = C.offers[i]; std::string rt; for (auto &nm : of.ret) rt += (rt.empty() ? "" : ", ") + nm;
+      J q = card("THE " + upper(C.L[of.t].n) + " WANT YOU", {bt("tof:a:" + istr((int)i), "ACCEPT", "#16a34a", tradeOpen()), bt("tof:r:" + istr((int)i), "REJECT", "#dc2626", true)}, 100);
+      q["d"] = "YOUR TEAM GETS: " + rt; q["sub"] = istr(C.L[of.t].w) + "-" + istr(C.L[of.t].l) + "  |  " + divName(of.t) + "  |  EXPIRES IN " + istr(std::max(0, of.exp - C.ci)) + " DAYS";
+      J &dc = q["disc"]; dc["ab"] = C.L[of.t].ab; dc["c0"] = teamCol(of.t); dc["c1"] = teamStr(of.t); a.add(q); }
+    cols(o, {&a}); foot(o, "nav:office", "BACK"); return; }
+  if (screen == "trade") { if (!C.hasTrade) { screen = "main"; return; } const PTrade &tr = C.trade; bool fa = tr.title == "FREE AGENCY"; PTeam &L = C.L[tr.to];
+    o["title"] = tr.title.empty() ? "TRADE ALERT" : tr.title; o["sub"] = "YOUR NEW TEAM: " + istr(L.w) + "-" + istr(L.l) + "  |  " + divName(tr.to) + (tr.to >= NA ? "  |  AHL AFFILIATE OF THE " + upper(C.L[orgOf(tr.to)].n) : "  |  NHL  |  PAYROLL $" + fixed(payroll(tr.to), 1) + "M");
+    o["back"] = "ptradeok"; o["start"] = "ptradeok";
+    Col_ a(-1, "#f26b5b"); if (!fa) a.add(chip(tr.from, upper(C.L[tr.from].n), "LEAVING")).add(txt("->", "#f26b5b", 30)); a.add(chip(tr.to, upper(C.L[tr.to].n), "JOINING")).add(gap(10)).add(para(tr.why, 4, "#cbd5e1", 18));
+    if (!tr.ret.empty()) { std::string rt; for (auto &nm : tr.ret) rt += (rt.empty() ? "" : ", ") + nm; a.add(txt("GOING THE OTHER WAY: " + rt, "#94a3b8", 16)); }
+    cols(o, {&a}); foot(o, "ptradeok", "CONTINUE", "#16a34a"); o["focus"] = "ptradeok"; prompts(o, {{"A", "CONTINUE"}}); return; }
   if (screen == "stand") { standTab = std::max(0, std::min(8, standTab)); if (CR->L.size() < (size_t)NALL) standLg = 0; if (standTab == 6) standTab = 7;
     bool mineB = standLg == proLg(); const auto &BRx = mineB ? C.br : C.obr;
     o["title"] = standLg ? "AHL" : "NHL";
