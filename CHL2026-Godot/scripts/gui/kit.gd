@@ -123,3 +123,16 @@ static func intro(nodes: Array, delay := 0.03) -> void:
 		var tw := n.create_tween().set_parallel(true).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_CUBIC)
 		tw.tween_property(n, "modulate:a", 1.0, 0.28).set_delay(i * delay)
 		if c: tw.tween_property(c, "position", p0, 0.34).set_delay(i * delay)
+
+# a team in a chip: its abbreviation in its colours (c0 the fill, c1 the letters)
+static func team_chip(parent: Control, r: Rect2, ab: String, c0: Color, c1: Color, size := 15) -> Panel:
+	var p := panel(parent, r, c0, 6); p.add_theme_stylebox_override("panel", box(c0, 6, c1.darkened(0.2), 2))
+	text_at(p, ab, 0, (r.size.y - size * 1.35) / 2, r.size.x, size, c1, 900, true, HORIZONTAL_ALIGNMENT_CENTER); return p
+
+# the prompts laid out from the left (x, y): [[letter, what it does] ...]
+static func prompts_left(parent: Control, items: Array, x := M, y := H - 40.0) -> void:
+	for it in items:
+		var c := GuiBadge.new(); c.letter = it[0]; c.position = Vector2(x, y); c.size = Vector2(24, 24); parent.add_child(c)
+		var bw := 24.0 if String(it[0]).length() == 1 else String(it[0]).length() * 10.0 + 10
+		x += bw + 6; var tw := float(String(it[1]).length()) * 9.6 + 14
+		text_at(parent, it[1], x, y - 2, tw, 16, Color(0.9, 0.93, 0.97, 0.85), 700); x += tw + 14

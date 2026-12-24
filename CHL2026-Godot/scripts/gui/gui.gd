@@ -11,6 +11,13 @@ const SCREENS := {
 	"pro|proslots": preload("res://scripts/gui/screens/files.gd"),
 	"pro|main": preload("res://scripts/gui/screens/pro_phone.gd"),
 	"pro|sched": preload("res://scripts/gui/screens/pro_sched.gd"),
+	"pro|main|apt": preload("res://scripts/gui/screens/pro_apt.gd"),
+	"pro|main|door": preload("res://scripts/gui/screens/pro_door.gd"),
+	"pro|main|pc": preload("res://scripts/gui/screens/pro_pc.gd"),
+	"pro|main|call": preload("res://scripts/gui/screens/pro_call.gd"),
+	"pro|main|store": preload("res://scripts/gui/screens/pro_store.gd"),
+	"pro|main|ctr": preload("res://scripts/gui/screens/pro_store.gd"),
+	"pro|main|pick": preload("res://scripts/gui/screens/pro_pick.gd"),
 	"ut|main": preload("res://scripts/gui/screens/ut_hub.gd"),
 	"ut|utopp": preload("res://scripts/gui/screens/ut_opp.gd"),
 	"ut|utpacks": preload("res://scripts/gui/screens/ut_shop.gd"),
@@ -30,6 +37,7 @@ var _body := ""                 # (the description without its toast and questio
 var _toastT := -1.0
 var on := false                 # a screen of ours is up (game.gd: the arena goes behind it)
 var bg := ""                    # what's behind it: "" the arena, "apt" the game's own 3D (the Be a Pro apartment)
+var soft := true                # (and whether it goes soft behind: not while you walk round the apartment)
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE; set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -54,7 +62,7 @@ func frame(s: String) -> void:
 	_json = s; var p: Variant = JSON.parse_string(s)
 	if typeof(p) != TYPE_DICTIONARY:
 		push_warning("GUI: the game's screen didn't parse: " + s.left(400)); return
-	var d: Dictionary = p; var key := String(d.get("key", "")); bg = String(d.get("bg", ""))
+	var d: Dictionary = p; var key := String(d.get("key", "")); bg = String(d.get("bg", "")); soft = int(d.get("soft", 1)) != 0
 	if not SCREENS.has(key): if on: _close(); return
 	var body := d.duplicate(); body.erase("toast"); body.erase("toastT"); body.erase("modal"); var bs := JSON.stringify(body)
 	if key != _key or bs != _body:
@@ -112,7 +120,9 @@ func _toast(s: String) -> void:
 
 # the pad's B and X (the D-pad and A are Godot's own focus and press); Escape / Backspace and Delete on a keyboard
 func _input(e: InputEvent) -> void:
-	if not on or not screen: return
+	if not on or not screen or (screen.passive and not modal): return
+	if e is InputEventJoypadButton and e.pressed and e.button_index == JOY_BUTTON_START and screen.start_id != "" and not modal:
+		get_viewport().set_input_as_handled(); tap(screen.start_id); return
 	var back: bool = e.is_action_pressed("ui_cancel") or (e is InputEventJoypadButton and e.pressed and e.button_index == JOY_BUTTON_B)
 	var xk: bool = (e is InputEventJoypadButton and e.pressed and e.button_index == JOY_BUTTON_X) or (e is InputEventKey and e.pressed and not e.echo and e.keycode == KEY_DELETE)
 	if back:

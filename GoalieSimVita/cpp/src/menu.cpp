@@ -409,7 +409,7 @@ static void menuTouch(const Touch &t) {
 }
 void menuPad(uint32_t press, const Pad &pad, const Touch &touch) {
   if (!trActive()) guiDrain();   // (what was pressed on the Godot app's screens)
-  if (trActive() || guiOwns()) { prevTouch = touch; return; }
+  if (trActive() || (guiOwns() && !guiPassive())) { prevTouch = touch; return; }   // (the apartment's HUD: Godot draws it, the game still walks you round)
   if (proAptInput(press, pad, touch)) { prevTouch = touch; return; }
   menuTouch(touch);
   menuPadButtons(press, pad);
@@ -655,7 +655,7 @@ static void drawMenuScreens() {
 static std::string MSk; static double MSt = 0;
 void drawMenu() {
   TXL = 0; TXR = 1e4;
-  if (guiOwns()) { btns.clear(); guiFrame(); if (g_guiFront) g_guiFront(); drawMusicPopup(); return; }   // (the Godot app draws this screen: gui.h)
+  if (guiOwns()) { btns.clear(); guiFrame(); ctx.flush(); if (g_guiFront) g_guiFront(); drawMusicPopup(); return; }   // (the Godot app draws this screen: gui.h)
   g_guiJson.clear();
   std::string key = mode + "|" + screen + "|" + istr((int)state); double t = now(); if (key != MSk) { MSk = key; MSt = trActive() ? 0 : t; }
   double k = clamp((t - MSt) / 190, 0, 1);

@@ -19,3 +19,8 @@ void guiDrain();                   // (menuPad, the game's thread) do what was p
 // each mode's own screens (ut_draw.cpp, pro_draw.cpp): true if it's one of theirs that Godot draws; o: its details
 bool utGuiOwns(); void utGui(J &o);
 bool proGuiOwns(); void proGui(J &o); void proGuiBackdrop();   // (behind Be a Pro's: the apartment)
+// a screen's part, where one screen has several (Be a Pro's "main": the apartment as you walk round it, its panels -
+// the front door, the store, the counter, the computer, a call - or the phone): its key is mode|screen|part
+std::string proGuiSub();
+// (a screen Godot draws whose input stays the game's: Be a Pro's apartment as you walk round it - its HUD)
+bool guiPassive(); bool proGuiPassive();

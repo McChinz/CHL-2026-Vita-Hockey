@@ -94,7 +94,19 @@ installs over the last. No data pack: the models are inside the APK.
   edge, A / B / X prompts. The game keeps every rule: each frame it describes the screen that's up (`gui.h`: JSON) and
   Godot sends back what was pressed, as the same ids the game's own buttons use. So far: Ultimate Franchise's save
   files, hub, opponents, shop, inventory, training camp and Road to the Cup (tables, bracket, next game); Be a Pro's
-  career files, the phone's home screen (every app as a tile, over the apartment out of focus) and its schedule. Every other screen is still the game's own until its turn.
+  career files, the phone's home screen (every app as a tile, over the apartment out of focus) and its schedule; the
+  apartment's HUD as you walk round (passive: the game keeps the pad and touch), the front door (game day), the
+  apartment finder on the office computer, an incoming call, the home store, the kitchen counter and the colour picker.
+  Every other screen is still the game's own until its turn.
+- **Be a Pro's apartment, drawn by Godot** (`scripts/nat_apt.gd`, `shaders/apt_nat.gdshader`): the game builds it as
+  ever (`apt.cpp`: the rooms, what you've bought, the mess) and hands over each vertex as painted, with what it's made
+  of, whose light switch lights it and how much of each bulb reaches it past the walls (`natworld.h` NatApt), plus a
+  floor plan (4 texels a foot: the shade by the walls and furniture, and how tall what stands there is). Godot lights it
+  per pixel: bare bulbs on their switches (fading on and off, a hot spot round each), the afternoon sun through the
+  south and west windows (each window's patch with its frame and cross, the furniture's shadows marched over the floor
+  plan), daylight by each room's windows, the corners and contact shade; each material its own surface (paint, carpet,
+  planks, marble, fabric, leather, tile, metal, stone). The screens, the sky and lit bulbs bloom (the broadcast look's
+  glow). Switching a light no longer rebuilds the mesh. (`CHL_NO_NATAPT=1`: the game draws it itself, as before.)
 - **A 3D crowd**: two bowls of stepped rows with aisles, a walkway, the ribbon board, the suites, the roof's lights and a
   scoreboard, and a few thousand fans in the seats - each its own look (skin, hair, caps, home and road sweaters,
   T-shirts, hoodies) and its own mind (`shaders/fan_nat.gdshader`, posed on the GPU): they follow the puck, clap, lean

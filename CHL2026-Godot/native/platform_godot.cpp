@@ -219,7 +219,7 @@ void chlb::fontAtlas(int &w, int &h, std::vector<uint8_t> &rgba) { std::lock_gua
 static std::string slash(std::string d) { if (!d.empty() && d.back() != '/') d += '/'; return d; }
 void chlb::start(const std::string &dataDir, const std::string &assetDir) {
   if (g_started.exchange(true)) return;
-  g_data = slash(dataDir); g_assets = slash(assetDir); g_guiOn = getenv("CHL_NO_GUI") == nullptr; g_guiFront = frontFromHere;   // (Godot draws the menus it knows: gui.h)
+  g_data = slash(dataDir); g_assets = slash(assetDir); g_guiOn = getenv("CHL_NO_GUI") == nullptr; g_natAptOn = getenv("CHL_NO_NATAPT") == nullptr; g_guiFront = frontFromHere;   // (Godot draws the menus it knows: gui.h)
   mkdir(g_data.c_str(), 0777); for (const char *sub : {"logos", "music", "legacy", "pack"}) mkdir((g_data + sub).c_str(), 0777);
   plat_log("CHL 2026 (Godot): data folder " + g_data + ", assets " + g_assets);
   g_synth = std::thread([] { au_synth_all(); });

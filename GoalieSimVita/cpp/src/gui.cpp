@@ -12,7 +12,8 @@ void (*g_guiFront)() = nullptr;
 static std::mutex g_mx;
 static std::deque<std::pair<std::string, std::string>> g_q;
 
-static std::string key() { return mode + "|" + screen; }
+static std::string key() { std::string s = mode == "pro" ? proGuiSub() : std::string(); return mode + "|" + screen + (s.empty() ? "" : "|" + s); }
+bool guiPassive() { return guiOwns() && mode == "pro" && proGuiPassive(); }
 
 bool guiOwns() {
   if (!g_guiOn || state != ST_MENU) return false;

@@ -20,6 +20,7 @@ const NatArena := preload("res://scripts/nat_arena.gd")
 const Broadcast := preload("res://scripts/broadcast.gd")
 const Gui := preload("res://scripts/gui/gui.gd")
 const MenuStage := preload("res://scripts/menu_stage.gd")
+const NatApt := preload("res://scripts/nat_apt.gd")
 var game: Object
 var natives: Node3D
 var sv: SubViewport
@@ -29,6 +30,7 @@ var view3d: TextureRect
 var look: Node            # (the broadcast look over the 3D in a game: broadcast.gd)
 var gui: Control          # (the menus Godot draws itself: scripts/gui/gui.gd)
 var stage: Node           # (the live arena behind them: menu_stage.gd)
+var apt3d: Node3D         # (Be a Pro's apartment: nat_apt.gd)
 var audio: AudioStreamPlayer
 var touches := {}
 var back_pulse := 0
@@ -57,7 +59,7 @@ func _scripted() -> int:
 	return b
 
 func _pad_event(k: String) -> void:   # (tests: a pad press as Godot sees one - the menus it draws read these)
-	var m := {"A": JOY_BUTTON_A, "B": JOY_BUTTON_B, "X": JOY_BUTTON_X, "Y": JOY_BUTTON_Y, "UP": JOY_BUTTON_DPAD_UP, "DOWN": JOY_BUTTON_DPAD_DOWN, "LEFT": JOY_BUTTON_DPAD_LEFT, "RIGHT": JOY_BUTTON_DPAD_RIGHT}
+	var m := {"A": JOY_BUTTON_A, "B": JOY_BUTTON_B, "X": JOY_BUTTON_X, "Y": JOY_BUTTON_Y, "UP": JOY_BUTTON_DPAD_UP, "DOWN": JOY_BUTTON_DPAD_DOWN, "LEFT": JOY_BUTTON_DPAD_LEFT, "RIGHT": JOY_BUTTON_DPAD_RIGHT, "START": JOY_BUTTON_START}
 	if not m.has(k): return
 	for down in [true, false]:
 		var e := InputEventJoypadButton.new(); e.button_index = m[k]; e.pressed = down; e.device = 0; Input.parse_input_event(e)
@@ -89,6 +91,7 @@ func _ready() -> void:
 	sv.render_target_update_mode = SubViewport.UPDATE_ALWAYS; add_child(sv)
 	var cam := Camera3D.new(); sv.add_child(cam); cam.current = true
 	natives = Natives.new(); sv.add_child(natives)   # (the players in a game: Godot's own models on the game's poses)
+	apt3d = NatApt.new(); sv.add_child(apt3d)        # (and Be a Pro's apartment)
 	natives.crest_src = func(t: int) -> PackedByteArray: return game.crest(t)
 	var arena: Node3D = NatArena.new(); arena.data_dir = data_dir; arena.visible = false; sv.add_child(arena); natives.arena = arena
 	arena.build()                                     # (the rink and the crowd round them: built now, shown in a game)
@@ -97,7 +100,7 @@ func _ready() -> void:
 	gui = Gui.new(); lm.add_child(gui)   # (over the 3D, under the game's own 2D: its pop-ups and wipes)
 	stage = MenuStage.new(); add_child(stage)
 	var lf := CanvasLayer.new(); lf.layer = 2; add_child(lf); front2d = Node2D.new(); lf.add_child(front2d)
-	game = ClassDB.instantiate("ChlGame"); add_child(game); gui.game = game
+	game = ClassDB.instantiate("ChlGame"); add_child(game); gui.game = game; apt3d.game = game
 	game.setup(back2d.get_canvas_item(), front2d.get_canvas_item(), sv.find_world_3d().scenario)
 	_resize(); get_viewport().size_changed.connect(_resize)
 	audio = AudioStreamPlayer.new(); var gen := AudioStreamGenerator.new(); gen.mix_rate = 48000; gen.buffer_length = 0.12; audio.stream = gen; add_child(audio); audio.play()
@@ -207,12 +210,13 @@ func _process(_dt: float) -> void:
 	game.set_input(btn, _stick(lx), _stick(ly), _stick(Input.get_joy_axis(d0, JOY_AXIS_RIGHT_X)), _stick(Input.get_joy_axis(d0, JOY_AXIS_RIGHT_Y)), tp)
 	if game.draw_frame():
 		_world = game.world(); natives.update(_world)
+		var apt_on: bool = apt3d.frame(game.apt_state(), _dt)
 		gui.frame(game.gui_state())
 		stage.arena = natives.arena; stage.frame(gui.on and gui.bg == "" and not natives.visible, _dt)
 		# (the broadcast look: in a game, on what the camera's on; behind the menus, everything soft - the arena, or the
 		# game's own 3D behind its phone)
 		var apt: bool = gui.on and gui.bg == "apt"
-		look.frame((natives.visible and natives.arena.visible) or stage.on or apt, natives.focus if natives.visible else (-1.0 if apt else 3.0), _dt, 1.0 if apt else 0.0)
+		look.frame((natives.visible and natives.arena.visible) or stage.on or apt or apt_on, natives.focus if natives.visible else (-1.0 if apt or apt_on else 3.0), _dt, 1.0 if apt and gui.soft else 0.0)
 	if audio: game.fill_audio(audio.get_stream_playback(), 48000)
 	if game.quit_asked(): game.stop(); get_tree().quit()
 	if _shot != "":
@@ -222,6 +226,10 @@ func _process(_dt: float) -> void:
 func _save_shot() -> void:
 	await RenderingServer.frame_post_draw
 	get_viewport().get_texture().get_image().save_png(_shot); print("CHL: ", game.stats())
+	if OS.has_environment("SHOT_TREE"):   # (tests: what's showing in the 3D)
+		var im := sv.get_texture().get_image(); print("  3D alpha at the middle: ", im.get_pixel(im.get_width() / 2, im.get_height() / 2), " ", im.get_pixel(20, 20))
+		for n in sv.find_children("*", "VisualInstance3D", true, false):
+			if (n as VisualInstance3D).is_visible_in_tree(): print("  3D: ", n.get_path(), " ", n.get_class())
 	if _dump != "":
 		var f := FileAccess.open(_dump, FileAccess.WRITE); f.store_buffer(_world.to_byte_array()); f.close()
 		for t in 2:   # (and the teams' crests beside it: PATH.crest0, PATH.crest1)

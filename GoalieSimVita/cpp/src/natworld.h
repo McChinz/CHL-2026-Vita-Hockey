@@ -43,13 +43,32 @@ struct NatArena {   // the rink round them (Godot draws it too: nat_arena.gd) - 
   float bt[2][5] = {};                  // each net's water bottle (game.h Bottle): where it is (0 on the net, 1 flying, 2 on the ice), x, y, z, its spin
   char hn[16] = {}, an[16] = {};        // the teams' names (capitals; the boards' LED ads spell them out for a goal)
 };
+// the Be a Pro apartment, when Godot draws it (apt.cpp builds it as ever, and hands over what it's made of): each
+// vertex unlit - its colour as painted, which way it faces, what it's made of (mat), whose lights fall on it (grp:
+// the switch of the room it's in), whether it glows (a screen, a bulb, the sky through a window). The doors move, so
+// they come apart from the rest. Godot lights it: each bulb, the windows, the rooms' switches.
+enum NatAptMat { AM_PLAIN, AM_PAINT, AM_CEIL, AM_CARPET, AM_LINO, AM_VINYL, AM_OAK, AM_MARBLE, AM_FABRIC, AM_WOOD, AM_STONE, AM_METAL, AM_GLOSS, AM_GLASS, AM_LEATHER, AM_TILE, AM_BULB, AM_NUB };   // (BULB / NUB: a bulb, a switch's toggle: lit / flipped by its switch)
+struct NatAV { float p[3], n[3]; uint32_t c; uint8_t mat, grp, glow, pad; uint8_t vis[12]; };   // vis: how much of each bulb reaches it (the walls in the way: 0)
+struct NatApt {
+  bool on = false; uint32_t ver = 0, dver = 0;            // (ver / dver: a new mesh / new doors when they change)
+  std::shared_ptr<const std::vector<NatAV>> geo, doors;
+  std::shared_ptr<const std::vector<uint8_t>> ao; int aoW = 0, aoH = 0;   // the floor plan (4 a foot, RGBA8: its shade by the walls / the walls and the furniture, how tall what stands there is), with the mesh
+  float size[3] = {34, 26, 9};                            // how big it is (x, y, the ceiling)
+  float M[16], eye[3], fwd[3];                            // the camera: the game's clip matrix, where you stand, where you look
+  int nlamp = 0; float lamp[12][6];                       // each bulb: x y z, its strength, its switch, on
+  int nwin = 0; float win[8][7];                          // each window: along x (0) or y (1), where (y or x), from, to, sill, top, whose room (its light group)
+  int lit = 0, look = -1; bool build = false, sit = false; // the switches that are on (bits), what you're looking at, build mode
+};
+extern bool g_natAptOn;   // the Godot app draws the apartment (set as it starts: apt.cpp)
+
 struct NatWorld {
   bool on = false; float m16[16]; float camF[3] = {1, 0, 0}, half[3] = {0, 0, 1};
   std::vector<NatSk> sk; std::vector<NatGk> gk; NatArena ar;
   // each team's crest, as its sweater wears it (128 x 128 RGBA, top row first; the team's own logo if it has one), and
   // which picture it is (a new id when it changes: Godot only remakes its texture then)
   std::shared_ptr<const std::vector<uint8_t>> crest[2]; uint32_t crestId[2] = {0, 0};
-  void clear() { on = false; sk.clear(); gk.clear(); }
+  NatApt apt;
+  void clear() { on = false; sk.clear(); gk.clear(); apt.on = false; }
 };
 extern NatWorld g_natW;   // this frame's (filled while the game draws a game's 3D)
 extern bool g_natOn;      // Godot draws the players (the Godot app; off in the C++ app)

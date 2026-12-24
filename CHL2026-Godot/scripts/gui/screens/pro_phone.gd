@@ -9,7 +9,7 @@ func build(dd: Dictionary) -> void:
 	GuiKit.wash(self)
 	GuiKit.header(self, String(d.get("nm", "")), "%s   |   OVR %s   |   %s" % [d.get("team", ""), str(d.get("ovr", "")), d.get("next", "")], "CASH", String(d.get("cash", "")), jc.lightened(0.35))
 	GuiKit.text_at(self, String(d.get("xp", "")), GuiKit.W - GuiKit.M - 220, 86, 220 - 18, 16, Color("#93c5fd"), 800, false, HORIZONTAL_ALIGNMENT_RIGHT)
-	back_id = "ph:close"
+	back_id = "ph:close"; start_id = "ph:exit"
 	var apps: Array = d.get("apps", []); var cols := 6; var gap := 14.0
 	var tw := (GuiKit.W - 2 * GuiKit.M - gap * (cols - 1)) / cols; var th := 132.0; var y0 := 132.0
 	var last := String(d.get("last", ""))

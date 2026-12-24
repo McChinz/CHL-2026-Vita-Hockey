@@ -10,6 +10,8 @@ var back_id := ""
 var l_id := ""                # (what L and R send: turning a page)
 var r_id := ""
 var x_for := {}               # tile id -> the id X sends for it
+var start_id := ""            # (what START sends: puts the phone away)
+var passive := false          # (the game keeps the pad and touch - a HUD over it, nothing to press: gui.gd lets them through)
 var first: Control            # (where the focus starts)
 var _anim := []               # (what settles in, in order)
 var animate := true           # (gui.gd: false when it's rebuilt in place)

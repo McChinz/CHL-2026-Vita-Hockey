@@ -1359,11 +1359,29 @@ static void drawAptLoad() {
   if (++loadF == 2) aptLoad();
   if (loadF > 2 && aptReady() && now() - loadT0 > 450) { loadF = 0; screen = "main"; }
 }
-static void drawApt() {
-  if (phApp >= 0) { phApp = -1; phOn = true; mFocus = "app:" + istr(phLast); }   // an app closed itself: back to the home screen
-  // the phone rings when something about your spot on a roster comes up
+// each frame in the apartment: packs at the door, the phone ringing when something about your spot on a roster comes up
+static void aptTick() {
   if (C.hmArrived && aptOv.empty() && !phOn) { toast(istr(C.hmArrived) + (C.hmArrived == 1 ? " HOCKEYMON PACK" : " HOCKEYMON PACKS") + " AT YOUR DOOR - OPEN IN THE HOCKEYMON APP"); C.hmArrived = 0; }
   if (aptOv.empty() && !phOn) { CallInfo c = callNow(); if (c.key && c.key != C.callSeen) { aptOv = "call"; phT0 = now(); mPadUsed = true; mFocus = "call:yes"; } }
+}
+// what X does on what you're looking at (the HUD's prompt; "" nothing)
+static std::string aptPrompt(int lk, bool sit) {
+  std::string pr;
+  if (sit) pr = "STAND UP";
+  else if (lk == APT_DOOR) pr = "FRONT DOOR"; else if (lk == APT_SHELF) pr = "TROPHY SHELF"; else if (lk == APT_PC) pr = "USE THE COMPUTER";
+  else if (lk >= APT_HDOOR && lk < APT_HDOOR + APT_NHD) pr = aptDoorOpen(lk - APT_HDOOR) ? "CLOSE DOOR" : "OPEN DOOR";
+  else if (lk >= APT_LIGHT && lk < APT_LIGHT + APT_NLIGHT) pr = std::string(aptLightOn(lk - APT_LIGHT) ? "LIGHTS OFF" : "LIGHTS ON") + "  |  " + APT_LIGHTN[lk - APT_LIGHT];
+  else if (lk == APT_CONSOLE) pr = "PLAY PONG ON THE CHL STATION";
+  else if (lk == APT_RADIO) { MusNow mn = mus_now(); pr = !settings.music ? std::string("TURN ON THE RADIO") : mn.on ? "NEXT SONG  |  " + upper(mn.title) : std::string("NEXT SONG"); }
+  else if (lk >= APT_JUNK && lk < APT_JUNK + APT_NJUNK) pr = "THROW OUT " + std::string(APT_JUNKN[lk - APT_JUNK]);
+  else if (lk == APT_COUNTER) { int out = 0; for (int k = 0; k < HOME_NCTR; k++) if (HOME.ctr[k] >= 0) out++; pr = "COUNTERTOP  (" + istr(out) + " / " + istr(HOME_NCTR) + ")"; }
+  else if (lk >= APT_SLOT) { int s = lk - APT_SLOT; std::string what = s >= HS_BED ? "UPGRADE " + homeSlotName(s) : s >= HS_WALL ? "FIX THE DRYWALL  |  " + std::string(ROOMN[s - HS_WALL]) : s >= HS_PAINT ? "PAINT THE " + std::string(ROOMN[s - HS_PAINT]) : s >= HS_FLOOR ? "NEW FLOORING  |  " + std::string(ROOMN[s - HS_FLOOR]) : "UPGRADE " + homeSlotName(s);
+    pr = what + "  (" + HSLOT[s].o[(size_t)HOME.sel[s]].n + ")"; }
+  return pr;
+}
+static void drawApt() {
+  if (phApp >= 0) { phApp = -1; phOn = true; mFocus = "app:" + istr(phLast); }   // an app closed itself: back to the home screen
+  aptTick();
   drawAptView(phOn || !aptOv.empty());
   double m = .03 * U, ty = safeTop + .03 * U;
   if (!phOn && aptOv.empty()) {
@@ -1374,17 +1392,7 @@ static void drawApt() {
     TF(nx, m + .02 * U, ty + .05 * U, .016, .46 * U, "#cbd5e1");
     TB("$" + fmtN(C.money), W - m, ty + .015 * U, .03, "#ffd54a", AL_RIGHT); TB(fmtN(C.xp) + " XP", W - m, ty + .052 * U, .02, "#93c5fd", AL_RIGHT);
     if (aptBuild) { ctx.fill(rgba(217, 119, 6, .9)); ctx.rr(W / 2 - .17 * U, ty - .01 * U, .34 * U, .05 * U, .012 * U); ctx.fillPath(); TB("BUILD MODE", W / 2, ty + .015 * U, .024, "#fff", AL_CENTER); }
-    std::string pr;
-    if (sit) pr = "X  STAND UP";
-    else if (lk == APT_DOOR) pr = "X  FRONT DOOR"; else if (lk == APT_SHELF) pr = "X  TROPHY SHELF"; else if (lk == APT_PC) pr = "X  USE THE COMPUTER";
-    else if (lk >= APT_HDOOR && lk < APT_HDOOR + APT_NHD) pr = aptDoorOpen(lk - APT_HDOOR) ? "X  CLOSE DOOR" : "X  OPEN DOOR";
-    else if (lk >= APT_LIGHT && lk < APT_LIGHT + APT_NLIGHT) pr = std::string("X  ") + (aptLightOn(lk - APT_LIGHT) ? "LIGHTS OFF" : "LIGHTS ON") + "  |  " + APT_LIGHTN[lk - APT_LIGHT];
-    else if (lk == APT_CONSOLE) pr = "X  PLAY PONG ON THE CHL STATION";
-    else if (lk == APT_RADIO) { MusNow mn = mus_now(); pr = !settings.music ? std::string("X  TURN ON THE RADIO") : mn.on ? "X  NEXT SONG  |  " + upper(mn.title) : std::string("X  NEXT SONG"); }
-    else if (lk >= APT_JUNK && lk < APT_JUNK + APT_NJUNK) pr = "X  THROW OUT " + std::string(APT_JUNKN[lk - APT_JUNK]);
-    else if (lk == APT_COUNTER) { int out = 0; for (int k = 0; k < HOME_NCTR; k++) if (HOME.ctr[k] >= 0) out++; pr = "X  COUNTERTOP  (" + istr(out) + " / " + istr(HOME_NCTR) + ")"; }
-    else if (lk >= APT_SLOT) { int s = lk - APT_SLOT; std::string what = s >= HS_BED ? "UPGRADE " + homeSlotName(s) : s >= HS_WALL ? "FIX THE DRYWALL  |  " + std::string(ROOMN[s - HS_WALL]) : s >= HS_PAINT ? "PAINT THE " + std::string(ROOMN[s - HS_PAINT]) : s >= HS_FLOOR ? "NEW FLOORING  |  " + std::string(ROOMN[s - HS_FLOOR]) : "UPGRADE " + homeSlotName(s);
-      pr = "X  " + what + "  (" + HSLOT[s].o[(size_t)HOME.sel[s]].n + ")"; }
+    std::string pr = aptPrompt(lk, sit); if (!pr.empty()) pr = "X  " + pr;
     if (!pr.empty()) { ctx.font(.022 * U); double tw = ctx.measure(pr) + .04 * U; ctx.fill(rgba(8, 12, 24, .82)); ctx.rr(W / 2 - tw / 2, H / 2 + .05 * U, tw, .05 * U, .025 * U); ctx.fillPath(); TB(pr, W / 2, H / 2 + .075 * U, .022, "#ffd54a", AL_CENTER); }
     double pw = .07 * U, ph = .12 * U, px = W - m - pw, py = H - ph + .02 * U; ctx.fill("#0a0a0c"); ctx.rr(px, py, pw, ph, .014 * U); ctx.fillPath(); ctx.fill(hex(teamCol(C.me))); ctx.rr(px + 3, py + 3, pw - 6, ph - 6, .011 * U); ctx.fillPath();
     T("START", px + pw / 2, py + .03 * U, .012, "#fff", AL_CENTER, 800);
@@ -1430,6 +1438,7 @@ bool proAptInput(uint32_t press, const Pad &pad, const Touch &touch) {
 static bool aptTap(const std::string &id) {
   if (id == "coach:yes" || id == "coach:no") { proCoachAnswer(id == "coach:yes"); return true; }
   if (pre(id, "pres:")) { if (id == "pres:next" && presPg < 2) { presPg++; presT0 = now(); } else presDone(); return true; }
+  if (id == "ph:exit") { if (aptOv == "call") return true; pickClose(); phOn = false; phApp = -1; aptOv.clear(); screen = "main"; return true; }   // (START: everything away, back to the apartment)
   if (id == "ph:close" && pickOpt >= 0) return aptTap("hpick:no");
   if (id == "ph:close") { if (phApp >= 0) { phApp = -1; screen = "main"; mFocus = "app:" + istr(phLast); } else if (aptOv == "call") return true; else if (!aptOv.empty()) aptOv.clear(); else phOn = false; return true; }
   if (id == "ad:close" || id == "pc:close") { aptOv.clear(); return true; }
@@ -1591,12 +1600,66 @@ bool proTap(const std::string &id) {
 // the ones it draws: the career files (more as they move over)
 bool proGuiOwns() {
   if (screen == "proslots") return !phOn && phApp < 0;
-  if (!CR || C.phase == "retired" || pickOpt >= 0) return false;
-  if (screen == "main") return phOn && phApp < 0 && aptOv.empty() && aptReady();   // the phone's home screen
+  if (!CR || C.phase == "retired") return false;
+  if (screen == "main") { if (!aptReady() || phApp >= 0) return false;
+    if (phOn) return aptOv.empty() && pickOpt < 0;                                     // the phone's home screen
+    return aptOv.empty() || aptOv == "door" || aptOv == "store" || aptOv == "ctr" || aptOv == "pc" || aptOv == "call"; }   // the apartment, its panels (not pong: the game's own)
   return phApp >= 0 && screen == "sched";                                             // its apps, as they move over
 }
-// behind the phone: the apartment, as you left it (Godot softens it)
-void proGuiBackdrop() { if (screen != "proslots" && CR && aptReady()) aptDraw(); }
+std::string proGuiSub() {
+  if (screen != "main" || !CR || phOn) return "";
+  if (aptOv.empty()) return "apt";
+  if ((aptOv == "store" || aptOv == "ctr") && pickOpt >= 0) return "pick";
+  return aptOv;
+}
+bool proGuiPassive() { return screen == "main" && CR && !phOn && aptOv.empty() && !modal.on; }
+// behind the phone and the panels: the apartment, as you left it (Godot softens it); and as you walk round it
+void proGuiBackdrop() { if (screen == "main" && CR && aptReady() && phApp < 0) aptTick(); if (screen != "proslots" && CR && aptReady()) aptDraw(); }
+// the apartment's own screens for Godot: walking round (the HUD), the front door, the computer, a call, the stores
+static void aptGui(J &o, const std::string &sub) {
+  if (sub == "apt") { int lk = aptLook(); bool sit = aptSitting(); o["soft"] = 0; o["look"] = aptPrompt(lk, sit); o["hot"] = lk != APT_NONE; o["build"] = aptBuild; o["sit"] = sit;
+    int nb = 0; for (int i = 0; i < NAPPS; i++) if (appBadge(i) && i != 3) nb++; o["badge"] = nb; return; }
+  if (sub == "door") { std::string ph = C.phase; bool off = offDay(), hurt = ph != "over" && userHurt(), need = C.need;
+    o["sub2"] = ph == "over" ? std::string("THE SEASON IS OVER") : need ? std::string("YOUR CONTRACT HAS EXPIRED") : off ? "OFF DAY  |  " + calDate(C.ci) : hurt ? "INJURED  |  OUT " + istr(youMe()->inj) + " MORE" : (ph == "po" ? "PLAYOFFS  |  SERIES " + istr(C.sw) + "-" + istr(C.sl) : "GAME " + istr(C.day + 1) + " OF " + istr(PRO_GAMES));
+    o["warn"] = off || need || hurt;
+    if (ph != "over") { J &m = o["vs"]; m["me"] = upper(C.L[C.me].n); m["mab"] = C.L[C.me].ab; m["mc"] = teamCol(C.me); m["ms"] = teamStr(C.me);
+      m["op"] = upper(C.L[C.opp].n); m["oab"] = C.L[C.opp].ab; m["oc"] = teamCol(C.opp); m["os"] = teamStr(C.opp); m["at"] = proAway();
+      const PTeam &a = C.L[C.me], &b = C.L[C.opp]; m["mrec"] = istr(a.w) + "-" + istr(a.l); m["orec"] = istr(b.w) + "-" + istr(b.l); }
+    J &I = o["items"]; I = J::arr(); auto it = [&](const std::string &id, const std::string &n, bool big) { J q = J::obj(); q["id"] = id; q["n"] = n; q["big"] = big; I.push(q); };
+    if (need) it("off:neg", "SIGN YOUR CONTRACT", true);
+    else if (off) { it("skipday", "REST (SKIP DAY)", true); it("nav:train", "TRAIN  ($" + istr(trainCost()) + ")", false); it("sim1", "SIM TO NEXT GAME", false); }
+    else if (ph == "over") it("next", "NEXT SEASON", true);
+    else if (hurt) { it("simheal", "SIM UNTIL HEALTHY", true); it("sim1", "SIM ONE GAME", false); }
+    else { it("play", "PLAY NEXT GAME", true); it("sim1", "SIM GAME", false); it("simN", ph == "po" ? "SIM SERIES" : "SIM 10 GAMES", false); }
+    return; }
+  if (sub == "pc") { J &A = o["apts"]; A = J::arr(); int f = -1;
+    for (int i = 0; i < (int)APTS.size(); i++) { const HomeOpt &a = APTS[(size_t)i]; bool own = HOME.lvlOwn >> i & 1, here = HOME.lvl == i, ok = own || C.money >= a.c; J q = J::obj();
+      q["id"] = "pc:" + istr(i); q["n"] = a.n; q["d"] = a.d; q["fx"] = homeFxTxt(a.fx); q["here"] = here; q["own"] = own; q["ok"] = !here && ok; q["lv"] = std::min(i, 2);
+      q["lb"] = here ? std::string("YOU LIVE HERE") : own ? std::string("MOVE BACK IN") : "BUY  $" + fmtN(a.c); A.push(q); if (f < 0 && !own) f = i; }
+    o["first"] = "pc:" + istr(f < 0 ? HOME.lvl : f); return; }
+  if (sub == "call") { CallInfo c = callNow(); o["who"] = c.who; o["why"] = c.why; return; }
+  if (sub == "pick") { const std::vector<Swatch> &sw = pickCtr ? ctrSwatches() : homeSwatches(pickSlot, pickOpt); const HomeOpt &h = pickCtr ? COUNTER[(size_t)pickOpt] : HSLOT[pickSlot].o[(size_t)pickOpt];
+    bool own = pickCtr ? (HOME.ctrOwn >> pickOpt & 1) : (HOME.own[pickSlot] >> pickOpt & 1); o["n"] = h.n; o["own"] = own; o["ok"] = own || C.money >= h.c; o["lb"] = own ? std::string("USE IT") : "BUY  $" + fmtN(h.c);
+    o["sel"] = pickCol; J &S = o["sw"]; S = J::arr(); for (size_t k = 0; k < sw.size(); k++) { J q = J::obj(); q["id"] = "hcol:" + istr((int)k); q["n"] = sw[k].n; q["c"] = sw[k].c; S.push(q); }
+    o["what"] = pickCtr ? std::string("THE COUNTER") : homeSlotName(pickSlot); return; }
+  if (sub == "store") { int sl = storeSlot; const HomeSlotDef &D = HSLOT[sl]; o["title"] = homeSlotName(sl);
+    bool needWall = sl >= HS_PAINT && sl < HS_PAINT + HOME_NR && HOME.sel[HS_WALL + sl - HS_PAINT] == 0; o["wall"] = needWall;
+    J &R = o["rows"]; R = J::arr();
+    for (int i = 0; i < (int)D.o.size(); i++) { const HomeOpt &h = D.o[(size_t)i]; bool own = HOME.own[sl] >> i & 1, eq = HOME.sel[sl] == i, ok = (own || C.money >= h.c) && !(needWall && i > 0); J q = J::obj();
+      q["id"] = "hb:" + istr(sl) + ":" + istr(i); q["n"] = h.n; q["d"] = h.d; q["fx"] = homeFxTxt(h.fx); q["eq"] = eq; q["ok"] = ok;
+      q["tag"] = eq ? std::string("IN USE") : own ? std::string("OWNED") : h.c ? "$" + fmtN(h.c) : std::string("FREE"); q["tc"] = eq ? "#38bdf8" : own ? "#7CFC9A" : ok ? "#ffd54a" : "#fca5a5";
+      if (eq && HOME.col[sl] >= 0) { const auto &sw = homeSwatches(sl, i); if (HOME.col[sl] < (int)sw.size()) q["col"] = sw[(size_t)HOME.col[sl]].c; }
+      R.push(q); }
+    o["first"] = "hb:" + istr(sl) + ":" + istr(HOME.sel[sl]); return; }
+  if (sub == "ctr") { int out = 0; for (int k = 0; k < HOME_NCTR; k++) if (HOME.ctr[k] >= 0) out++; o["out"] = istr(out) + " / " + istr(HOME_NCTR) + " OUT";
+    J &R = o["rows"]; R = J::arr();
+    for (int i = 0; i < (int)COUNTER.size(); i++) { const HomeOpt &h = COUNTER[(size_t)i]; bool own = HOME.ctrOwn >> i & 1, on = homeCtrOut(i), ok = on || ((own || C.money >= h.c) && out < HOME_NCTR); J q = J::obj();
+      q["id"] = "hc:" + istr(i); q["n"] = h.n; q["fx"] = homeFxTxt(h.fx); q["on"] = on; q["ok"] = ok;
+      q["tag"] = on ? std::string("ON THE COUNTER") : own ? std::string("IN THE CUPBOARD") : "$" + fmtN(h.c); q["tc"] = on ? "#38bdf8" : own ? "#7CFC9A" : ok ? "#ffd54a" : "#fca5a5";
+      if (homeCtrOut(i) && HOME.ctrCol[i] >= 0 && HOME.ctrCol[i] < (int)ctrSwatches().size()) q["col"] = ctrSwatches()[(size_t)HOME.ctrCol[i]].c;
+      R.push(q); }
+    return; }
+}
 void proGui(J &o) {
   if (screen != "proslots" && CR) {
     o["bg"] = "apt"; o["cash"] = "$" + fmtN(C.money); o["xp"] = fmtN(C.xp) + " XP"; o["nm"] = upper(C.nm); o["ovr"] = proOvr();
@@ -1604,6 +1667,8 @@ void proGui(J &o) {
     std::string msg = now() - aptToastT < 3200 ? aptToast : !C.wkMsg.empty() ? C.wkMsg : !C.injMsg.empty() ? C.injMsg : proMsg; if (!msg.empty()) { o["toast"] = msg; o["toastT"] = now() - aptToastT < 3200 ? aptToastT : 0.0; }
   }
   if (screen == "main") {
+    std::string sub = proGuiSub(); if (!sub.empty()) { o["next"] = C.phase == "over" ? std::string("OFF-SEASON: THE DOOR STARTS NEXT SEASON") : C.need ? std::string("CONTRACT EXPIRED: SEE GM CONNECT") : offDay() ? std::string("OFF DAY  |  TRAIN OR REST") : userHurt() ? "INJURED  |  OUT " + istr(youMe()->inj) : (proAway() ? "NEXT: AT " : "NEXT: VS ") + upper(C.L[C.opp].n);
+      o["sub"] = sub; aptGui(o, sub); return; }
     o["next"] = C.phase == "over" ? std::string("OFF-SEASON: THE DOOR STARTS NEXT SEASON") : C.need ? std::string("CONTRACT EXPIRED: SEE GM CONNECT") : offDay() ? std::string("OFF DAY  |  TRAIN OR REST") : userHurt() ? "INJURED  |  OUT " + istr(youMe()->inj) : (proAway() ? "NEXT: AT " : "NEXT: VS ") + upper(C.L[C.opp].n);
     J &A = o["apps"]; A = J::arr();
     for (int i = 0; i < NAPPS; i++) { J q = J::obj(); q["id"] = "app:" + istr(i); q["n"] = APPS[i].n; q["c0"] = APPS[i].c0; q["c1"] = APPS[i].c1; q["k"] = i;

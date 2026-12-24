@@ -8,7 +8,7 @@ func build(dd: Dictionary) -> void:
 	var jc := GuiKit.hexc(d.get("jc", "#c8102e"))
 	GuiKit.wash(self)
 	GuiKit.header(self, "SCHEDULE", "%s   |   %s   |   80 GAMES" % [d.get("team", ""), d.get("rec", "")], "CASH", String(d.get("cash", "")), jc.lightened(0.35))
-	back_id = "ph:close"; l_id = "sch:-"; r_id = "sch:+"
+	back_id = "ph:close"; start_id = "ph:exit"; l_id = "sch:-"; r_id = "sch:+"
 	var rows: Array = d.get("rows", []); var gap := 20.0; var cw := (GuiKit.W - 2 * GuiKit.M - gap) / 2; var rh := 42.0; var top := 124.0
 	for k in rows.size():
 		var q: Dictionary = rows[k]; var c := k / 10; var r := k % 10; var x := GuiKit.M + c * (cw + gap); var y := top + r * (rh + 6)
