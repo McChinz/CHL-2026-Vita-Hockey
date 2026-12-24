@@ -18,6 +18,8 @@ const SCREENS := {
 	"pro|myteam": preload("res://scripts/gui/screens/pro_app.gd"),
 	"pro|msgs": preload("res://scripts/gui/screens/pro_app.gd"),
 	"pro|stand": preload("res://scripts/gui/screens/pro_app.gd"),
+	"pro|upg": preload("res://scripts/gui/screens/pro_app.gd"),
+	"pro|train": preload("res://scripts/gui/screens/pro_app.gd"),
 	"pro|main|apt": preload("res://scripts/gui/screens/pro_apt.gd"),
 	"pro|main|door": preload("res://scripts/gui/screens/pro_door.gd"),
 	"pro|main|pc": preload("res://scripts/gui/screens/pro_pc.gd"),

@@ -1632,6 +1632,9 @@ static J tcell(int t, double w) { J q = J::obj(); q["ab"] = C.L[(size_t)t].ab; q
 static J row(std::initializer_list<J> cells, bool hd = false, bool hi = false) { J q = it("row"); J &c = q["cells"]; c = J::arr(); for (auto &x : cells) c.push(x); if (hd) q["hd"] = true; if (hi) q["hi"] = true; return q; }
 static J chip(int t, const std::string &s, const std::string &sub = "") { J q = it("chip"); q["ab"] = C.L[(size_t)t].ab; q["c0"] = teamCol(t); q["c1"] = teamStr(t); q["s"] = s; if (!sub.empty()) q["sub"] = sub; return q; }
 static J bub(const std::string &s, bool me) { J q = it("bub"); q["s"] = s; q["me"] = me; return q; }
+static std::string hexOf(Col c) { char b[8]; snprintf(b, sizeof b, "#%02x%02x%02x", (int)std::min(255.f, std::max(0.f, c.r)), (int)std::min(255.f, std::max(0.f, c.g)), (int)std::min(255.f, std::max(0.f, c.b))); return b; }
+static J bt(const std::string &id, const std::string &n, const std::string &c, bool on) { J q = J::obj(); q["id"] = id; q["n"] = n; q["c"] = c; q["on"] = on; return q; }
+static J card(const std::string &n, std::initializer_list<J> btns, double h = 76) { J q = it("card"); q["n"] = n; q["h"] = h; J &B = q["btns"]; B = J::arr(); for (auto &x : btns) B.push(x); return q; }
 struct Col_ { J c = J::obj(); Col_(double w = -1, const std::string &acc = "", const std::string &title = "") { if (w > 0) c["w"] = w; if (!acc.empty()) c["acc"] = acc; if (!title.empty()) { c["title"] = title; if (!acc.empty()) c["tc"] = acc; } c["items"] = J::arr(); }
   Col_ &add(const J &q) { c["items"].push(q); return *this; } };
 static void cols(J &o, std::initializer_list<Col_ *> L) { J &a = o["cols"]; a = J::arr(); for (auto *c : L) a.push(c->c); }
@@ -1639,7 +1642,7 @@ static void foot(J &o, const std::string &id, const std::string &n, const std::s
 static void prompts(J &o, std::initializer_list<std::pair<const char *, const char *>> L) { J &a = o["prompts"]; a = J::arr(); for (auto &p : L) { J q = J::arr(); q.push(p.first); q.push(p.second); a.push(q); } }
 }
 // which of the phone's apps Godot draws (the rest still in the game's own phone)
-static bool appGui(const std::string &s) { return s == "sched" || s == "health" || s == "msgs" || s == "myteam" || s == "perf" || s == "news" || s == "goals" || s == "stand"; }
+static bool appGui(const std::string &s) { return s == "sched" || s == "health" || s == "msgs" || s == "myteam" || s == "perf" || s == "news" || s == "goals" || s == "stand" || s == "upg" || s == "train"; }
 static void appGuiJson(J &o) {
   using namespace gq; o["back"] = "ph:close"; prompts(o, {{"B", "BACK"}});
   if (screen == "health") { PP *Y = youMe(); InjRisk k = injRisk(); bool hurt = C.phase != "over" && userHurt();
@@ -1713,6 +1716,38 @@ static void appGuiJson(J &o) {
     std::stable_sort(T2.begin(), T2.end(), [](const std::pair<double, PP *> &x, const std::pair<double, PP *> &y) { return x.first > y.first; });
     for (auto &e : T2) { double ch = e.first; b.add(bar(e.second->nm() + (e.second->g ? "  (G)" : ""), istr((int)jround(ch)), ch / 100, ch >= 70 ? "#4ade80" : ch >= 45 ? "#cbd5e1" : "#f87171")); }
     cols(o, {&a, &b}); prompts(o, {{"B", "BACK"}}); return; }
+  if (screen == "upg") { o["title"] = "UPGRADES"; o["sub"] = "SPEND XP ON YOUR RATINGS AND PERKS  |  OVR " + istr(proOvr()) + "  |  " + fmtN(C.xp) + " XP TO SPEND"; o["l"] = "utab:" + istr(1 - upTab); o["r"] = "utab:" + istr(1 - upTab);
+    J tabs = it("pill"); J &to = tabs["opts"]; to = J::arr(); for (int t = 0; t < 2; t++) { J q = J::obj(); q["id"] = "utab:" + istr(t); q["n"] = t ? "PERKS" : "RATINGS"; q["on"] = upTab == t; to.push(q); } o["tabs"] = tabs;
+    if (upTab == 0) { Col_ c3[3]; for (auto &c : c3) c.c["bare"] = true;
+      for (int i = 0; i < 15; i++) { std::string k = UPK[i]; int v = g_stats(k).i(50), gp = (int)gearPts(k); double pr = 0; auto f = C.sxp.find(k); if (f != C.sxp.end()) pr = f->second;
+        int m1, m5, c1 = proCostN(k, 1, &m1), c5 = proCostN(k, 5, &m5);
+        J q = card(FNICE(k), {bt("up1:" + k, m1 ? "+1  " + fmtN(c1) : "MAX", "#16a34a", m1 && C.xp >= c1), bt("up5:" + k, m5 ? "+" + istr(m5) + "  " + fmtN(c5) : "MAX", "#2563eb", m5 && C.xp >= c5)}, 82);
+        q["v"] = istr(v); q["vc"] = v >= 90 ? "#ffd54a" : "#ffffff"; q["f"] = clamp(pr, 0, 1); q["bw"] = 92; if (gp) { q["note"] = (gp > 0 ? "+" : "") + istr(gp) + " GEAR"; q["nc"] = gp > 0 ? "#7dd3fc" : "#fca5a5"; }
+        c3[i / 5].add(q); }
+      cols(o, {&c3[0], &c3[1], &c3[2]}); o["note"] = "RATINGS ALSO GROW AS YOU PLAY: SHOOT TO BUILD YOUR SHOT, HIT TO BUILD CHECKING, SKATE TO BUILD SPEED";
+    } else { int n = pkSlots(proOvr()); std::vector<int> ids; for (int i = 0; i < PK_N; i++) if (PERKS[i].pos == 'F' && !PERKS[i].user) ids.push_back(i);
+      std::string eq; for (auto &e : C.perkEq) { int i = perkIndex(e); if (i >= 0) eq += (eq.empty() ? "" : ", ") + std::string(PERKS[i].n); }
+      Col_ a; a.c["scroll"] = true; a.add(txt("PERK SLOTS: " + istr(n) + "   (1 SLOT AT 78 OVR, 2 AT 89)   |   EQUIPPED: " + (eq.empty() ? "NONE" : eq), "#cbd5e1", 15));
+      for (int pi : ids) { const PerkDef &P = PERKS[pi]; std::string id = P.id;
+        bool own = std::find(C.perkOwn.begin(), C.perkOwn.end(), id) != C.perkOwn.end(), on = std::find(C.perkEq.begin(), C.perkEq.end(), id) != C.perkEq.end();
+        int tier = proUserTier(P), lv = own ? std::max(1, C.perkLv[id]) : 0, myT = own ? pkMine(id) : 0;
+        J q; if (!own) q = card(P.n, {bt("pbuy:" + id, "BUY  " + fmtN(P.c) + " XP", "#16a34a", C.xp >= P.c)}, 84);
+        else { int nx = lv + 1, c = pkUpCost(P, nx); bool ok = nx <= 3 && C.xp >= c && tier >= nx, eok = on || (n > 0 && tier > 0);
+          q = card(P.n, {bt("pup:" + id, nx > 3 ? "GOLD" : "TO " + std::string(TIERN[nx]) + "  " + fmtN(c), "#d97706", ok), bt("peq:" + id, on ? "UNEQUIP" : n ? "EQUIP" : "NEED 78 OVR", on ? "#0891b2" : "#2563eb", eok)}, 84); }
+        q["bw"] = 190; q["hi"] = on; J &dc = q["disc"]; dc["ab"] = P.ab; dc["c0"] = P.col; dc["c1"] = hexOf(TIERC[myT]);
+        q["d"] = std::string(P.d) + (myT ? "  -  NOW: " + std::string(P.td[myT - 1]) : "  -  BRONZE: " + std::string(P.td[0]));
+        q["sub"] = std::string(FNICE(P.k)) + " " + istr(P.rq[0]) + " / " + istr(P.rq[1]) + " / " + istr(P.rq[2]) + " FOR BRONZE / SILVER / GOLD  |  YOU: " + istr(userRatings().get(P.k)) + (own ? "  |  OWNED: " + std::string(TIERN[std::max(1, myT)]) : std::string());
+        q["sc"] = tier ? "#94a3b8" : "#fca5a5"; a.add(q); }
+      cols(o, {&a}); }
+    prompts(o, {{"L", "RATINGS"}, {"R", "PERKS"}, {"A", "BUY"}, {"B", "BACK"}}); return; }
+  if (screen == "train") { bool can = canTrain(); int c = trainCost(); o["title"] = "TRAINING"; o["sub"] = can ? "OFF DAY  |  ONE SESSION A DAY  |  $" + istr(c) + " A SESSION" : std::string("TRAINING IS FOR OFF DAYS");
+    static const char *TN[4] = {"SKATING", "SHOOTING", "PLAYMAKING", "PHYSICAL"};
+    static const char *TK[4][4] = {{"skate", "edge", nullptr, nullptr}, {"sacc", "wpow", "slacc", "spow"}, {"pass", "hand", "deke", "fo"}, {"check", "poise", "fstam", nullptr}};
+    Col_ g[4]; for (int i = 0; i < 4; i++) { g[i] = Col_(-1, "#f26b5b", TN[i]); g[i].c["tc"] = "#ffffff";
+      for (int k = 0; k < 4 && TK[i][k]; k++) g[i].add(kv(FNICE(TK[i][k]), istr(g_stats(TK[i][k]).i(50)), "#ffffff"));
+      g[i].add(gap(20)).add(btn("train:" + istr(i), "TRAIN  $" + istr(c), "", "", "", can && C.money >= c)); }
+    cols(o, {&g[0], &g[1], &g[2], &g[3]}); o["note"] = "A SESSION PUSHES EVERY RATING IN THE GROUP TOWARD ITS NEXT POINT. TRAINING USES UP THE OFF DAY.";
+    prompts(o, {{"A", "TRAIN"}, {"B", "BACK"}}); return; }
   if (screen == "stand") { standTab = std::max(0, std::min(8, standTab)); if (CR->L.size() < (size_t)NALL) standLg = 0; if (standTab == 6) standTab = 7;
     bool mineB = standLg == proLg(); const auto &BRx = mineB ? C.br : C.obr;
     o["title"] = standLg ? "AHL" : "NHL";

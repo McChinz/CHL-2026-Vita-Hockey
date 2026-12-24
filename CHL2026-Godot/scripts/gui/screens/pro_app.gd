@@ -176,6 +176,38 @@ func _item(h: Control, it: Dictionary, x: float, y: float, w: float, want: Strin
 			return y + 64
 		"gap":
 			return y + float(it.get("h", 12))
+		"card":   # a panel: a disc or a big number at the left, its name and lines, buttons at the right
+			var ch := float(it.get("h", 76)); var hi := bool(it.get("hi", false))
+			var p := GuiKit.panel(h, Rect2(x, y, w, ch), Color(0.05, 0.13, 0.24, 0.9) if hi else Color(0.03, 0.05, 0.11, 0.72), 10); _anim.append(p)
+			if hi: var hb := ColorRect.new(); hb.color = Color("#38bdf8"); hb.position = Vector2(0, 8); hb.size = Vector2(4, ch - 16); p.add_child(hb)
+			var lx := 16.0
+			if it.has("disc"):
+				var dc: Dictionary = it.disc; var r := ch * 0.36
+				var o := GuiKit.panel(p, Rect2(lx, ch / 2 - r, r * 2, r * 2), GuiKit.hexc(dc.get("c1", "#94a3b8")), int(r))
+				var inn := GuiKit.panel(o, Rect2(r * 0.2, r * 0.2, r * 1.6, r * 1.6), GuiKit.hexc(dc.get("c0", "#334155")), int(r * 0.8))
+				GuiKit.text_at(inn, String(dc.get("ab", "")), 0, r * 0.8 - 10, r * 1.6, 15, Color.WHITE, 900, false, HORIZONTAL_ALIGNMENT_CENTER); lx += r * 2 + 14
+			var bts: Array = it.get("btns", []); var bw := float(it.get("bw", 150)); var rw := bts.size() * (bw + 8)
+			var cw := w - lx - rw - 12
+			if it.has("v"):
+				GuiKit.fit_at(p, String(it.get("n", "")), lx, 8, cw, 16, Color("#cbd5e1"), 800)
+				GuiKit.text_at(p, String(it.v), lx, 28, 90, 32, GuiKit.hexc(it.get("vc", "#ffffff")), 900, true)
+				if it.has("note"): GuiKit.text_at(p, String(it.note), lx + 64, 40, cw - 64, 13, GuiKit.hexc(it.get("nc", "#7dd3fc")), 800)
+				if it.has("f"):
+					var bg := ColorRect.new(); bg.color = Color(0.58, 0.64, 0.72, 0.25); bg.position = Vector2(lx, ch - 12); bg.size = Vector2(cw * 0.7, 4); p.add_child(bg)
+					var fg := ColorRect.new(); fg.color = Color("#ffd54a"); fg.position = bg.position; fg.size = Vector2(cw * 0.7 * clampf(float(it.f), 0, 1), 4); p.add_child(fg)
+			else:
+				GuiKit.fit_at(p, String(it.get("n", "")), lx, 8, cw, 19, Color.WHITE, 900, true)
+				var yy := 34.0
+				if it.has("d"): GuiKit.fit_at(p, String(it.d), lx, yy, cw, 14, Color("#e2e8f0"), 600); yy += 20
+				if it.has("sub"): GuiKit.fit_at(p, String(it.sub), lx, yy, cw, 13, GuiKit.hexc(it.get("sc", "#94a3b8")), 700)
+			var bx := w - rw - 4
+			for b in bts:
+				var on := bool(b.get("on", true))
+				var t := GuiKit.button(p, Rect2(bx, (ch - 44) / 2, bw, 44), String(b.id), String(b.n), GuiKit.hexc(b.get("c", "#16a34a")), on, 15)
+				t.tapped.connect(tap); _anim.append(t)
+				if on and (not first or String(b.id) == want): first = t
+				bx += bw + 8
+			return y + ch + 8
 		"bracket":
 			var b := Bracket.new(); b.rounds = it.get("rounds", []); b.final = String(it.get("final", "")); b.champ = String(it.get("champ", ""))
 			b.position = Vector2(x, y); b.size = Vector2(w, h.size.y - y if h != self else GuiKit.H - 112 - y); b.mouse_filter = Control.MOUSE_FILTER_IGNORE; h.add_child(b); _anim.append(b)
