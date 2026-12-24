@@ -27,6 +27,7 @@ const SCREENS := {
 	"pro|trade": preload("res://scripts/gui/screens/pro_app.gd"),
 	"pro|presult": preload("res://scripts/gui/screens/pro_app.gd"),
 	"pro|retired": preload("res://scripts/gui/screens/pro_app.gd"),
+	"pro|draft": preload("res://scripts/gui/screens/pro_app.gd"),
 	"pro|casino": preload("res://scripts/gui/screens/pro_casino.gd"),
 	"pro|upg": preload("res://scripts/gui/screens/pro_app.gd"),
 	"pro|train": preload("res://scripts/gui/screens/pro_app.gd"),

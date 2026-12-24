@@ -96,8 +96,14 @@ installs over the last. No data pack: the models are inside the APK.
   files, hub, opponents, shop, inventory, training camp and Road to the Cup (tables, bracket, next game); Be a Pro's
   career files, the phone's home screen (every app as a tile, over the apartment out of focus) and its schedule; the
   apartment's HUD as you walk round (passive: the game keeps the pad and touch), the front door (game day), the
-  apartment finder on the office computer, an incoming call, the home store, the kitchen counter and the colour picker.
-  Every other screen is still the game's own until its turn.
+  apartment finder on the office computer, an incoming call, the home store, the kitchen counter and the colour picker;
+  the phone's apps - health, performance, news, goals, my team, messages, the league (standings, scorers, goalies, your
+  roster and payroll, the playoff bracket), upgrades (ratings and perks), training, the gear shop, the GM's office,
+  contract talks, trade requests and offers, the trade alert, the casino (blackjack, slots) - and draft night, the
+  post-game result (the final, skill progress, goals) and the career-over screen. Most of the apps share one layout
+  (`screens/pro_app.gd`: the game sends columns of items - labels, stat lines, bars, tiles, table rows, chat bubbles,
+  a bracket). Still the game's own: creating your player (the look editor, name and number), Hockeymon, the Settings
+  app, Pong on the console and the short loading screens; and every other mode's screens.
 - **Be a Pro's apartment, drawn by Godot** (`scripts/nat_apt.gd`, `shaders/apt_nat.gdshader`): the game builds it as
   ever (`apt.cpp`: the rooms, what you've bought, the mess) and hands over each vertex as painted, with what it's made
   of, whose light switch lights it and how much of each bulb reaches it past the walls (`natworld.h` NatApt), plus a

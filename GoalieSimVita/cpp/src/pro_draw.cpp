@@ -1606,6 +1606,7 @@ bool proGuiOwns() {
   if (screen == "proslots") return !phOn && phApp < 0;
   if (CR && screen == "retired") return true;
   if (CR && screen == "presult") return !phOn && phApp < 0 && pickOpt < 0;
+  if (CR && screen == "draft") return true;
   if (!CR || C.phase == "retired") return false;
   if (screen == "main") { if (!aptReady() || phApp >= 0) return false;
     if (phOn) return aptOv.empty() && pickOpt < 0;                                     // the phone's home screen
@@ -1620,8 +1621,9 @@ std::string proGuiSub() {
 }
 bool proGuiPassive() { return screen == "main" && CR && !phOn && aptOv.empty() && !modal.on; }
 // behind the phone and the panels: the apartment, as you left it (Godot softens it); and as you walk round it
-void proGuiBackdrop() { if (getenv("CHL_TEST_PRES") && screen == "main" && CR && aptReady()) { screen = getenv("CHL_TEST_PRES")[0] == 'r' ? "retired" : "presult"; presPg = atoi(getenv("CHL_TEST_PRES")); }   // (tests: CHL_TEST_PRES=0/1/2 the result pages, r the career-over screen)
+void proGuiBackdrop() { if (getenv("CHL_TEST_PRES") && screen == "main" && CR && aptReady()) { char k = getenv("CHL_TEST_PRES")[0]; screen = k == 'r' ? "retired" : k == 'd' ? "draft" : "presult"; presPg = atoi(getenv("CHL_TEST_PRES")); draftT0 = now(); }   // (tests: CHL_TEST_PRES=0/1/2 the result pages, r the career-over screen, d draft night)
   if (screen == "presult") { aptOv.clear(); if (presT0 <= 0) presT0 = now(); return; } if (screen == "retired") return;
+  if (screen == "draft") { double t = (now() - draftT0) / 1000; if (std::min(C.dPick + 1, (int)(t / .11) + 1) > C.dPick) { double m = .03 * U, top = safeTop + .13 * U, rx = W * .62 + m * .5, rw = W - rx - m; you(rx + rw / 2, top + .5 * U, .26 * U / 6.2); } return; }   // (you, in 3D, once you're picked)
   if (screen == "main" && CR && aptReady() && phApp < 0) aptTick(); if (screen != "proslots" && CR && aptReady()) aptDraw(); }
 // ---- Godot's phone apps and career screens (pro_app.gd: columns of items)
 namespace gq {
@@ -1755,6 +1757,20 @@ static void appGuiJson(J &o) {
       g[i].add(gap(20)).add(btn("train:" + istr(i), "TRAIN  $" + istr(c), "", "", "", can && C.money >= c)); }
     cols(o, {&g[0], &g[1], &g[2], &g[3]}); o["note"] = "A SESSION PUSHES EVERY RATING IN THE GROUP TOWARD ITS NEXT POINT. TRAINING USES UP THE OFF DAY.";
     prompts(o, {{"A", "TRAIN"}, {"B", "BACK"}}); return; }
+  if (screen == "draft") { double t = (now() - draftT0) / 1000; int shown = std::min(C.dPick + 1, (int)(t / .11) + 1); bool done = shown > C.dPick;
+    o["nocash"] = true; o["back"] = ""; o["start"] = ""; o["title"] = "DRAFT NIGHT"; o["sub"] = "ROUND 1  |  SEASON " + istr(C.season) + "  |  32 TEAMS, ONE PICK EACH";
+    J &A = o["cols"]; A = J::arr();
+    for (int c = 0; c < 4; c++) { J col = J::obj(); col["bare"] = true; col["w"] = .155; J &I = col["items"]; I = J::arr();
+      for (int r = 0; r < 8; r++) { int k = c * 8 + r; if (k >= shown || k >= 32) break; int tm = C.dOrder[k]; bool me = k == C.dPick;
+        J q = gq::row({gq::tcell(tm, .26), gq::cell(istr(k + 1) + ". " + (me ? upper(C.nm) : upper(C.dNm[k])), .74, me ? "#ffd54a" : "#e2e8f0")}, false, me); q["h"] = 46; I.push(q); }
+      A.push(col); }
+    { J col = J::obj(); col["bare"] = true; J &I = col["items"]; I = J::arr();
+      if (!done) { I.push(gq::gap(60)); J a = gq::big("ON THE CLOCK", "#ffffff", 40); I.push(a); I.push(gq::txt("PICK " + istr(shown + 1), "#94a3b8", 26)); }
+      else { I.push(gq::txt("WITH PICK #" + istr(C.dPick + 1) + ", THE", "#94a3b8", 18)); I.push(gq::big(upper(teamFull(orgOf(C.me))), "#ffffff", 30)); I.push(gq::txt("SELECT", "#94a3b8", 18)); I.push(gq::big(upper(C.nm), "#ffd54a", 40));
+        I.push(gq::gap(200)); I.push(gq::txt("FORWARD  |  #" + istr(C.num) + "  |  AGE " + istr(C.age) + "  |  OVR " + istr(proOvr()), "#cbd5e1", 17));
+        if (C.me >= NA) I.push(gq::txt("ASSIGNED TO THE " + upper(C.L[C.me].n) + " (AHL)", "#ffd54a", 17)); }
+      A.push(col); }
+    if (done) { gq::foot(o, "draftdone", "START YOUR CAREER", "#16a34a"); o["focus"] = "draftdone"; } gq::prompts(o, {{"A", "START"}}); return; }
   if (screen == "casino") { slTick(); o["title"] = "CASINO"; o["sub"] = "PLAY WITH YOUR CAREER CASH  |  THIS VISIT: " + std::string(casNet >= 0 ? "+$" : "-$") + fmtN(std::labs(casNet));
     o["tab"] = casTab; bool busy = (casTab == 0 && BJS.st == 1) || (casTab == 1 && SLS.spin); int bet = CAS_BETS[casBet];
     J &B = o["bets"]; B = J::arr(); static const char *CC[5] = {"#2563eb", "#16a34a", "#111827", "#7c3aed", "#d97706"};
@@ -2028,7 +2044,8 @@ static void aptGui(J &o, const std::string &sub) {
 }
 void proGui(J &o) {
   if (screen != "proslots" && CR) {
-    if (screen != "presult" && screen != "retired") o["bg"] = "apt"; o["cash"] = "$" + fmtN(C.money); o["xp"] = fmtN(C.xp) + " XP"; o["nm"] = upper(C.nm); o["ovr"] = proOvr();
+    if (screen == "draft") { o["bg"] = "none"; o["soft"] = 0; }
+    else if (screen != "presult" && screen != "retired") o["bg"] = "apt"; o["cash"] = "$" + fmtN(C.money); o["xp"] = fmtN(C.xp) + " XP"; o["nm"] = upper(C.nm); o["ovr"] = proOvr();
     o["jc"] = teamCol(C.me); o["js"] = teamStr(C.me); o["team"] = upper(C.L[C.me].n);
     std::string msg = now() - aptToastT < 3200 ? aptToast : !C.wkMsg.empty() ? C.wkMsg : !C.injMsg.empty() ? C.injMsg : proMsg; if (!msg.empty()) { o["toast"] = msg; o["toastT"] = now() - aptToastT < 3200 ? aptToastT : 0.0; }
   }
@@ -2041,7 +2058,7 @@ void proGui(J &o) {
       int b = appBadge(i); if (b) q["badge"] = b < 0 ? std::string("!") : istr(b); if (i == 3) q["dim"] = !canTrain(); A.push(q); }
     o["last"] = "app:" + istr(phLast);
     return; }
-  if (screen != "sched" && (appGui(screen) || screen == "presult" || screen == "retired")) { appGuiJson(o); return; }
+  if (screen != "sched" && (appGui(screen) || screen == "presult" || screen == "retired" || screen == "draft")) { appGuiJson(o); return; }
   if (screen == "sched") {
     PTeam &r = C.L[C.me]; o["rec"] = istr(r.w) + "-" + istr(r.l);
     int per = 20, pages = (PRO_GAMES + per - 1) / per; if (schedPg < 0) schedPg = std::min(pages - 1, C.day / per); schedPg = std::max(0, std::min(pages - 1, schedPg));
