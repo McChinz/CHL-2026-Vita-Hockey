@@ -1,6 +1,8 @@
-// CHL 2026 native - the data pack: the big extras (sharper textures and font, the sculpted player bodies) that live
-// beside the app instead of inside it, in your data folder's pack/ (Android: /storage/emulated/0/CHL2026/pack/).
-// Everything in it is optional: without it, or with an old one, the game runs on what's built in.
+// CHL 2026 native - the data pack: the big extras (sharper textures and font, the sculpted player bodies). The Android
+// APK carries it inside (its assets' pack/, put there when GitHub builds it), so there's nothing to install; a pack in
+// your data folder's pack/ (Android: /storage/emulated/0/CHL2026/pack/) is used only when the app has none of its own
+// (a build made without one). Everything in it is optional: without it, or with an old one, the game runs on what's
+// built in.
 #pragma once
 #include <string>
 #include <vector>

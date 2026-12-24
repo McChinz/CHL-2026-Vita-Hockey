@@ -1,12 +1,14 @@
 # Builds CHL 2026 for Android (arm64: Retroid Pocket 6 and other Android handhelds) on every push, or by hand from the
-# Actions tab. Two downloads come out of each run (the run's page, "Artifacts" at the bottom):
-#   CHL2026-apk   unzip it and install CHL2026.apk (allow "install unknown apps" for your browser/files app once)
-#   CHL2026-pack  the game's data pack (models, faces, arena): unzip it so its files sit in
-#                 /storage/emulated/0/CHL2026/pack/ on the device
+# Actions tab. The APK carries the game's data pack (models, faces, arena: tools/make_pack.py) inside it, so there's
+# nothing to put on the device beside it. Get it from the repo's Releases ("CHL 2026 build N" -> CHL2026.apk, a direct
+# download), or the run's page, "Artifacts" at the bottom (CHL2026-apk). Allow "install unknown apps" for your browser
+# or files app once.
 name: Build Android
 on:
   push:
   workflow_dispatch:
+permissions:
+  contents: write
 jobs:
   apk:
     runs-on: ubuntu-latest
@@ -17,6 +19,17 @@ jobs:
           distribution: temurin
           java-version: '17'
           cache: gradle
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Tools for the data pack
+        run: pip install numpy scipy scikit-image pillow opencv-python-headless
+      - name: The data pack, into the APK's assets (players from BaseHuman, heads, helmets, arena)
+        working-directory: GoalieSimVita
+        run: |
+          python3 tools/make_pack.py out
+          mkdir -p out/apk-assets && rm -rf out/apk-assets/pack && cp -r out/pack out/apk-assets/pack
+          ls -la out/apk-assets/pack
       # (the runner already has the Android SDK; Gradle fetches the NDK and CMake it needs)
       - name: Build CHL 2026 (C++ for arm64, GL ES 3)
         working-directory: GoalieSimVita/android
@@ -31,6 +44,8 @@ jobs:
           done
           tail -20 ../apk-build.log
           cp app/build/outputs/apk/release/app-release.apk ../CHL2026.apk
+      - name: The pack is in it
+        run: unzip -l GoalieSimVita/CHL2026.apk | grep -E "assets/pack/" | head -20
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -38,19 +53,11 @@ jobs:
           path: |
             GoalieSimVita/CHL2026.apk
             GoalieSimVita/apk-build.log
-  pack:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-python@v5
+      - name: Publish to Releases (a direct .apk download)
+        uses: softprops/action-gh-release@v2
         with:
-          python-version: '3.12'
-      - name: Tools
-        run: pip install numpy scipy scikit-image pillow opencv-python-headless
-      - name: Build the data pack (players from BaseHuman, heads, helmets, arena)
-        working-directory: GoalieSimVita
-        run: python3 tools/make_pack.py out
-      - uses: actions/upload-artifact@v4
-        with:
-          name: CHL2026-pack
-          path: GoalieSimVita/out/pack
+          tag_name: cpp-build-${{ github.run_number }}
+          name: CHL 2026 build ${{ github.run_number }}
+          target_commitish: ${{ github.sha }}
+          body: "The C++ CHL 2026 for Android, with the data pack built in: install CHL2026.apk, nothing else to copy. Built from ${{ github.sha }} (${{ github.ref_name }})."
+          files: GoalieSimVita/CHL2026.apk

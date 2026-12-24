@@ -1714,8 +1714,10 @@ Unchanged: scoring (734 goals over 150 games) and frame time. Memory-checker run
 CHL 2026 now builds for Android as well as the Vita, from the same code. Every mode is in, apartment included, with the same saves format. The Vita build is unchanged.
 
 ### Getting the APK
-- On every push, GitHub Actions runs **Build APK** (`.github/workflows/build-apk.yml`) next to the Vita build.
-- Open the run, download **CHL2026-apk** from its Artifacts section, unzip it, and install `CHL2026.apk` on the device.
+- On every push, GitHub Actions runs **Build Android** (`.github/workflows/build.yml`).
+- Download it from the repo's **Releases** (the front page, right side): *CHL 2026 build N* → tap `CHL2026.apk`. Or open
+  the run and download **CHL2026-apk** from its Artifacts section, then unzip it.
+- The data pack is inside the APK: there's nothing else to copy onto the device.
 - The first time, allow your file manager or browser to install unknown apps.
 - Every APK is signed with the same key (`android/chl2026.keystore`), so a new build installs over the old one and keeps your data. The key's password is in `android/app/build.gradle`; it isn't a secret, it only keeps updates working.
 
@@ -1765,15 +1767,16 @@ This builds `chl_glcheck`: the same test modes as `chl_host`, but drawn by `plat
 
 ## Android: the data pack and the new player bodies
 
-### The data pack (`CHL2026_pack.zip`)
+### The data pack
 
-The big extras live beside the app instead of inside it, so the APK stays small. GitHub builds the pack too: it's the `CHL2026-pack` artifact of each "Build Android" run, next to `CHL2026-apk`.
+The big extras (about 20 MB). **The APK carries the pack inside it** (Dec 2026): GitHub builds the pack
+(`tools/make_pack.py`) and puts it into the APK's assets, so there's nothing to install, and every new APK brings the
+pack that goes with it. A pack left in `/storage/emulated/0/CHL2026/pack/` from before is no longer needed (you can
+delete it); the game only falls back to it for an APK built without a pack of its own.
 
-**Installing it:**
-1. Unzip `CHL2026_pack.zip` into the game's data folder, so you end up with `/storage/emulated/0/CHL2026/pack/`. With GitHub's `CHL2026-pack.zip`, the files sit at the top of the zip, so unzip them into that `pack/` folder, replacing what's there.
-2. Restart the game.
-
-`log.txt` in the data folder says `data pack: pack 4 in use` when the game has found it. The game and the pack must match: a game that wants pack 4 won't use an older one, and the log says which it has (`pack version 3, this game needs 4`). Players then fall back to the simpler built-in look until the right pack is in.
+`log.txt` in the data folder says `data pack: pack 4 in use (built into the app)` when the game has found it. The game
+and the pack must match: a game that wants pack 4 won't use an older one, and the log says which it has (`pack version
+3, this game needs 4`). Players then fall back to the simpler built-in look.
 
 **What's in it:**
 
@@ -2053,7 +2056,7 @@ Creating a player is now two screens.
 - **Checks**: a `celeb` render (sticks up, the pile at the boards), the stance from six sides and skating (`skcloth`), and the creator. ASAN runs of `creator` and `skcloth` are clean, and scoring is unchanged (561 in `games 150`).
 
 ## Sweaters and gloves like the NHL's (data pack 2)
-These need the new data pack: install it with the new APK (see "The data pack" above).
+These need the new data pack: install it with the new APK (see "The data pack" above; APKs now carry it).
 - **The sweater's cut.** Like the NHL's current sweaters. Each part of the skater is now its own colour slot in the pack, cut along exact lines (`tools/make_skater.py`):
   - **Yoke:** over the shoulders and a third of the way down the upper arm. Its edge runs above the crest in front, curves down toward the armpits, and rises over the nameplate behind. A stripe runs along it.
   - **Elbow stripes:** wider, in three bands (stripe, third colour, stripe) just below the elbow, then the forearm, then a band at the cuff.

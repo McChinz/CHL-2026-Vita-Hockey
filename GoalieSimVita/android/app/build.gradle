@@ -29,7 +29,9 @@ android {
         debug { signingConfig signingConfigs.chl }
     }
     externalNativeBuild { cmake { path '../../cpp/CMakeLists.txt'; version '3.22.1' } }
-    sourceSets { main { assets.srcDirs = ['../../assets'] } }
+    // (the assets folder, and the data pack - out/apk-assets/pack/, made by tools/make_pack.py when GitHub builds it -
+    // so the APK needs nothing beside it)
+    sourceSets { main { assets.srcDirs = ['../../assets', '../../out/apk-assets'] } }
     androidResources {
         noCompress 'mp3'                                      // (the music is read straight out of the APK)
         ignoreAssetsPattern '!README.md:!.gitkeep:!.DS_Store:!.*'

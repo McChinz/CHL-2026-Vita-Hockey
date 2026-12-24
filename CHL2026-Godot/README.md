@@ -70,19 +70,19 @@ installs over the last. No data pack: the models are inside the APK.
   (`shaders/net.gdshaderinc`: its cords worked out for each pixel, a white veil far away). A goal pushes the mesh out
   where the puck hit and sends a ripple across it, the net jiggles on its pegs, and the water bottle flies off the top
   and lands on the ice (the game's NetBulge and Bottle).
-- **Lit as a TV arena lights them** (build 10, `shaders/kit_light.gdshaderinc`): the eight banks of lights over the
+- **Lit as a TV arena lights them** (build 11, `shaders/kit_light.gdshaderinc`): the eight banks of lights over the
   ice, the ice's bounce from below, the dark stands round them, a rim along the outline - and each part answers as
   what it's made of: knit jersey with a sheen at a glancing angle, nylon pants, leather gloves, glossy helmets and
   masks with every light bank in them, steel blades, skin, satin sticks, the goalie's stitched pads.
-- **Their shadows** (build 10): soft, from all eight banks at once, darker where skates and pads meet the ice. A camera
+- **Their shadows** (build 11): soft, from all eight banks at once, darker where skates and pads meet the ice. A camera
   straight down writes how high each part of each player is; `shaders/shadow_acc.gdshader` traces toward each light;
   the ice lays the result over itself.
-- **Numbers, names and crests** (build 10, `shaders/kit_jersey.gdshaderinc`): painted onto the cloth itself, so they
+- **Numbers, names and crests** (build 11, `shaders/kit_jersey.gdshaderinc`): painted onto the cloth itself, so they
   bend and move with it - the team's crest on the chest (the game sends each team's crest as a picture, your own logo
   if it has one), the number a foot tall on the back with the name across the shoulders (spaced letter by letter like
   real lettering, squeezed to fit a long name), the number on each shoulder, and the collar's laced V with the
   league's shield. The number is two-tone: its fill and an outline in the sweater's stripe or trim. Goalies too.
-- **The broadcast look** (build 10, `scripts/broadcast.gd`): the LED boards glow (a small camera of their own sees
+- **The broadcast look** (build 11, `scripts/broadcast.gd`): the LED boards glow (a small camera of their own sees
   only them, with the players in front blocking it, blurred and laid over the frame); depth of field on whatever's in
   the middle of the picture - strong on a close-up, so the boards and crowd behind a celebrating scorer go soft,
   barely at all on the wide shot (`shaders/dof.gdshader` writes how far back each point is into the frame's alpha,

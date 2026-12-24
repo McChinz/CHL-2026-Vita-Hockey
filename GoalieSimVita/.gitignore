@@ -3,3 +3,4 @@ preview_out/
 .gradle/
 .cxx/
 local.properties
+out/
