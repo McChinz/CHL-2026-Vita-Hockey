@@ -12,6 +12,9 @@ const SCREENS := {
 	"ut|main": preload("res://scripts/gui/screens/ut_hub.gd"),
 	"ut|utopp": preload("res://scripts/gui/screens/ut_opp.gd"),
 	"ut|utpacks": preload("res://scripts/gui/screens/ut_shop.gd"),
+	"ut|utinv": preload("res://scripts/gui/screens/ut_inv.gd"),
+	"ut|utcamp": preload("res://scripts/gui/screens/ut_camp.gd"),
+	"ut|utcup": preload("res://scripts/gui/screens/ut_cup.gd"),
 }
 
 var game: Object

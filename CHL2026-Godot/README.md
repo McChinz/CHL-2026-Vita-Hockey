@@ -93,7 +93,8 @@ installs over the last. No data pack: the models are inside the APK.
   condensed capitals (Roboto, `assets/fonts`), the club's colours as the accent, the focused tile lifting with a bright
   edge, A / B / X prompts. The game keeps every rule: each frame it describes the screen that's up (`gui.h`: JSON) and
   Godot sends back what was pressed, as the same ids the game's own buttons use. So far: Ultimate Franchise's save
-  files, hub, opponents and shop; Be a Pro's career files. Every other screen is still the game's own until its turn.
+  files, hub, opponents, shop, inventory, training camp and Road to the Cup (tables, bracket, next game); Be a Pro's
+  career files. Every other screen is still the game's own until its turn.
 - **A 3D crowd**: two bowls of stepped rows with aisles, a walkway, the ribbon board, the suites, the roof's lights and a
   scoreboard, and a few thousand fans in the seats - each its own look (skin, hair, caps, home and road sweaters,
   T-shirts, hoodies) and its own mind (`shaders/fan_nat.gdshader`, posed on the GPU): they follow the puck, clap, lean

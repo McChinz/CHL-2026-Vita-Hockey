@@ -935,7 +935,7 @@ bool utHeroSpec(const UTX &X, HeroSpec &h) {
 bool utGuiOwns() {
   if (utExOnF || utMenuOnF || utOpenOn) return false;
   if (screen == "utslots") return true;
-  return UT && (screen == "main" || screen == "utopp" || screen == "utpacks"); }
+  return UT && (screen == "main" || screen == "utopp" || screen == "utpacks" || screen == "utinv" || screen == "utcamp" || screen == "utcup"); }
 static J guiCard(const UCard &c) {
   J o = J::obj(); const URat &R = utRat(c); const RarDef &rd = RAR[std::max(0, std::min(6, c.r))];
   o["u"] = c.u; o["nm"] = upper(c.p); o["last"] = upper(utLast(c.p)); o["ovr"] = utOv(c); o["g"] = R.goalie;
@@ -980,5 +980,41 @@ void utGui(J &o) {
       if (!pk.leg) e["nhl"] = "NHL PLAYERS " + istr((int)jround(UT_NHLP[i] * 100 < 1 ? 1 : UT_NHLP[i] * 100)) + "%" + (i == 0 ? " (STARS RARE)" : i == 1 ? " (1 STAR MAX)" : "");
       P.push(e); }
     int cc = utCapCost(X); o["cap"] = fmtM(utCapCheck(X)); o["pay"] = fmtM(utPay(X)); o["capStep"] = fmtM(UT_CAPSTEP); o["capCost"] = fmtN(cc); o["capCan"] = X.coins >= cc; o["ninv"] = (int)X.inv.size();
+  } else if (screen == "utinv") {
+    std::map<int, int> cnt; for (int t : X.inv) cnt[t]++;
+    J &P = o["packs"]; P = J::arr();
+    for (auto &e : cnt) { const PackDef &pk = UT_PACKS[e.first]; J q = J::obj(); q["id"] = "inv:" + istr(e.first); q["n"] = pk.n; q["col"] = pk.col; q["k"] = pk.k; q["own"] = e.second; P.push(q); }
+  } else if (screen == "utcamp") {
+    if (X.campLeft > 0) utCampSel = X.campU;
+    UCard *c = utCard(utCampSel); const UTPDef *P = c ? UTM(c->p) : nullptr;
+    if (c && P) {
+      o["card"] = guiCard(*c); bool G = P->pos == 'G'; const CampGrp *gr = G ? UT_CGK : UT_CSK; int ng = G ? 3 : 4, amt = utCampAmt(c->r); const URat &R = utRat(*c);
+      std::string why; bool ok = utCampOk(*c, &why); o["ok"] = ok; o["why"] = why; o["amt"] = amt; o["rar"] = RAR[c->r].n; o["pnm"] = upper(P->nm);
+      if (X.campLeft > 0) { o["at"] = std::string(gr[std::max(0, std::min(X.campG, ng - 1))].n) + " +" + istr(utCampAmt(X.campR)); o["left"] = X.campLeft; o["atG"] = X.campG; }
+      std::string tr; auto it = X.tm.find(c->p); for (int r = 0; r < 7; r++) if (it != X.tm.end() && (it->second >> r & 1)) tr += (tr.empty() ? "" : ", ") + std::string(RAR[r].n);
+      o["trained"] = tr.empty() ? std::string("NOTHING YET") : tr;
+      J &Gs = o["groups"]; Gs = J::arr();
+      for (int g = 0; g < ng; g++) { int now2 = 0, nn = 0;
+        for (int k = 0; k < gr[g].nk; k++) { int v = R.get(gr[g].k[k]); if (std::string(gr[g].k[k]).rfind("bh", 0) == 0) continue; now2 += v; nn++; }
+        int av = nn ? (int)jround((double)now2 / nn) : 0; J q = J::obj(); q["id"] = "ucg:" + istr(g); q["n"] = gr[g].n; q["now"] = av; q["to"] = std::min(99, av + amt); Gs.push(q); }
+    }
+  } else if (screen == "utcup") {
+    o["full"] = utFull(X);
+    if (X.cup) { Cup &C2 = *X.cup; const CupTeam &me = C2.T[0];
+      o["phase"] = C2.phase; o["g"] = std::min(C2.g + 1, CUP_N); o["n"] = CUP_N; o["rec"] = istr(me.w) + "-" + istr(me.l); o["rd"] = CUP_RN[std::min(C2.rd, 2)];
+      auto team = [&](int ti) { const CupTeam &t = C2.T[ti]; J q = J::obj(); q["nm"] = upper(t.nm); q["c0"] = UT_COLS[t.col % 12][0]; q["me"] = t.me; q["rec"] = istr(t.w) + "-" + istr(t.l); q["pts"] = cupPts(t); return q; };
+      if (C2.phase == "reg" || !C2.hasBr) { J &Dv = o["divs"]; Dv = J::arr(); for (int d = 0; d < 2; d++) { J dv = J::arr(); for (int ti : cupStand(C2, d)) dv.push(team(ti)); Dv.push(dv); } }
+      else { J &Br = o["bracket"]; Br = J::arr();
+        for (int r = 0; r < 3; r++) { J rr = J::obj(); rr["n"] = CUP_RN[r]; J &Ms = rr["m"]; Ms = J::arr(); int nm = r == 0 ? 4 : r == 1 ? 2 : 1;
+          for (int i = 0; i < nm; i++) { J q = J::obj();
+            if (r < (int)C2.br.size() && i < (int)C2.br[r].size()) { const CupMatch &M = C2.br[r][i]; J a = team(M.a), b = team(M.b); a["sc"] = M.sa; b["sc"] = M.sb; a["won"] = M.w == M.a; b["won"] = M.w == M.b; q["a"] = a; q["b"] = b; q["done"] = M.w >= 0; }
+            Ms.push(q); }
+          Br.push(rr); }
+        if (C2.champ >= 0) o["champ"] = upper(C2.T[C2.champ].nm); }
+      UOpp op; if (C2.phase != "done" && cupOppPick(X, op)) { J q = J::obj(); const char *const *oc = UT_COLS[op.col % 12]; q["city"] = upper(firstWords(op.nm)); q["nick"] = upper(nickOf(op.nm)); q["ovr"] = op.tov; q["c0"] = oc[0]; q["c1"] = oc[1]; q["mine"] = cupLockOv(C2.lock); o["next"] = q;
+        auto ln = [&](int i) { if (i >= (int)C2.lock.size() || !C2.lock[i].on || !UTM(C2.lock[i].p)) return std::string("-"); return upper(utLast(UTM(C2.lock[i].p)->nm)); };
+        J &L = o["lock"]; L = J::arr(); for (int l = 0; l < 3; l++) L.push("L" + istr(l + 1) + "   " + ln(l * 3) + "  " + ln(l * 3 + 1) + "  " + ln(l * 3 + 2)); L.push("G   " + ln(9) + "  /  " + ln(10)); }
+      else { o["champs"] = C2.champ == 0; o["out"] = C2.champ == 0 ? std::string("3 STANDARD packs are waiting in your INVENTORY.") : C2.out + (C2.champ >= 0 ? ". The Cup went to the " + C2.T[C2.champ].nm + "." : ""); o["ninv"] = (int)X.inv.size(); }
+    }
   }
 }
