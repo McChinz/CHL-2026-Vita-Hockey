@@ -25,6 +25,8 @@ const SCREENS := {
 	"pro|treq": preload("res://scripts/gui/screens/pro_app.gd"),
 	"pro|toff": preload("res://scripts/gui/screens/pro_app.gd"),
 	"pro|trade": preload("res://scripts/gui/screens/pro_app.gd"),
+	"pro|presult": preload("res://scripts/gui/screens/pro_app.gd"),
+	"pro|retired": preload("res://scripts/gui/screens/pro_app.gd"),
 	"pro|upg": preload("res://scripts/gui/screens/pro_app.gd"),
 	"pro|train": preload("res://scripts/gui/screens/pro_app.gd"),
 	"pro|main|apt": preload("res://scripts/gui/screens/pro_apt.gd"),

@@ -1601,6 +1601,8 @@ bool proTap(const std::string &id) {
 static bool appGui(const std::string &s);
 bool proGuiOwns() {
   if (screen == "proslots") return !phOn && phApp < 0;
+  if (CR && screen == "retired") return true;
+  if (CR && screen == "presult") return !phOn && phApp < 0 && pickOpt < 0;
   if (!CR || C.phase == "retired") return false;
   if (screen == "main") { if (!aptReady() || phApp >= 0) return false;
     if (phOn) return aptOv.empty() && pickOpt < 0;                                     // the phone's home screen
@@ -1615,7 +1617,9 @@ std::string proGuiSub() {
 }
 bool proGuiPassive() { return screen == "main" && CR && !phOn && aptOv.empty() && !modal.on; }
 // behind the phone and the panels: the apartment, as you left it (Godot softens it); and as you walk round it
-void proGuiBackdrop() { if (screen == "main" && CR && aptReady() && phApp < 0) aptTick(); if (screen != "proslots" && CR && aptReady()) aptDraw(); }
+void proGuiBackdrop() { if (getenv("CHL_TEST_PRES") && screen == "main" && CR && aptReady()) { screen = getenv("CHL_TEST_PRES")[0] == 'r' ? "retired" : "presult"; presPg = atoi(getenv("CHL_TEST_PRES")); }   // (tests: CHL_TEST_PRES=0/1/2 the result pages, r the career-over screen)
+  if (screen == "presult") { aptOv.clear(); if (presT0 <= 0) presT0 = now(); return; } if (screen == "retired") return;
+  if (screen == "main" && CR && aptReady() && phApp < 0) aptTick(); if (screen != "proslots" && CR && aptReady()) aptDraw(); }
 // ---- Godot's phone apps and career screens (pro_app.gd: columns of items)
 namespace gq {
 static J it(const char *k) { J q = J::obj(); q["k"] = k; return q; }
@@ -1748,6 +1752,56 @@ static void appGuiJson(J &o) {
       g[i].add(gap(20)).add(btn("train:" + istr(i), "TRAIN  $" + istr(c), "", "", "", can && C.money >= c)); }
     cols(o, {&g[0], &g[1], &g[2], &g[3]}); o["note"] = "A SESSION PUSHES EVERY RATING IN THE GROUP TOWARD ITS NEXT POINT. TRAINING USES UP THE OFF DAY.";
     prompts(o, {{"A", "TRAIN"}, {"B", "BACK"}}); return; }
+  if (screen == "presult") { bool won = rs.hs > rs.as; o["nocash"] = true; o["back"] = ""; o["start"] = "";
+    if (presPg == 0) { o["title"] = won ? "WIN" : "LOSS"; o["sub"] = "FINAL" + std::string(rs.np > 3 ? (rs.so ? " / SO" : " / OT") : "") + (rs.note.empty() ? "" : "  |  " + rs.note); o["subc"] = won ? "#4ade80" : "#f87171";
+      int np = std::max(3, std::min(4, rs.np)); const char *PH[5] = {"1ST", "2ND", "3RD", "OT", "T"};
+      Col_ a(.56, won ? "#22c55e" : "#ef4444"); { J q = it("score"); q["hn"] = upper(rs.hn); q["an"] = upper(rs.an); q["hs"] = rs.hs; q["as"] = rs.as; q["sh"] = "SHOTS " + istr(rs.hsh) + " - " + istr(rs.ash);
+        q["hab"] = C.L[C.me].ab; q["hc0"] = teamCol(C.me); q["hc1"] = teamStr(C.me); q["aab"] = C.L[C.opp].ab; q["ac0"] = teamCol(C.opp); q["ac1"] = teamStr(C.opp); a.add(q); }
+      for (int sec = 0; sec < 2; sec++) { J hd = it("row"); hd["hd"] = true; J &hc = hd["cells"]; hc = J::arr(); hc.push(cell(sec ? "SHOTS" : "GOALS", .28));
+        for (int k = 0; k < 5; k++) { if (k == 3 && np < 4) continue; hc.push(cell(PH[k], .14, "", "c")); } a.add(hd);
+        for (int tm = 0; tm < 2; tm++) { J r = it("row"); J &rc = r["cells"]; rc = J::arr(); rc.push(cell(C.L[tm ? C.opp : C.me].ab, .28, tm ? "#fca5a5" : "#93c5fd"));
+          for (int k = 0; k < 4; k++) { if (k == 3 && np < 4) continue; rc.push(cell(istr(sec ? rs.ps[tm][k] : rs.pg[tm][k]), .14, "#ffffff", "c")); }
+          rc.push(cell(istr(sec ? (tm ? rs.ash : rs.hsh) : (tm ? rs.as : rs.hs)), .14, "#ffd54a", "c")); a.add(r); } }
+      const MeStats &f = rs.f; int toi = (int)jround(f.toi / SK_PER * 20 * 60);
+      Col_ b(-1, "", "YOUR GAME"); std::pair<std::string, std::string> L[8] = {{"G", istr(f.g)}, {"A", istr(f.a)}, {"SOG", istr(f.sog)}, {"SHOTS", istr(f.shots)}, {"PASSES", istr(f.pass)}, {"HITS", istr(f.hits)}, {"PIM", istr(f.pim)}, {"TOI", istr(toi / 60) + ":" + (toi % 60 < 10 ? "0" : "") + istr(toi % 60)}};
+      for (int r = 0; r < 2; r++) { J q = it("row"); q["hd"] = true; J &qc = q["cells"]; qc = J::arr(); for (int i = 0; i < 4; i++) qc.push(cell(L[r * 4 + i].first, .25)); b.add(q);
+        J v = it("row"); v["h"] = 40; J &vc = v["cells"]; vc = J::arr(); for (int i = 0; i < 4; i++) { J c = cell(L[r * 4 + i].second, .25, "#ffffff"); c["wt"] = 900; vc.push(c); } b.add(v); }
+      b.add(gap(6)).add(txt("+" + fmtN(rs.xp) + " XP   +$" + fmtN(rs.cash), "#ffd54a", 20));
+      static const char *LN[3] = {"1ST LINE", "2ND LINE", "3RD LINE"};
+      std::string ln = C.lineWas >= 0 && C.lineWas != C.line ? std::string(LN[std::max(0, std::min(2, C.lineWas))]) + " > " + LN[std::max(0, std::min(2, C.line))] : LN[std::max(0, std::min(2, C.line))];
+      const MeStats &f2 = rs.f; int ozs = (int)jround(f2.ozt / std::max(1.0, f2.toi) * 100);
+      b.add(gap(8)).add(bar("THE COACH", istr((int)jround(C.coach)) + (C.coachD >= .05 ? "  +" + fmt("%.1f", C.coachD) : C.coachD <= -.05 ? "  " + fmt("%.1f", C.coachD) : ""), clamp(C.coach / 100, 0, 1), C.coach >= 60 ? "#22c55e" : C.coach >= 40 ? "#eab308" : "#ef4444",
+        ln + "  |  " + (C.cen ? "CENTER" : C.pos == 'R' ? "RIGHT WING" : "LEFT WING") + "  |  +/- " + (f2.pm > 0 ? "+" : "") + istr(f2.pm) + "  |  FO " + istr(f2.fow) + "/" + istr(f2.fot) + "  |  ZONE " + istr(ozs) + "%  |  POKES " + istr(f2.tk)));
+      if (!C.coachMsg.empty()) b.add(para("\"" + C.coachMsg + "\"", 3, "#fde68a"));
+      if (C.cOffer) b.add(btn("coach:yes", "MOVE TO CENTER", "", "", "", true)).add(btn("coach:no", "STAY ON THE WING"));
+      cols(o, {&a, &b}); foot(o, "pres:next", "SKILL PROGRESS", "#2563eb"); foot(o, "pres:skip", "SKIP"); o["focus"] = C.cOffer ? "coach:yes" : "pres:next"; prompts(o, {{"A", "SELECT"}}); return; }
+    if (presPg == 2) { const GoalRes &R = proGoalRes(); o["title"] = "GOALS"; o["sub"] = "THIS WEEK AND THIS SEASON  |  WHERE TONIGHT LEFT THEM";
+      auto col = [&](Col_ &c, const PWeek &P, const std::vector<int> &pre, bool year) { bool all = !P.goals.empty(); for (auto &g : P.goals) if (!g.done) all = false;
+        c.add(txt(all ? "ALL DONE  |  +$" + fmtN(year ? yearAllBonus() : weekAllBonus()) : std::string("FINISH THEM ALL: +$") + fmtN(year ? yearAllBonus() : weekAllBonus()), all ? "#7CFC9A" : "#94a3b8", 14));
+        if (P.goals.empty()) c.add(txt("No goals set right now.", "#94a3b8"));
+        for (size_t i = 0; i < P.goals.size(); i++) { const PGoal &g = P.goals[i]; double a0 = i < pre.size() ? std::min(pre[i], g.tg) : std::min(g.pr, g.tg), b0 = std::min(g.pr, g.tg);
+          J q = bar(upper(g.txt), g.done ? (a0 < g.tg ? "DONE!" : "DONE") : istr((int)b0) + " / " + istr(g.tg) + (b0 > a0 ? "  (+" + istr((int)(b0 - a0)) + ")" : ""), clamp(a0 / std::max(1, g.tg), 0, 1), g.done ? "#22c55e" : year ? "#a3e635" : "#38bdf8");
+          q["f2"] = clamp(b0 / std::max(1, g.tg), 0, 1); c.add(q).add(gap(4)); } };
+      Col_ a(-1, "#38bdf8", "THIS WEEK"), b(-1, "#a3e635", "THIS SEASON"); col(a, R.wk, R.preW, false); col(b, R.yr, R.preY, true);
+      std::string line; if (R.perf) line = "PERFORMANCE BONUS +$" + istr(R.perf) + "  (" + istr(R.pg) + " G x $" + istr(proLg() ? 10 : 25) + ", " + istr(R.pa) + " A x $" + istr(proLg() ? 5 : 10) + ")";
+      if (R.allW) line += std::string(line.empty() ? "" : "   |   ") + "ALL WEEKLY GOALS +$" + fmtN(R.allW); if (R.allY) line += std::string(line.empty() ? "" : "   |   ") + "ALL SEASON GOALS +$" + fmtN(R.allY);
+      if (!line.empty()) o["note"] = line;
+      cols(o, {&a, &b}); foot(o, "pres:next", "HEAD HOME", "#16a34a"); o["focus"] = "pres:next"; prompts(o, {{"A", "HEAD HOME"}}); return; }
+    o["title"] = "SKILL PROGRESS"; o["sub"] = "WHAT TONIGHT DID FOR YOUR GAME  |  +" + fmtN(rs.xp) + " XP";
+    std::vector<SkillGain> G = proSkillGains(); Col_ a; if (G.empty()) a.add(gap(40)).add(txt("No skill growth this time.", "#94a3b8", 26));
+    for (size_t i = 0; i < G.size() && i < 10; i++) { const SkillGain &g = G[i]; int lv = (int)std::floor(g.b); bool up = lv > (int)std::floor(g.a);
+      double a0 = up ? 0 : g.a - std::floor(g.a), b0 = g.b - std::floor(g.b);
+      J q = bar(std::string(FNICE(g.k)) + "   " + istr(lv), up ? "LEVEL UP!" : "+" + istr((int)jround((g.b - g.a) * 100)) + "%", a0, up ? "#22c55e" : "#38bdf8"); q["f2"] = b0; if (up) q["c"] = "#7CFC9A"; a.add(q).add(gap(2)); }
+    cols(o, {&a}); foot(o, "pres:next", "YOUR GOALS", "#16a34a"); o["focus"] = "pres:next"; prompts(o, {{"A", "YOUR GOALS"}}); return; }
+  if (screen == "retired") { o["nocash"] = true; o["back"] = ""; o["start"] = ""; o["title"] = "CAREER OVER";
+    o["sub"] = C.retWhy == "injury" ? "A broken back ends it at age " + istr(C.age) + "." : "You hang up the skates at " + istr(C.age) + ".";
+    std::pair<std::string, std::string> st[6] = {{"SEASONS", istr(C.season - (C.retWhy == "age" ? 1 : 0))}, {"NHL GAMES", istr(C.cGP)}, {"NHL GOALS", istr(C.cG)}, {"NHL ASSISTS", istr(C.cA)}, {"NHL POINTS", istr(C.cG + C.cA)}, {"STANLEY CUPS", istr(C.titles)}};
+    J &A = o["cols"]; A = J::arr();
+    for (int c = 0; c < 3; c++) { J col = J::obj(); col["bare"] = true; J &I = col["items"]; I = J::arr();
+      for (int r = 0; r < 2; r++) { int i = r * 3 + c; J q = J::obj(); q["k"] = "tile"; q["t"] = st[i].first; q["v"] = st[i].second; q["c"] = i == 5 ? "#ffd54a" : "#ffffff"; q["sub"] = ""; I.push(q); }
+      A.push(col); }
+    o["note"] = "AHL: " + istr(C.aGP) + " GP  " + istr(C.aG) + " G  " + istr(C.aA) + " A  |  CALDER CUPS " + istr(C.calder) + (C.debut ? "  |  NHL DEBUT AT " + istr(C.debut) : "  |  NEVER MADE THE NHL") + "   |   FINAL OVR " + istr(proOvr()) + "   |   HALL OF FAME: " + istr(proHofCareers) + (proHofCareers == 1 ? " CAREER" : " CAREERS");
+    foot(o, "pnewc", "NEW CAREER", "#16a34a"); foot(o, "nav:modes", "MAIN MENU"); o["focus"] = "pnewc"; prompts(o, {{"A", "SELECT"}}); return; }
   if (screen == "shop") { shopCat = std::max(0, std::min(shopCat, (int)GEARF.size() - 1)); o["title"] = "GEAR SHOP"; o["sub"] = "STICKS, HELMETS, SKATES AND PADS  |  EVERYTHING COSTS CASH";
     int nc = (int)GEARF.size(); o["l"] = "gcat:" + istr((shopCat + nc - 1) % nc); o["r"] = "gcat:" + istr((shopCat + 1) % nc);
     J tabs = it("pill"); J &to = tabs["opts"]; to = J::arr(); for (int i = 0; i < nc; i++) { J q = J::obj(); q["id"] = "gcat:" + istr(i); q["n"] = GEARF[(size_t)i].n; q["on"] = shopCat == i; to.push(q); } o["tabs"] = tabs;
@@ -1960,7 +2014,7 @@ static void aptGui(J &o, const std::string &sub) {
 }
 void proGui(J &o) {
   if (screen != "proslots" && CR) {
-    o["bg"] = "apt"; o["cash"] = "$" + fmtN(C.money); o["xp"] = fmtN(C.xp) + " XP"; o["nm"] = upper(C.nm); o["ovr"] = proOvr();
+    if (screen != "presult" && screen != "retired") o["bg"] = "apt"; o["cash"] = "$" + fmtN(C.money); o["xp"] = fmtN(C.xp) + " XP"; o["nm"] = upper(C.nm); o["ovr"] = proOvr();
     o["jc"] = teamCol(C.me); o["js"] = teamStr(C.me); o["team"] = upper(C.L[C.me].n);
     std::string msg = now() - aptToastT < 3200 ? aptToast : !C.wkMsg.empty() ? C.wkMsg : !C.injMsg.empty() ? C.injMsg : proMsg; if (!msg.empty()) { o["toast"] = msg; o["toastT"] = now() - aptToastT < 3200 ? aptToastT : 0.0; }
   }
@@ -1973,7 +2027,7 @@ void proGui(J &o) {
       int b = appBadge(i); if (b) q["badge"] = b < 0 ? std::string("!") : istr(b); if (i == 3) q["dim"] = !canTrain(); A.push(q); }
     o["last"] = "app:" + istr(phLast);
     return; }
-  if (screen != "sched" && appGui(screen)) { appGuiJson(o); return; }
+  if (screen != "sched" && (appGui(screen) || screen == "presult" || screen == "retired")) { appGuiJson(o); return; }
   if (screen == "sched") {
     PTeam &r = C.L[C.me]; o["rec"] = istr(r.w) + "-" + istr(r.l);
     int per = 20, pages = (PRO_GAMES + per - 1) / per; if (schedPg < 0) schedPg = std::min(pages - 1, C.day / per); schedPg = std::max(0, std::min(pages - 1, schedPg));

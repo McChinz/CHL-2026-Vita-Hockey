@@ -208,6 +208,14 @@ func _item(h: Control, it: Dictionary, x: float, y: float, w: float, want: Strin
 				if on and (not first or String(b.id) == want): first = t
 				bx += bw + 8
 			return y + ch + 8
+		"score":   # a final: both teams in their colours, the score between them, the shots under it
+			for side in 2:
+				var hm := side == 0; var cx := x if hm else x + w - 84
+				GuiKit.team_chip(h, Rect2(cx, y + 4, 84, 48), String(it.get("hab" if hm else "aab", "")), GuiKit.hexc(it.get("hc0" if hm else "ac0", "")), GuiKit.hexc(it.get("hc1" if hm else "ac1", "#ffffff"), Color.WHITE), 22)
+				GuiKit.fit_at(h, String(it.get("hn" if hm else "an", "")), cx if hm else x + w - 220, y + 58, 220, 16, Color.WHITE, 900, true, HORIZONTAL_ALIGNMENT_LEFT if hm else HORIZONTAL_ALIGNMENT_RIGHT)
+			GuiKit.text_at(h, "%d  -  %d" % [int(it.get("hs", 0)), int(it.get("as", 0))], x, y, w, 52, Color.WHITE, 900, true, HORIZONTAL_ALIGNMENT_CENTER)
+			GuiKit.text_at(h, String(it.get("sh", "")), x, y + 72, w, 14, GuiKit.DIM, 800, false, HORIZONTAL_ALIGNMENT_CENTER)
+			return y + 104
 		"bracket":
 			var b := Bracket.new(); b.rounds = it.get("rounds", []); b.final = String(it.get("final", "")); b.champ = String(it.get("champ", ""))
 			b.position = Vector2(x, y); b.size = Vector2(w, h.size.y - y if h != self else GuiKit.H - 112 - y); b.mouse_filter = Control.MOUSE_FILTER_IGNORE; h.add_child(b); _anim.append(b)
