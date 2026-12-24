@@ -889,6 +889,12 @@ static void cardDraw(int c, double x, double y, double w, double h, bool down) {
   T(RN[r], x + w * .1, y + h * .14, .2 * w / U, r == 9 ? "#000" : "#000", AL_LEFT, 900); ctx.fill(col); T(RN[r], x + w * .1, y + h * .14, .2 * w / U, su == 1 || su == 2 ? "#dc2626" : "#111827", AL_LEFT, 900);
   suit(x + w * .2, y + h * .32, w * .22); suit(x + w / 2, y + h * .6, w * .5);
 }
+// the slots: land the reels one at a time, then pay
+static void slTick() {
+  double t = now(); if (!SLS.spin) return; for (int i = 0; i < 3; i++) if (t >= SLS.t0 + 900 + i * 450) SLS.r[i] = SLS.fin[i];
+  if (t >= SLS.t0 + 900 + 2 * 450) { SLS.spin = false; int k = slPay(SLS.fin), win = k * SLS.bet;
+    if (win) { casPay(win); SLS.msg = (k >= 10 ? "JACKPOT! +$" : "WIN +$") + fmtN(win - SLS.bet); sfx(k >= 10 ? S_HORN : S_CHEER, .35); } else SLS.msg = "NO LUCK"; }
+}
 static void drawCasino() {
   scrHead("CASINO", "PLAY WITH YOUR CAREER CASH  |  THIS VISIT: " + std::string(casNet >= 0 ? "+$" : "-$") + fmtN(std::labs(casNet))); cashTag();
   double m = .03 * U, top = safeTop + .12 * U, bot = H - .11 * U;
@@ -926,10 +932,7 @@ static void drawCasino() {
       if (rolling) { int k = (int)((t - SLS.t0) / 70 + i * 2) % 6; double off = std::fmod((t - SLS.t0) / 70, 1.0) * rh * .5; slSym(k, x + rw / 2, ry + rh / 2 - off + rh * .25, rh * .55); slSym((k + 1) % 6, x + rw / 2, ry - off + rh * .25, rh * .55); }
       else slSym(SLS.r[i], x + rw / 2, ry + rh / 2, rh * .8);
       ctx.fill(rgba(0, 0, 0, .12)); ctx.fillRect(x, ry, rw, rh * .12); ctx.fillRect(x, ry + rh * .88, rw, rh * .12); }
-    // land the reels one at a time, then pay
-    if (SLS.spin) { for (int i = 0; i < 3; i++) if (t >= SLS.t0 + 900 + i * 450) SLS.r[i] = SLS.fin[i];
-      if (t >= SLS.t0 + 900 + 2 * 450) { SLS.spin = false; int k = slPay(SLS.fin), win = k * SLS.bet;
-        if (win) { casPay(win); SLS.msg = (k >= 10 ? "JACKPOT! +$" : "WIN +$") + fmtN(win - SLS.bet); sfx(k >= 10 ? S_HORN : S_CHEER, .35); } else SLS.msg = "NO LUCK"; } }
+    slTick();
     T("3 x 7: 50x   3 BARS: 20x   3 PUCKS: 15x   3 BELLS: 10x   3 CHERRIES: 8x   3 LEMONS: 5x   CHERRY, CHERRY FIRST: 4x   CHERRY FIRST: 2x", W / 2, ry + rh + .05 * U, .0135, "#bbf7d0", AL_CENTER, 800);
     if (!SLS.msg.empty() && !SLS.spin) TB(SLS.msg, W / 2, ry + rh + .1 * U, .028, SLS.msg[0] == 'N' ? "#fca5a5" : "#7CFC9A", AL_CENTER);
     bool ok = !SLS.spin && C.money >= bet; ui("cas:spin", W / 2 - .17 * U, bot - .085 * U, .34 * U, .06 * U, SLS.spin ? "SPINNING..." : "SPIN  ($" + fmtN(bet) + ")", ok ? "#be123c" : "#475569", ok, .024); if (!ok) btns.back().dis = true;
@@ -1646,7 +1649,7 @@ static void foot(J &o, const std::string &id, const std::string &n, const std::s
 static void prompts(J &o, std::initializer_list<std::pair<const char *, const char *>> L) { J &a = o["prompts"]; a = J::arr(); for (auto &p : L) { J q = J::arr(); q.push(p.first); q.push(p.second); a.push(q); } }
 }
 // which of the phone's apps Godot draws (the rest still in the game's own phone)
-static bool appGui(const std::string &s) { return s == "sched" || s == "health" || s == "msgs" || s == "myteam" || s == "perf" || s == "news" || s == "goals" || s == "stand" || s == "upg" || s == "train" || s == "shop" || s == "office" || s == "neg" || s == "ntc" || s == "treq" || s == "toff" || s == "trade"; }
+static bool appGui(const std::string &s) { return s == "sched" || s == "health" || s == "msgs" || s == "myteam" || s == "perf" || s == "news" || s == "goals" || s == "stand" || s == "upg" || s == "train" || s == "shop" || s == "office" || s == "neg" || s == "ntc" || s == "treq" || s == "toff" || s == "trade" || s == "casino"; }
 static void appGuiJson(J &o) {
   using namespace gq; o["back"] = "ph:close"; prompts(o, {{"B", "BACK"}});
   if (screen == "health") { PP *Y = youMe(); InjRisk k = injRisk(); bool hurt = C.phase != "over" && userHurt();
@@ -1752,6 +1755,17 @@ static void appGuiJson(J &o) {
       g[i].add(gap(20)).add(btn("train:" + istr(i), "TRAIN  $" + istr(c), "", "", "", can && C.money >= c)); }
     cols(o, {&g[0], &g[1], &g[2], &g[3]}); o["note"] = "A SESSION PUSHES EVERY RATING IN THE GROUP TOWARD ITS NEXT POINT. TRAINING USES UP THE OFF DAY.";
     prompts(o, {{"A", "TRAIN"}, {"B", "BACK"}}); return; }
+  if (screen == "casino") { slTick(); o["title"] = "CASINO"; o["sub"] = "PLAY WITH YOUR CAREER CASH  |  THIS VISIT: " + std::string(casNet >= 0 ? "+$" : "-$") + fmtN(std::labs(casNet));
+    o["tab"] = casTab; bool busy = (casTab == 0 && BJS.st == 1) || (casTab == 1 && SLS.spin); int bet = CAS_BETS[casBet];
+    J &B = o["bets"]; B = J::arr(); static const char *CC[5] = {"#2563eb", "#16a34a", "#111827", "#7c3aed", "#d97706"};
+    for (int i = 0; i < 5; i++) { J q = J::obj(); q["id"] = "cas:bet:" + istr(i); q["n"] = CAS_BETS[i] >= 1000 ? std::string("1K") : istr(CAS_BETS[i]); q["on"] = casBet == i; q["ok"] = !busy && C.money >= CAS_BETS[i]; q["c"] = CC[i]; B.push(q); }
+    if (casTab == 0) { bool hide = BJS.st == 1; J &D = o["dh"]; D = J::arr(); for (int c : BJS.dh) D.push(c); J &P = o["ph"]; P = J::arr(); for (int c : BJS.ph) P.push(c);
+      o["hide"] = hide; o["dv"] = BJS.dh.empty() ? std::string() : hide ? std::string("?") : istr(bjVal(BJS.dh)); o["pv"] = BJS.ph.empty() ? std::string() : istr(bjVal(BJS.ph)); o["msg"] = BJS.msg;
+      o["mc"] = BJS.msg.find('+') != std::string::npos ? "#7CFC9A" : BJS.msg.find("PUSH") == 0 ? "#fde68a" : "#fca5a5"; o["st"] = BJS.st; o["canD"] = BJS.ph.size() == 2 && C.money >= BJS.bet;
+      o["deal"] = "DEAL  ($" + fmtN(bet) + ")"; o["ok"] = C.money >= bet; }
+    else { J &R = o["r"]; R = J::arr(); J &L = o["roll"]; L = J::arr(); double t = now(); for (int i = 0; i < 3; i++) { R.push(SLS.r[i]); L.push(SLS.spin && t < SLS.t0 + 900 + i * 450); }
+      o["msg"] = SLS.spin ? std::string() : SLS.msg; o["spin"] = SLS.spin ? std::string("SPINNING...") : "SPIN  ($" + fmtN(bet) + ")"; o["ok"] = !SLS.spin && C.money >= bet; }
+    return; }
   if (screen == "presult") { bool won = rs.hs > rs.as; o["nocash"] = true; o["back"] = ""; o["start"] = "";
     if (presPg == 0) { o["title"] = won ? "WIN" : "LOSS"; o["sub"] = "FINAL" + std::string(rs.np > 3 ? (rs.so ? " / SO" : " / OT") : "") + (rs.note.empty() ? "" : "  |  " + rs.note); o["subc"] = won ? "#4ade80" : "#f87171";
       int np = std::max(3, std::min(4, rs.np)); const char *PH[5] = {"1ST", "2ND", "3RD", "OT", "T"};
