@@ -11,6 +11,13 @@ const SCREENS := {
 	"pro|proslots": preload("res://scripts/gui/screens/files.gd"),
 	"pro|main": preload("res://scripts/gui/screens/pro_phone.gd"),
 	"pro|sched": preload("res://scripts/gui/screens/pro_sched.gd"),
+	"pro|health": preload("res://scripts/gui/screens/pro_app.gd"),
+	"pro|perf": preload("res://scripts/gui/screens/pro_app.gd"),
+	"pro|news": preload("res://scripts/gui/screens/pro_app.gd"),
+	"pro|goals": preload("res://scripts/gui/screens/pro_app.gd"),
+	"pro|myteam": preload("res://scripts/gui/screens/pro_app.gd"),
+	"pro|msgs": preload("res://scripts/gui/screens/pro_app.gd"),
+	"pro|stand": preload("res://scripts/gui/screens/pro_app.gd"),
 	"pro|main|apt": preload("res://scripts/gui/screens/pro_apt.gd"),
 	"pro|main|door": preload("res://scripts/gui/screens/pro_door.gd"),
 	"pro|main|pc": preload("res://scripts/gui/screens/pro_pc.gd"),
@@ -74,7 +81,10 @@ func frame(s: String) -> void:
 # a screen: fresh (just come to it: it settles in) or the same one with its details changed (rebuilt as it is, the
 # focus kept where it was)
 func _open(key: String, d: Dictionary, fresh: bool, keep := "") -> void:
-	if screen: screen.queue_free()
+	if screen:   # (out of the tree now - its focus let go first - and freed after: nothing of it lingers this frame)
+		var f := get_viewport().gui_get_focus_owner()
+		if f and screen.is_ancestor_of(f): f.release_focus()
+		root.remove_child(screen); screen.queue_free()
 	_key = key; on = true; visible = true
 	screen = SCREENS[key].new(); screen.gui = self; screen.animate = fresh; root.add_child(screen); root.move_child(screen, 0)
 	screen.build(d)
@@ -85,7 +95,10 @@ func _open(key: String, d: Dictionary, fresh: bool, keep := "") -> void:
 
 func _close() -> void:
 	on = false; visible = false; _key = ""; _json = ""; _body = ""
-	if screen: screen.queue_free(); screen = null
+	if screen:
+		var f := get_viewport().gui_get_focus_owner()
+		if f and screen.is_ancestor_of(f): f.release_focus()
+		root.remove_child(screen); screen.queue_free(); screen = null
 	if modal: modal.queue_free(); modal = null
 
 # the game's question (YES / NO) and its toast
