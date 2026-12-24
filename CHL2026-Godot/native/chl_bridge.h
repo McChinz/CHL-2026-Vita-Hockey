@@ -21,6 +21,8 @@ struct Frame {
   uint32_t clear = 0xff000000u; uint64_t seq = 0;
   std::vector<Cmd> cmd; std::vector<V3c> v; std::vector<TexUp> tex;
   NatWorld nat;                                // the players' poses, when Godot draws them (natworld.h)
+  std::string gui;                             // the menu screen Godot draws, if it's one of those (gui.h: JSON) - and
+                                               // then all the game's own 2D goes over it (its music pop-up, wipes)
   void reset() { cmd.clear(); v.clear(); tex.clear(); }
 };
 

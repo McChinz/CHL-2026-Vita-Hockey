@@ -28,7 +28,7 @@ func _ready() -> void:
 func update(a: PackedFloat32Array) -> void:
 	if a.size() < 25 or a[0] < 0.5:
 		visible = false
-		if arena and arena.visible: arena.shown(false)
+		if arena and arena.visible and not arena.get_meta("menu", false): arena.shown(false)   # (unless it's behind the menus: menu_stage.gd)
 		return
 	visible = true
 	var M := Projection(Vector4(a[3], a[4], a[5], a[6]), Vector4(a[7], a[8], a[9], a[10]), Vector4(a[11], a[12], a[13], a[14]), Vector4(a[15], a[16], a[17], a[18]))

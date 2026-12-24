@@ -25,7 +25,7 @@ set(G ${CMAKE_CURRENT_SOURCE_DIR}/../../GoalieSimVita/cpp/src)
 set(GAME_SRC
   ${G}/canvas.cpp ${G}/audio.cpp ${G}/json.cpp ${G}/data.cpp ${G}/league.cpp ${G}/menu.cpp ${G}/ut.cpp ${G}/ut_draw.cpp ${G}/save.cpp ${G}/pro.cpp ${G}/pro_draw.cpp ${G}/hockeymon.cpp ${G}/emblem.cpp ${G}/logos.cpp ${G}/pack.cpp ${G}/apt.cpp ${G}/music.cpp ${G}/prac.cpp
   ${G}/sk_core.cpp ${G}/sk_play.cpp ${G}/sk_flow.cpp
-  ${G}/sk_draw.cpp ${G}/sk_draw3d.cpp ${G}/hud.cpp ${G}/ui.cpp ${G}/main.cpp)
+  ${G}/sk_draw.cpp ${G}/sk_draw3d.cpp ${G}/hud.cpp ${G}/ui.cpp ${G}/gui.cpp ${G}/main.cpp)
 add_library(chl SHARED ${GAME_SRC} platform_godot.cpp chl_game.cpp register_types.cpp)
 target_include_directories(chl PRIVATE ${G} ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_definitions(chl PRIVATE CHL_GODOT)

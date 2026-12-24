@@ -4,6 +4,8 @@
 #include "ut_int.h"
 #include "emblem.h"
 #include "sk_int.h"
+#include "gui.h"
+#include "json.h"
 
 bool utOpenOn = false; UOpen utOpen;
 bool utMenuOnF = false; UMenu utMenu;
@@ -925,4 +927,58 @@ bool utHeroSpec(const UTX &X, HeroSpec &h) {
   if (!best) return false; const UTPDef *P = UTM(best->p); if (!P) return false;
   auto cl = utColOf(P); h.nm = P->nm; h.j = cl.first; h.s = cl.second; h.skin = skinOf(P->nm); h.team = P->t >= 0 && !P->leg ? teamDef(P->t).ab : std::string(); h.goalie = P->pos == 'G'; h.right = skHash(P->nm) % 3 == 0; h.num = (int)(skHash(P->nm) % 98) + 1;
   h.tag = upper(utLast(P->nm)) + "  |  " + istr(utOv(*best)) + " OVR  |  " + RAR[best->r].n; return true;
+}
+
+// ---------------------------------------------------------------- the Godot app's screens (gui.h)
+// the ones it draws: the save files, the hub, the opponents, the shop - not while a card's being looked at, its menu
+// or a pack's opening is up (those stay the game's)
+bool utGuiOwns() {
+  if (utExOnF || utMenuOnF || utOpenOn) return false;
+  if (screen == "utslots") return true;
+  return UT && (screen == "main" || screen == "utopp" || screen == "utpacks"); }
+static J guiCard(const UCard &c) {
+  J o = J::obj(); const URat &R = utRat(c); const RarDef &rd = RAR[std::max(0, std::min(6, c.r))];
+  o["u"] = c.u; o["nm"] = upper(c.p); o["last"] = upper(utLast(c.p)); o["ovr"] = utOv(c); o["g"] = R.goalie;
+  o["ar"] = upper(R.goalie ? std::string("GOALIE") : R.ar); o["rar"] = rd.n; o["rc"] = rd.c; o["rd"] = rd.d; return o; }
+void utGui(J &o) {
+  if (UT) o["coins"] = fmtN(UT->coins);
+  if (!utMsg.s.empty() && (now() - utMsg.t) / 1000 < 2.6) { o["toast"] = utMsg.s; o["toastT"] = utMsg.t; }
+  if (screen == "utslots") {
+    J &S = o["slots"]; S = J::arr();
+    for (int i = 0; i < 3; i++) { UTX *d = utSlots[i].get(); J s = J::obj(); s["i"] = i; s["on"] = d != nullptr;
+      if (d) { const char *const *cl = UT_COLS[d->col % 12]; s["nm"] = upper(d->nm); s["c0"] = cl[0]; s["c1"] = cl[1]; s["ovr"] = utTeamOv(*d);
+        s["rec"] = istr(d->w) + "-" + istr(d->l); s["cards"] = (int)d->cards.size(); s["coins"] = fmtN(d->coins); s["packs"] = d->packs; }
+      S.push(s); }
+    return; }
+  UTX &X = *UT; const char *const *cl = UT_COLS[X.col % 12];
+  o["nm"] = upper(X.nm); o["c0"] = cl[0]; o["c1"] = cl[1]; o["ovr"] = utTeamOv(X); o["rec"] = istr(X.w) + "-" + istr(X.l); o["ncards"] = (int)X.cards.size();
+  if (screen == "main") {
+    int ni = (int)X.inv.size();
+    struct It { const char *id, *t, *s, *acc; } it[8] = {{"ut:play", "PLAY GAME", "Pick an opponent and drop the puck", ""}, {"ut:cup", "ROAD TO THE CUP", "A bracket of the best teams around", "#fbbf24"},
+      {"ut:roster", "MY ROSTER", "Lines, cards and who plays where", "#38bdf8"}, {"ut:camp", "TRAINING CAMP", "Boost players before the season", "#4ade80"},
+      {"ut:packs", "SHOP", "Packs, boosts and the market", "#a78bfa"}, {"ut:inv", "INVENTORY", "Unopened packs and your items", "#f472b6"},
+      {"ut:set", "SETTINGS", "Rules, sound and controls", "#94a3b8"}, {"ut:quit", "MAIN MENU", "", "#475569"}};
+    J &I = o["items"]; I = J::arr();
+    for (int k = 0; k < 8; k++) { J e = J::obj(); e["id"] = it[k].id; e["t"] = it[k].t; e["s"] = it[k].s; e["acc"] = k == 0 ? cl[0] : it[k].acc;
+      if (k == 3 && X.campLeft > 0) e["badge"] = istr(X.campLeft) + (X.campLeft == 1 ? " GAME LEFT" : " GAMES LEFT");
+      if (k == 5 && ni) e["badge"] = istr(ni);
+      I.push(e); }
+    o["ready"] = utFull(X);
+    std::vector<UCard *> rc; for (int u : X.ro) { UCard *c = utCard(u); if (c) rc.push_back(c); }
+    std::stable_sort(rc.begin(), rc.end(), [](UCard *a, UCard *b) { return utOv(*b) < utOv(*a); }); if (rc.size() > 3) rc.resize(3);
+    J &B = o["best"]; B = J::arr(); for (UCard *c : rc) B.push(guiCard(*c));
+    if (X.opp.size() > 1) { const UOpp &nx = X.opp[1]; o["next"] = upper(nx.nm) + "  (OVR " + istr(nx.tov ? nx.tov : nx.ov) + ")"; }
+  } else if (screen == "utopp") {
+    J &P = o["opp"]; P = J::arr();
+    for (int i = 0; i < (int)X.opp.size() && i < 3; i++) { const UOpp &q = X.opp[i]; const OppDef &D = UT_OPP[q.k]; const char *const *oc = UT_COLS[q.col % 12];
+      J e = J::obj(); e["id"] = "uo:" + istr(i); e["diff"] = D.n; e["dc"] = D.col; e["city"] = upper(firstWords(q.nm)); e["nick"] = upper(nickOf(q.nm)); e["full"] = q.nm;
+      e["ovr"] = q.tov ? q.tov : q.ov; e["win"] = D.c; e["loss"] = (int)jround(D.c * .25); e["c0"] = oc[0]; e["c1"] = oc[1]; P.push(e); }
+  } else if (screen == "utpacks") {
+    J &P = o["packs"]; P = J::arr();
+    for (int i = 0; i < 5; i++) { const PackDef &pk = UT_PACKS[i]; J e = J::obj(); auto od = utOddsTxt(pk); int own = 0; for (int q : X.inv) if (q == i) own++;
+      e["id"] = "ubuy:" + istr(i); e["n"] = pk.n; e["price"] = fmtN(pk.c); e["col"] = pk.col; e["can"] = X.coins >= pk.c; e["k"] = pk.k; e["odds1"] = od.first; e["odds2"] = od.second; e["own"] = own;
+      if (!pk.leg) e["nhl"] = "NHL PLAYERS " + istr((int)jround(UT_NHLP[i] * 100 < 1 ? 1 : UT_NHLP[i] * 100)) + "%" + (i == 0 ? " (STARS RARE)" : i == 1 ? " (1 STAR MAX)" : "");
+      P.push(e); }
+    int cc = utCapCost(X); o["cap"] = fmtM(utCapCheck(X)); o["pay"] = fmtM(utPay(X)); o["capStep"] = fmtM(UT_CAPSTEP); o["capCost"] = fmtN(cc); o["capCan"] = X.coins >= cc; o["ninv"] = (int)X.inv.size();
+  }
 }

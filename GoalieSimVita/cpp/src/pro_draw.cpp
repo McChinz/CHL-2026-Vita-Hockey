@@ -5,6 +5,8 @@
 #include "emblem.h"
 #include "apt.h"
 #include "music.h"
+#include "gui.h"
+#include "json.h"
 #include <algorithm>
 
 double proBusyT = 0;
@@ -1586,3 +1588,17 @@ bool proTap(const std::string &id) {
   return false;
 }
 #undef C
+
+// ---------------------------------------------------------------- the Godot app's screens (gui.h)
+// the ones it draws: the career files (more as they move over)
+bool proGuiOwns() { return screen == "proslots" && !phOn && phApp < 0; }
+void proGui(J &o) {
+  if (screen == "proslots") {
+    J &S = o["slots"]; S = J::arr();
+    for (int i = 0; i < 3; i++) { ProSlotInfo s = proSlotInfo(i); J e = J::obj(); e["i"] = i; e["on"] = s.on;
+      if (s.on) { e["nm"] = upper(s.nm); e["team"] = upper(s.team); e["ovr"] = s.ov; e["age"] = s.age; e["season"] = s.season; e["titles"] = s.titles;
+        e["retired"] = s.phase == "retired"; e["jc"] = s.jc; e["js"] = s.js; e["num"] = s.num; }
+      S.push(e); }
+    if (proHofCareers) o["hof"] = "HALL OF FAME: " + istr(proHofCareers) + (proHofCareers == 1 ? " CAREER" : " CAREERS") + " COMPLETE  |  MOST TITLES " + istr(proHofBest);
+  }
+}

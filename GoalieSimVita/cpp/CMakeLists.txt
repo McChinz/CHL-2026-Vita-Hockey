@@ -16,7 +16,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(GAME_SRC
   src/canvas.cpp src/audio.cpp src/json.cpp src/data.cpp src/league.cpp src/menu.cpp src/ut.cpp src/ut_draw.cpp src/save.cpp src/pro.cpp src/pro_draw.cpp src/hockeymon.cpp src/emblem.cpp src/logos.cpp src/pack.cpp src/apt.cpp src/music.cpp src/prac.cpp
   src/sk_core.cpp src/sk_play.cpp src/sk_flow.cpp
-  src/sk_draw.cpp src/sk_draw3d.cpp src/hud.cpp src/ui.cpp src/main.cpp)
+  src/sk_draw.cpp src/sk_draw3d.cpp src/hud.cpp src/ui.cpp src/gui.cpp src/main.cpp)
 
 if(ANDROID)
   # the Android app: the game as libchl.so, started by the NativeActivity (android_main.cpp), drawn with GL ES 3 (platform_gles.cpp)

@@ -16,6 +16,7 @@
 #include "font_atlas.h"
 #include "pack.h"
 #include "game.h"
+#include "gui.h"
 #include <zlib.h>
 #include <atomic>
 #include <chrono>
@@ -137,6 +138,7 @@ void plat_end_frame() {
   g_rec.tex.swap(g_pendTex); g_pendTex.clear();
   if (!g_pendFree.empty()) { g_rec.cmd.insert(g_rec.cmd.begin(), g_pendFree.begin(), g_pendFree.end()); g_pendFree.clear(); }
   std::swap(g_rec.nat, g_natW); g_natW.clear();   // (this frame's players, if it drew a game)
+  g_rec.gui = g_guiJson;                            // (the menu screen Godot draws, if it's one of those)
   g_rec.seq = ++g_seq; std::swap(g_ready, g_rec); g_hasReady = true; lk.unlock(); g_cv.notify_all();
   g_rec.tex.clear(); }
 
@@ -216,7 +218,7 @@ void chlb::fontAtlas(int &w, int &h, std::vector<uint8_t> &rgba) { std::lock_gua
 static std::string slash(std::string d) { if (!d.empty() && d.back() != '/') d += '/'; return d; }
 void chlb::start(const std::string &dataDir, const std::string &assetDir) {
   if (g_started.exchange(true)) return;
-  g_data = slash(dataDir); g_assets = slash(assetDir);
+  g_data = slash(dataDir); g_assets = slash(assetDir); g_guiOn = getenv("CHL_NO_GUI") == nullptr;   // (Godot draws the menus it knows: gui.h)
   mkdir(g_data.c_str(), 0777); for (const char *sub : {"logos", "music", "legacy", "pack"}) mkdir((g_data + sub).c_str(), 0777);
   plat_log("CHL 2026 (Godot): data folder " + g_data + ", assets " + g_assets);
   g_synth = std::thread([] { au_synth_all(); });

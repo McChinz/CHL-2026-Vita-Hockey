@@ -6,6 +6,7 @@
 //  - the 3D: each batch a mesh in the 3D world (a SubViewport set up by game.gd), drawn with the game's own clip matrix
 //    and blending (solid; painted on the ice; see-through; shadows; added light), the broadcast grade on the scene.
 #include "chl_game.h"
+#include "gui.h"
 #include <godot_cpp/classes/rendering_server.hpp>
 #include <godot_cpp/classes/image.hpp>
 #include <godot_cpp/classes/mesh.hpp>
@@ -76,6 +77,8 @@ void ChlGame::_bind_methods() {
   ClassDB::bind_method(D_METHOD("stats"), &ChlGame::stats);
   ClassDB::bind_method(D_METHOD("world"), &ChlGame::world);
   ClassDB::bind_method(D_METHOD("crest", "team"), &ChlGame::crest);
+  ClassDB::bind_method(D_METHOD("gui_state"), &ChlGame::gui_state);
+  ClassDB::bind_method(D_METHOD("gui_tap", "key", "id"), &ChlGame::gui_tap);
 }
 
 void ChlGame::start(const String &data_dir, const String &asset_dir) { chlb::start(data_dir.utf8().get_data(), asset_dir.utf8().get_data()); }
@@ -166,7 +169,7 @@ bool ChlGame::draw_frame() {
       UtilityFunctions::print("cmd kind ", c.kind, " mode ", c.mode, " tex ", c.tex, " n ", (int64_t)c.n, " z ", zmin, "..", zmax, " m0 ", c.m[0], " m5 ", c.m[5], " m10 ", c.m[10], " m14 ", c.m[14], " clip ", c.clip[2]); } }
   for (const chlb::Cmd &c : fr.cmd) {
     if (c.kind == 0) {
-      RID item = seen3d ? front : back; const int n = (int)c.n; if (n < 3) continue;
+      RID item = seen3d || !fr.gui.empty() ? front : back; const int n = (int)c.n; if (n < 3) continue;   // (over the Godot app's menu screens, all of it: gui.h)
       Array a = arrays(&fr.v[c.first], n, true);
       PackedInt32Array idx; idx.resize(n); int32_t *iw = idx.ptrw(); for (int i = 0; i < n; i++) iw[i] = i;
       RID t = c.tex == -2 ? fontTex : (c.tex >= 0 ? tex[c.tex] : RID());
@@ -192,6 +195,9 @@ Dictionary ChlGame::stats() const { Dictionary d; d["frames"] = (int64_t)nFrames
 // name and the colours on his sweater) and each goalie (324: the same, after his pose and colours), then the arena's (ARF: the eye, the puck, the teams'
 // colours, the phase, who scored, how long ago, a big hit, a practice, then each net's bulge and water bottle, then the
 // teams' names - nat_arena.gd - and which crest picture each team has: crest())
+// the menu screen the Godot app draws (gui.h: JSON; empty when the game drew it), and what was pressed on it
+String ChlGame::gui_state() const { return String::utf8(fr.gui.c_str()); }
+void ChlGame::gui_tap(const String &key, const String &id) { guiPush(key.utf8().get_data(), id.utf8().get_data()); }
 PackedByteArray ChlGame::crest(int team) const {
   PackedByteArray b; if (team < 0 || team > 1 || !fr.nat.crest[team]) return b; const std::vector<uint8_t> &px = *fr.nat.crest[team];
   b.resize((int64_t)px.size()); memcpy(b.ptrw(), px.data(), px.size()); return b; }

@@ -18,6 +18,8 @@ const B_SQUARE := 64; const B_TRIANGLE := 128; const B_UP := 256; const B_DOWN :
 const Natives := preload("res://scripts/natives.gd")
 const NatArena := preload("res://scripts/nat_arena.gd")
 const Broadcast := preload("res://scripts/broadcast.gd")
+const Gui := preload("res://scripts/gui/gui.gd")
+const MenuStage := preload("res://scripts/menu_stage.gd")
 var game: Object
 var natives: Node3D
 var sv: SubViewport
@@ -25,6 +27,8 @@ var back2d: Node2D
 var front2d: Node2D
 var view3d: TextureRect
 var look: Node            # (the broadcast look over the 3D in a game: broadcast.gd)
+var gui: Control          # (the menus Godot draws itself: scripts/gui/gui.gd)
+var stage: Node           # (the live arena behind them: menu_stage.gd)
 var audio: AudioStreamPlayer
 var touches := {}
 var back_pulse := 0
@@ -43,10 +47,20 @@ func _scripted() -> int:
 	var names := {"CROSS": B_CROSS, "CIRCLE": B_CIRCLE, "SQUARE": B_SQUARE, "TRIANGLE": B_TRIANGLE, "START": B_START, "SELECT": B_SELECT, "L": B_L, "R": B_R, "UP": B_UP, "DOWN": B_DOWN, "LEFT": B_LEFT, "RIGHT": B_RIGHT}
 	touches.erase(99)
 	for e in _script:
+		if e[1] == "GUI" or e[1] == "PAD":
+			if _tick == e[0] and e[1] == "GUI" and gui: gui.tap(String(e[2]))
+			elif _tick == e[0]: _pad_event(String(e[2]))
+			continue
 		if _tick >= e[0] and _tick < e[0] + 2:
 			if e[1] == "TAP": touches[99] = _from_game(Vector2(e[2], e[3]))   # (a tap on the game's own coordinates)
 			else: b |= names.get(e[1], 0)
 	return b
+
+func _pad_event(k: String) -> void:   # (tests: a pad press as Godot sees one - the menus it draws read these)
+	var m := {"A": JOY_BUTTON_A, "B": JOY_BUTTON_B, "X": JOY_BUTTON_X, "Y": JOY_BUTTON_Y, "UP": JOY_BUTTON_DPAD_UP, "DOWN": JOY_BUTTON_DPAD_DOWN, "LEFT": JOY_BUTTON_DPAD_LEFT, "RIGHT": JOY_BUTTON_DPAD_RIGHT}
+	if not m.has(k): return
+	for down in [true, false]:
+		var e := InputEventJoypadButton.new(); e.button_index = m[k]; e.pressed = down; e.device = 0; Input.parse_input_event(e)
 
 func _from_game(p: Vector2) -> Vector2:
 	var sz := get_viewport().get_visible_rect().size; var s := minf(sz.x / 960.0, sz.y / 544.0)
@@ -58,9 +72,12 @@ func _ready() -> void:
 		if a.begins_with("shot="): _shot = a.substr(5)
 		elif a.begins_with("dump="): _dump = a.substr(5)   # (tests: dump=PATH - the last frame's world (natives.gd) saved with the shot: tests/arena_test.gd replays it)
 		elif a.begins_with("frames="): _frames = int(a.substr(7))
-		elif a.begins_with("press="):   # (tests: press=FRAME:BUTTON,... - CROSS CIRCLE SQUARE TRIANGLE START SELECT L R UP DOWN LEFT RIGHT, held 5 frames)
+		elif a.begins_with("press="):   # (tests: press=FRAME:BUTTON,... - CROSS CIRCLE SQUARE TRIANGLE START SELECT L R UP DOWN LEFT RIGHT, held 5 frames;
+			# FRAME:GUI:id presses a tile of the Godot app's menus (gui.gd); FRAME:PAD:A|B|X|UP|DOWN|LEFT|RIGHT sends Godot a pad press)
 			for q in a.substr(6).split(","):
-				var kv := q.split(":"); _script.append([int(kv[0]), kv[1], float(kv[2]) if kv.size() > 3 else 0.0, float(kv[3]) if kv.size() > 3 else 0.0])
+				var kv := q.split(":")
+				if kv[1] == "GUI" or kv[1] == "PAD": _script.append([int(kv[0]), kv[1], ":".join(kv.slice(2)), 0.0])
+				else: _script.append([int(kv[0]), kv[1], float(kv[2]) if kv.size() > 3 else 0.0, float(kv[3]) if kv.size() > 3 else 0.0])
 	if not ClassDB.class_exists("ChlGame"):
 		push_error("CHL 2026: the game's native library didn't load"); _fail("The game's native library didn't load on this device."); return
 	_pick_dirs()
@@ -77,8 +94,10 @@ func _ready() -> void:
 	arena.build()                                     # (the rink and the crowd round them: built now, shown in a game)
 	var lm := CanvasLayer.new(); lm.layer = 1; add_child(lm); view3d = TextureRect.new(); view3d.texture = sv.get_texture(); lm.add_child(view3d)
 	look = Broadcast.new(); add_child(look); look.setup(sv, view3d, self)
+	gui = Gui.new(); lm.add_child(gui)   # (over the 3D, under the game's own 2D: its pop-ups and wipes)
+	stage = MenuStage.new(); add_child(stage)
 	var lf := CanvasLayer.new(); lf.layer = 2; add_child(lf); front2d = Node2D.new(); lf.add_child(front2d)
-	game = ClassDB.instantiate("ChlGame"); add_child(game)
+	game = ClassDB.instantiate("ChlGame"); add_child(game); gui.game = game
 	game.setup(back2d.get_canvas_item(), front2d.get_canvas_item(), sv.find_world_3d().scenario)
 	_resize(); get_viewport().size_changed.connect(_resize)
 	audio = AudioStreamPlayer.new(); var gen := AudioStreamGenerator.new(); gen.mix_rate = 48000; gen.buffer_length = 0.12; audio.stream = gen; add_child(audio); audio.play()
@@ -188,7 +207,10 @@ func _process(_dt: float) -> void:
 	game.set_input(btn, _stick(lx), _stick(ly), _stick(Input.get_joy_axis(d0, JOY_AXIS_RIGHT_X)), _stick(Input.get_joy_axis(d0, JOY_AXIS_RIGHT_Y)), tp)
 	if game.draw_frame():
 		_world = game.world(); natives.update(_world)
-		look.frame(natives.visible and natives.arena.visible, natives.focus, _dt)
+		gui.frame(game.gui_state())
+		stage.arena = natives.arena; stage.frame(gui.on and not natives.visible, _dt)
+		# (the broadcast look: in a game, on what the camera's on; behind the menus, everything soft)
+		look.frame((natives.visible and natives.arena.visible) or stage.on, natives.focus if natives.visible else 3.0, _dt)
 	if audio: game.fill_audio(audio.get_stream_playback(), 48000)
 	if game.quit_asked(): game.stop(); get_tree().quit()
 	if _shot != "":

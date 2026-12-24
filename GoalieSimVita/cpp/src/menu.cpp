@@ -8,6 +8,7 @@
 #include "apt.h"
 #include "ut.h"
 #include "sk_int.h"
+#include "gui.h"
 
 const Col ACC = hex("#f26b5b");
 std::vector<Btn> btns;
@@ -407,7 +408,8 @@ static void menuTouch(const Touch &t) {
   prevTouch = t;
 }
 void menuPad(uint32_t press, const Pad &pad, const Touch &touch) {
-  if (trActive()) { prevTouch = touch; return; }
+  if (!trActive()) guiDrain();   // (what was pressed on the Godot app's screens)
+  if (trActive() || guiOwns()) { prevTouch = touch; return; }
   if (proAptInput(press, pad, touch)) { prevTouch = touch; return; }
   menuTouch(touch);
   menuPadButtons(press, pad);
@@ -653,6 +655,8 @@ static void drawMenuScreens() {
 static std::string MSk; static double MSt = 0;
 void drawMenu() {
   TXL = 0; TXR = 1e4;
+  if (guiOwns()) { btns.clear(); guiFrame(); drawMusicPopup(); return; }   // (the Godot app draws this screen: gui.h)
+  g_guiJson.clear();
   std::string key = mode + "|" + screen + "|" + istr((int)state); double t = now(); if (key != MSk) { MSk = key; MSt = trActive() ? 0 : t; }
   double k = clamp((t - MSt) / 190, 0, 1);
   if (k >= 1) drawMenuScreens();
