@@ -401,12 +401,8 @@ static func bath(w: Object) -> Array:
 		mk.M = Transform3D.IDENTITY
 		mk.tube(cm, [Vector3(x0, y1 - 2.45, 7.3), Vector3(x1, y1 - 2.45, 7.3)], 0.025, chrome, 8)
 		var cu := Color("#a9bcc0") if lv == 0 else Color("#f2f2ef")
-		for k in 22:
-			var xa := lerpf(x0 + 0.05, x0 + 3.3, k / 22.0); var xb := lerpf(x0 + 0.05, x0 + 3.3, (k + 1) / 22.0)
-			var ya := y1 - 2.45 + 0.06 * sin(k * PI * 0.5); var yb := y1 - 2.45 + 0.06 * sin((k + 1) * PI * 0.5); var sh := 0.88 + 0.12 * cos((k + 0.5) * PI * 0.5)
-			mk.oquad("cloth", Vector3(xa, ya, 2.05), Vector3(xb, yb, 2.05), Vector3(xb, yb, 7.25), Vector3(xa, ya, 7.25), cu * Color(sh, sh, sh), Vector3(0, -1, 0))
-			mk.oquad("cloth", Vector3(xa, ya, 2.05), Vector3(xa, ya, 7.25), Vector3(xb, yb, 7.25), Vector3(xb, yb, 2.05), cu.darkened(0.15), Vector3(0, 1, 0))
-			if k % 3 == 0: mk.tube(cm, _ring(xa, y1 - 2.45, 7.26, 0.05, 8), 0.008, chrome, 3)
+		mk.pleats("cloth", Vector3(x0 + 0.05, y1 - 2.45, 0), Vector3(1, 0, 0), 3.25, 2.05, 7.25, Vector3(0, -1, 0), 0.07, 7, cu)
+		for k in 8: mk.tube(cm, _ring(x0 + 0.1 + k * 0.45, y1 - 2.45, 7.26, 0.05, 8), 0.008, chrome, 3)
 	else:   # the penthouse: a walk-in shower behind frosted glass, a rain head
 		mk.rbox("stone", x0, y1 - 2.6, 0, x1, y1, 0.12, 0.02, Color("#4a4f55"), 1)
 		mk.box("frost", x0 + 0.02, y1 - 2.64, 0.12, x0 + 3.6, y1 - 2.58, 7.0, Color(1, 1, 1), 0)

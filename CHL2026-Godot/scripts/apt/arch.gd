@@ -141,6 +141,13 @@ static func trim(w: Object) -> Array:
 					_strip(mk, "gloss", ax, fv, s, u0, u1, 4.15, 4.27, 0.04, Color(w.L.paint[4]).darkened(0.12))
 				_strip(mk, "trim", ax, fv, s, u0, u1, 0.0, bh, bt, col)
 				if ch > 0.0: _crown(mk, ax, fv, s, u0, u1, CEIL, ch, tc if r != 5 else Color("#2a2b2e"))
+				if r != 1 and r != 4 and u1 - u0 > 4.0:   # (outlets along the wall, a foot up)
+					var oc := Color("#efeadf") if lv == 0 else (Color("#f6f5f1") if lv == 1 else Color("#2a2b2e"))
+					var u := u0 + 2.2
+					while u < u1 - 1.0:
+						_strip(mk, "plastic", ax, fv, s, u - 0.12, u + 0.12, 0.95, 1.35, 0.02, oc)
+						for oz: float in [1.04, 1.2]: _strip(mk, "matte", ax, fv, s, u - 0.05, u + 0.05, oz, oz + 0.08, 0.025, oc.darkened(0.55))
+						u += 8.5
 			for rn in runs: _along(w, mks, ax, fv, s, rn[0], rn[1], bb)
 		# casings and jamb linings round each doorway (and the archway)
 		for g in gaps:
@@ -271,19 +278,11 @@ static func _curtains(mk: Mk, P: Callable, a: float, b: float, z0: float, z1: fl
 	mk.tube("metal" if lv == 2 else "brass", [r0, r1], 0.035, Color("#26272a") if lv == 2 else Color("#b8a06a"), 8)
 	for e: float in [a - 0.95, b + 0.95]: mk.ball("metal" if lv == 2 else "brass", P.call(e, d, rz), 0.07, 0.07, 0.07, Color("#26272a") if lv == 2 else Color("#b8a06a"), 8)
 	for e: float in [a - 0.5, b + 0.5]: _pb(mk, "metal", P, e - 0.03, 0.26, rz - 0.04, e + 0.03, d, rz + 0.02, Color("#333"), 0.0)   # (brackets)
-	var wd := 1.25 if lv == 1 else 1.55; var nf := 9 if lv == 1 else 11; var amp := 0.07 if lv == 1 else 0.1
+	var wd := 1.25 if lv == 1 else 1.55; var nf := 5 if lv == 1 else 6; var amp := 0.07 if lv == 1 else 0.1
+	var nrm := Vector3(0, inn, 0) if ax else Vector3(inn, 0, 0)
 	for side in [[a - 0.85, a - 0.85 + wd], [b + 0.85 - wd, b + 0.85]]:
-		var u0: float = side[0]; var u1: float = side[1]
-		var zs := [rz - 0.05, (rz + bot) * 0.5, bot]
-		for k in nf * 2:
-			var ua := lerpf(u0, u1, k / float(nf * 2)); var ub := lerpf(u0, u1, (k + 1) / float(nf * 2))
-			var da := d - 0.05 + amp * sin(k * PI * 0.5); var db := d - 0.05 + amp * sin((k + 1) * PI * 0.5)
-			var sh := 0.88 + 0.12 * cos((k + 0.5) * PI * 0.5)
-			for j in 2:
-				var za: float = zs[j]; var zb: float = zs[j + 1]
-				var A: Vector3 = P.call(ua, da, zb); var B: Vector3 = P.call(ub, db, zb); var C: Vector3 = P.call(ub, db, za); var D: Vector3 = P.call(ua, da, za)
-				mk.oquad("cloth", A, B, C, D, col * Color(sh, sh, sh), Vector3(0, inn, 0) if ax else Vector3(inn, 0, 0))
-				mk.oquad("cloth", A, D, C, B, col.darkened(0.2), Vector3(0, -inn, 0) if ax else Vector3(-inn, 0, 0))
+		var p0: Vector3 = P.call(side[0], d - 0.06, 0.0); var p1: Vector3 = P.call(side[1], d - 0.06, 0.0)
+		mk.pleats("cloth", p0, (p1 - p0).normalized(), p0.distance_to(p1), bot, rz - 0.05, nrm, amp, nf, col)
 
 static func _radiator(mk: Mk, P: Callable, um: float, wd: float, WT: float, lv: int) -> void:
 	var col := Color("#d8d0bb") if lv == 0 else Color("#ecebe6")

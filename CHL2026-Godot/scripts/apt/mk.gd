@@ -233,6 +233,26 @@ func fan(m: String, ctr: Vector3, ring: Array, col: Color) -> void:
 	for i in ring.size():
 		quad(m, ctr, ring[i], ring[(i + 1) % ring.size()], ctr, col)
 
+# hanging cloth in soft folds (curtains, drapes, the shower curtain): from a along u for len, z0 to z1, its folds
+# amp deep out along n (the way it faces), smooth all the way across; both sides
+func pleats(m: String, a: Vector3, u: Vector3, ln: float, z0: float, z1: float, n: Vector3, amp: float, folds: int, col: Color) -> void:
+	var seg := folds * 4; var k := TAU * folds / ln
+	for i in seg:
+		var t0 := ln * i / seg; var t1 := ln * (i + 1) / seg
+		var d0 := amp * sin(k * t0); var d1 := amp * sin(k * t1)
+		var s0 := amp * k * cos(k * t0); var s1 := amp * k * cos(k * t1)
+		var n0 := (n - u * s0).normalized(); var n1 := (n - u * s1).normalized()
+		var p0 := a + u * t0 + n * d0; var p1 := a + u * t1 + n * d1
+		var sh0 := 0.9 + 0.1 * sin(k * t0); var sh1 := 0.9 + 0.1 * sin(k * t1)
+		var c0 := Color(col.r * sh0, col.g * sh0, col.b * sh0); var _c1 := sh1
+		var A := Vector3(p0.x, p0.y, z0); var B := Vector3(p1.x, p1.y, z0); var C := Vector3(p1.x, p1.y, z1); var D := Vector3(p0.x, p0.y, z1)
+		var fr := (B - A).cross(D - A).dot(n) >= 0.0
+		if fr: _q4(m, A, B, C, D, n0, n1, n1, n0, Vector2(t0, -z0), Vector2(t1, -z0), Vector2(t1, -z1), Vector2(t0, -z1), c0, Vector4.ONE, u, Vector3(0, 0, 1))
+		else: _q4(m, A, D, C, B, n0, n0, n1, n1, Vector2(t0, -z0), Vector2(t0, -z1), Vector2(t1, -z1), Vector2(t1, -z0), c0, Vector4.ONE, Vector3(0, 0, 1), u)
+		var bc := col.darkened(0.25)
+		if fr: _q4(m, A, D, C, B, -n0, -n0, -n1, -n1, Vector2(t0, -z0), Vector2(t0, -z1), Vector2(t1, -z1), Vector2(t1, -z0), bc, Vector4.ONE, Vector3(0, 0, 1), u)
+		else: _q4(m, A, B, C, D, -n0, -n1, -n1, -n0, Vector2(t0, -z0), Vector2(t1, -z0), Vector2(t1, -z1), Vector2(t0, -z1), bc, Vector4.ONE, u, Vector3(0, 0, 1))
+
 # ---------------------------------------------------------------- into Godot
 # the buckets as one MeshInstance3D (each material its own surface); what doesn't cast a shadow (glass, light,
 # decals: mats.no_shadow) goes in a second one beside it. Both returned: [solid, the rest] (either may be null)

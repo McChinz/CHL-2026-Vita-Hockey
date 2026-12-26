@@ -19,8 +19,8 @@ var _tex: TextureRect
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
-	vp = SubViewport.new(); vp.own_world_3d = true; vp.transparent_bg = true; vp.msaa_3d = Viewport.MSAA_4X
-	vp.size = Vector2i(maxi(64, int(size.x * 1.25)), maxi(64, int(size.y * 1.25))); vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	vp = SubViewport.new(); vp.own_world_3d = true; vp.transparent_bg = true; vp.msaa_3d = Viewport.MSAA_2X
+	vp.size = Vector2i(maxi(64, int(size.x * 1.1)), maxi(64, int(size.y * 1.1))); vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	add_child(vp)
 	cam = Camera3D.new(); cam.fov = 30.0; cam.keep_aspect = Camera3D.KEEP_WIDTH; cam.near = 0.2; cam.far = 200.0; cam.cull_mask = 0xFFFFF & ~GLOW_BIT; vp.add_child(cam); cam.current = true
 	var e := Environment.new(); e.background_mode = Environment.BG_CLEAR_COLOR

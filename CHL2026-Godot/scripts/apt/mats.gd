@@ -45,6 +45,8 @@ const LIT := {
 	"bag": ["leather", 0.5, 0.0, 0.22, 0.0, 0.75, 1.6, 0, 0.15],
 	"books": ["books", 1.0, 0.0, 0.7, 0.0, 0.3, 0.0, 0, 1.0],
 	"cloth": ["fabric", 0.7, 1.0, 0.0, 0.0, 0.15, 0.8, 0, 0.6],
+	"leaf": ["", 1.0, 0.0, 0.45, 0.0, 0.45, 0.0, 0, 1.0],
+	"canvas": ["fabric", 0.35, 0.0, 0.85, 0.0, 0.2, 0.6, 0, 0.25],
 }
 # light-giving: [texture, mode (apt_emit), brightness, switched off, the glow camera's brightness (0: none)]
 const EMIT := {

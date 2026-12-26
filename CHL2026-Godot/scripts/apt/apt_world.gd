@@ -35,6 +35,7 @@ var _hl_on: Array = []
 var _lights := []                 # [OmniLight3D, group, full energy]
 var _xl := []                     # (the pieces' own lights: the same)
 var _fnt: Font
+var _expo := -1.0                 # (how much light: your eyes on the room you're in)
 var _lit := PackedFloat32Array([1, 1, 1, 1, 1, 1])
 var _sun: DirectionalLight3D
 var _env: Environment
@@ -58,6 +59,7 @@ func _view_tick() -> void:
 	_vt += 1
 	if _vt == 14:
 		get_tree().root.get_texture().get_image().save_png("/tmp/avm_%d.png" % _vi); print("apt: view ", _vi)
+		if OS.has_environment("APT_GLOW") and glow_cam: glow_cam.get_viewport().get_texture().get_image().save_png("/tmp/avg_%d.png" % _vi)
 		_vt = 0; _vi += 1
 		if _vi >= _views.size(): game.stop(); get_tree().quit()
 
@@ -101,7 +103,12 @@ func frame(a: PackedFloat32Array, dt: float) -> bool:
 		if j is Dictionary: L = j; dm = L.dim; lvl = int(L.lvl); _rebuild()
 		if OS.has_environment("APT_LAY"):
 			var f := FileAccess.open(OS.get_environment("APT_LAY"), FileAccess.WRITE); f.store_string(game.apt_layout()); f.close()
-		print("apt: built in %.0f ms" % ((Time.get_ticks_usec() - t0) / 1000.0))
+		var nv := 0
+		for mi in find_children("*", "MeshInstance3D", true, false):
+			var m: Mesh = (mi as MeshInstance3D).mesh
+			if m is ArrayMesh:
+				for k in (m as ArrayMesh).get_surface_count(): nv += (m as ArrayMesh).surface_get_array_len(k)
+		print("apt: built in %.0f ms (%d pieces, %d vertices)" % [(Time.get_ticks_usec() - t0) / 1000.0, _pieces.size(), nv])
 	var cv := int(a[15])
 	if cv != _crest_ver:
 		_crest_ver = cv; var b: PackedByteArray = game.apt_crest()
@@ -122,12 +129,21 @@ func frame(a: PackedFloat32Array, dt: float) -> bool:
 		_lit[g] = want if dt <= 0.0 else lerpf(_lit[g], want, e)
 		if absf(_lit[g] - want) < 0.003: _lit[g] = want
 		mats.set_on(g, _lit[g])
+	# your eyes getting used to the room: a white room needs less light than a dingy one (there's no tonemapping to
+	# catch it), so everything's light is scaled by how bright the walls of the room you're in are painted
+	var rr := room_at(ge.x, ge.y); var pc := Color(L.paint[rr]) if rr < (L.paint as Array).size() else Color(0.6, 0.6, 0.6)
+	var lum := 0.2126 * pow(pc.r, 2.2) + 0.7152 * pow(pc.g, 2.2) + 0.0722 * pow(pc.b, 2.2)
+	var want_k := clampf(0.36 / maxf(lum, 0.05), 0.5, 1.2)
+	_expo = want_k if _expo < 0.0 or dt <= 0.0 else lerpf(_expo, want_k, 1.0 - exp(-dt * 1.8))
 	for l in _lights:
-		var ol: OmniLight3D = l[0]; ol.light_energy = l[2] * _lit[l[1]]; ol.visible = _lit[l[1]] > 0.004
+		var ol: OmniLight3D = l[0]; ol.light_energy = l[2] * _lit[l[1]] * _expo; ol.visible = _lit[l[1]] > 0.004
 	for i in range(_xl.size() - 1, -1, -1):
 		var l: Array = _xl[i]
 		if not is_instance_valid(l[0]): _xl.remove_at(i); continue
-		if int(l[1]) >= 0: var ol: OmniLight3D = l[0]; ol.light_energy = l[2] * _lit[l[1]]; ol.visible = _lit[l[1]] > 0.004
+		var ol: OmniLight3D = l[0]; var on_k := _lit[l[1]] if int(l[1]) >= 0 else 1.0
+		ol.light_energy = l[2] * on_k * _expo; ol.visible = on_k > 0.004
+	if _sun: _sun.light_energy = 1.45 * _expo
+	if _env: _env.ambient_light_energy = 0.5 * _expo
 	for t in _toggles:
 		(t[0] as Node3D).position = t[2] + Vector3(0, 0.045 if lit & (1 << int(t[1])) else -0.045, 0)
 	_shadow_pick(ge)
@@ -157,10 +173,8 @@ func _off() -> void:
 	if glow_cam:
 		glow_cam.fov = 1.0; glow_cam.keep_aspect = Camera3D.KEEP_HEIGHT; glow_cam.near = 0.05; glow_cam.far = 4000.0; glow_cam.cull_mask = 4; glow_cam.transform = Transform3D.IDENTITY
 
-func _font() -> Font:
-	if _fnt == null:
-		var f := FontVariation.new(); f.base_font = load("res://assets/fonts/Roboto-Variable.ttf")
-		f.variation_opentype = {TextServerManager.get_primary_interface().name_to_tag("wght"): 800}; _fnt = f
+func _font() -> Font:   # (Anton: a tall, heavy face for numbers - assets/fonts, OFL)
+	if _fnt == null: _fnt = load("res://assets/fonts/Anton-Regular.ttf")
 	return _fnt
 
 func _make_env() -> Environment:
@@ -220,10 +234,10 @@ func _commit(root: Node3D, p: Dictionary) -> void:
 		ol.light_cull_mask = mask; ol.light_energy = float(o[2]) * 2.5; root.add_child(ol); _xl.append([ol, int(o[5]), float(o[2]) * 2.5])
 		return
 	if p.has("text"):   # (lettering: the banner's number)
-		var tm := TextMesh.new(); tm.text = p.text; tm.font = _font(); tm.font_size = 64; tm.pixel_size = float(p.size) / 64.0 / 0.72; tm.depth = 0.03
+		var tm := TextMesh.new(); tm.text = p.text; tm.font = _font(); tm.font_size = 64; tm.pixel_size = float(p.size) / 64.0 / 0.74; tm.depth = 0.012; tm.curve_step = 2.0
 		var mi := MeshInstance3D.new(); mi.mesh = tm; mi.material_override = mats.tinted("plastic", p.col)
 		var g := G(p.face).normalized(); mi.basis = Basis(Vector3.UP.cross(g), Vector3.UP, g); mi.position = G(p.pos) + g * 0.02
-		mi.layers = 1 | (ROOM_BIT << int(p.get("room", 0))); root.add_child(mi)
+		mi.layers = 1 | (ROOM_BIT << int(p.get("room", 0))); mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; root.add_child(mi)
 		return
 	var mk: Mk = p.mk
 	if mk.empty(): return
@@ -275,8 +289,8 @@ func _ao_build() -> void:
 			if w.x: _ao_rect(wi, s[0], float(w.f) - WT, s[1], float(w.f) + WT, 0.0)
 			else: _ao_rect(wi, float(w.f) - WT, s[0], float(w.f) + WT, s[1], 0.0)
 	for r in Furn.footprints(self): _ao_rect(fi, r[0], r[1], r[2], r[3], r[4] if r.size() > 4 else 0.2)
-	wi.resize(maxi(4, W / 3), maxi(4, H / 3), Image.INTERPOLATE_BILINEAR)
-	fi.resize(maxi(4, W / 4), maxi(4, H / 4), Image.INTERPOLATE_BILINEAR)
+	wi.resize(maxi(4, W / 3), maxi(4, H / 3), Image.INTERPOLATE_LANCZOS)
+	fi.resize(maxi(4, W / 4), maxi(4, H / 4), Image.INTERPOLATE_LANCZOS)
 	if OS.has_environment("APT_AO_PNG"): wi.save_png(OS.get_environment("APT_AO_PNG")); fi.save_png(OS.get_environment("APT_AO_PNG") + ".f.png")
 	mats.set_ao(ImageTexture.create_from_image(wi), ImageTexture.create_from_image(fi), Vector2(W / 4.0, H / 4.0), float(dm.CEIL))
 

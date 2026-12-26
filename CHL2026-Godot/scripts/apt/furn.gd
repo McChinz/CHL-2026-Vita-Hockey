@@ -49,6 +49,7 @@ static func pieces(w: Object, want: Dictionary) -> void:
 	want["bed"] = [S.call([L.sel[HS_BED], L.col[HS_BED]]), func() -> Array: return bed(w)]
 	want["bedroom"] = [S.call([L.team]), func() -> Array: return bedroom(w)]
 	want["office"] = [S.call([]), func() -> Array: return office(w)]
+	want["decor"] = [S.call([L.team]), func() -> Array: return decor(w)]
 	F2.pieces(w, want, S)
 
 # the home stores' look (apt_world.preview): the parts for one slot (or a counter appliance), and which way it faces
@@ -678,3 +679,75 @@ static func office(w: Object) -> Array:
 				if rng.randf() < 0.6: mk.box("paper", x + 0.005, KY + 1.121, zz + bh * 0.7, x + bw - 0.015, KY + 1.123, zz + bh * 0.78, c.lightened(0.5), 1)
 			x += bw
 	return [part(mk, 3, [APT_PC])]
+
+# ---------------------------------------------------------------- what makes it a home: plants, things on the walls
+static func decor(w: Object) -> Array:
+	var d: Dictionary = w.dm; var lv: int = w.lvl; var LY: float = d.LY; var WT: float = d.WT; var AY: float = d.AY
+	var OX: float = d.OX; var out := []
+	var pc: Color = w.team("c0", "#2f5a9a"); var sc: Color = w.team("c1", "#e5e7eb")
+	# the office: over the desk, a pennant in your colours (later a framed print, then a big canvas)
+	var om := Mk.new(); var y := AY - WT
+	if lv == 0:
+		om.oquad("canvas", Vector3(OX + 1.2, y - 0.01, 6.6), Vector3(OX + 3.9, y - 0.01, 6.05), Vector3(OX + 3.9, y - 0.01, 6.05), Vector3(OX + 1.2, y - 0.01, 5.5), pc, Vector3(0, -1, 0))
+		om.rbox("matte", OX + 1.05, y - 0.04, 5.45, OX + 1.2, y, 6.65, 0.02, sc, 0)
+		om.decal("crest", Vector3(OX + 1.8, y - 0.012, 6.05), Vector3(0, -1, 0), 0.32, 0.32, Color(1, 1, 1))
+	else:
+		_art(om, Vector3(OX + 2.5, y, 5.9), Vector3(0, -1, 0), 1.6 if lv == 1 else 2.2, 1.1 if lv == 1 else 1.5, lv, 3)
+	out.append(part(om, 3, [], 0))
+	if lv >= 1:   # the living room: art over the corner by the shelf, a plant in the corner by the TV
+		var lm := Mk.new()
+		_art(lm, Vector3(11.8, LY - WT, 5.4), Vector3(0, -1, 0), 1.6 if lv == 1 else 1.9, 1.15 if lv == 1 else 1.4, lv, 7)
+		_plant(lm, Vector3(1.05, LY - 1.05, 0.0), lv)
+		out.append(part(lm, 0))
+		if lv == 2:
+			var bm := Mk.new(); _plant(bm, Vector3(13.0, LY + 1.1, 0.0), 1); out.append(part(bm, 2))
+	return out
+
+# a framed picture on a wall: centre p (on the wall's face), facing n, half sizes; colour blocks in a calm palette
+static func _art(mk: Mk, p: Vector3, n: Vector3, hw: float, hh: float, lv: int, seed: int) -> void:
+	var u := Vector3(0, 0, 1).cross(n).normalized(); var rng := RandomNumberGenerator.new(); rng.seed = seed
+	var fr := Color("#2a2522") if lv == 2 else Color("#c9b89a")
+	var c0 := p + n * 0.02
+	var lo := c0 - u * (hw + 0.12) - Vector3(0, 0, hh + 0.12); var hi := c0 + u * (hw + 0.12) + Vector3(0, 0, hh + 0.12) + n * 0.08
+	mk.rbox("wood_l", minf(lo.x, hi.x), minf(lo.y, hi.y), lo.z, maxf(lo.x, hi.x), maxf(lo.y, hi.y), hi.z, 0.02, fr, 0)
+	var f := c0 + n * 0.085
+	mk.patch("canvas", f, u * hw, Vector3(0, 0, hh), Color("#efe9dd"))
+	var pal := [Color("#d9825b"), Color("#2f4a5a"), Color("#e2c27a"), Color("#8aa39b"), Color("#c45a4a"), Color("#3b3b46")]
+	for k in 5:
+		var cx := rng.randf_range(-0.6, 0.6) * hw; var cz := rng.randf_range(-0.55, 0.55) * hh
+		var sx := rng.randf_range(0.15, 0.45) * hw; var sz := rng.randf_range(0.15, 0.45) * hh
+		mk.patch("canvas", f + n * (0.002 + k * 0.001) + u * cx + Vector3(0, 0, cz), u * sx, Vector3(0, 0, sz), pal[rng.randi() % pal.size()])
+	if lv == 2: mk.quad("glass", c0 + n * 0.09 - u * hw - Vector3(0, 0, hh), c0 + n * 0.09 + u * hw - Vector3(0, 0, hh), c0 + n * 0.09 + u * hw + Vector3(0, 0, hh), c0 + n * 0.09 - u * hw + Vector3(0, 0, hh), Color(1, 1, 1))
+
+# a potted plant: a snake plant (its tall blades), or (the penthouse) a fiddle-leaf fig
+static func _plant(mk: Mk, p: Vector3, lv: int) -> void:
+	var rng := RandomNumberGenerator.new(); rng.seed = int(p.x * 13 + p.y * 7)
+	var pot := Color("#b5653d") if lv == 1 else Color("#e9e6df")
+	var ph := 1.1 if lv == 1 else 1.4; var pr := 0.42 if lv == 1 else 0.55
+	mk.lathe("gloss" if lv == 2 else "matte", p.x, p.y, PackedVector2Array([Vector2(0.0, 0.0), Vector2(pr * 0.78, 0.0), Vector2(pr * 0.8, 0.04), Vector2(pr, ph - 0.1), Vector2(pr * 1.05, ph - 0.08), Vector2(pr * 1.05, ph), Vector2(pr * 0.92, ph), Vector2(pr * 0.92, ph - 0.08)]), pot, 18, 0)
+	mk.cyl("matte", p.x, p.y, ph - 0.14, ph - 0.13, pr * 0.92, pr * 0.92, Color("#3a2a1e"), 18)
+	if lv == 1:
+		for k in 11:
+			var a := k * 2.4 + rng.randf_range(-0.3, 0.3); var r := rng.randf_range(0.0, pr * 0.6)
+			var b := Vector3(p.x + cos(a) * r, p.y + sin(a) * r, ph - 0.13); var h := rng.randf_range(1.4, 2.6)
+			var lean := Vector3(cos(a), sin(a), 0) * rng.randf_range(0.1, 0.35)
+			var side := Vector3(-sin(a + 0.8), cos(a + 0.8), 0) * 0.09
+			var c := Color("#2f5a2e").lerp(Color("#5d7f3a"), rng.randf())
+			var tip := b + lean + Vector3(0, 0, h)
+			for s: float in [1.0, -1.0]:
+				mk.oquad("leaf", b - side, b + side, b + side * 0.8 + lean * 0.5 + Vector3(0, 0, h * 0.5), b - side * 0.8 + lean * 0.5 + Vector3(0, 0, h * 0.5), c, side.cross(Vector3(0, 0, 1)) * s)
+				mk.oquad("leaf", b - side * 0.8 + lean * 0.5 + Vector3(0, 0, h * 0.5), b + side * 0.8 + lean * 0.5 + Vector3(0, 0, h * 0.5), tip, tip, c, side.cross(Vector3(0, 0, 1)) * s)
+	else:   # the fig: a trunk, branches, big round leaves
+		var trunk := [Vector3(p.x, p.y, ph - 0.13), Vector3(p.x + 0.05, p.y, ph + 1.2), Vector3(p.x - 0.04, p.y + 0.05, ph + 2.6), Vector3(p.x, p.y, ph + 4.2)]
+		mk.tube("wood", trunk, 0.05, Color("#6b5240"), 6)
+		for k in 34:
+			var t := rng.randf_range(0.25, 1.0); var a := k * 2.39996
+			var at: Vector3 = (trunk[1] as Vector3).lerp(trunk[3], t)
+			var out := Vector3(cos(a), sin(a), 0); var len := rng.randf_range(0.35, 0.85) * (1.2 - t * 0.5)
+			var c := at + out * len + Vector3(0, 0, rng.randf_range(-0.1, 0.3))
+			mk.tube("wood", [at, c], 0.012, Color("#5d6b3a"), 3)
+			var lw := rng.randf_range(0.22, 0.32); var ll := rng.randf_range(0.5, 0.75)
+			var up := (out * 0.6 + Vector3(0, 0, 0.8)).normalized(); var sd := out.cross(Vector3(0, 0, 1)).normalized()
+			var nrm := sd.cross(up); var col := Color("#2c5a2a").lerp(Color("#4e7f36"), rng.randf())
+			for s: float in [1.0, -1.0]:
+				mk.oquad("leaf", c, c + up * ll * 0.45 + sd * lw, c + up * ll, c + up * ll * 0.45 - sd * lw, col, nrm * s)
