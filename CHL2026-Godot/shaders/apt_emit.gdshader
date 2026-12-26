@@ -20,7 +20,7 @@ void fragment() {
 	if (mode == 1 || mode == 2) {
 		if (mode == 2) { vec2 q = uv * 2.0 - 1.0; q *= 1.0 + 0.06 * dot(q, q); uv = q * 0.5 + 0.5; }
 		vec3 p = texture(tex, clamp(uv, 0.0, 1.0)).rgb;
-		if (mode == 2) { p *= 0.78 + 0.22 * sin(uv.y * 900.0); p = mix(p, vec3(dot(p, vec3(0.3, 0.55, 0.15))) * vec3(0.9, 1.05, 0.95), 0.25);
+		if (mode == 2) { p *= 0.78 + 0.22 * sin(uv.y * 900.0); p *= 0.86 + 0.14 * smoothstep(0.0, 0.12, fract(uv.y + TIME * 0.11));   // (the picture rolls) p = mix(p, vec3(dot(p, vec3(0.3, 0.55, 0.15))) * vec3(0.9, 1.05, 0.95), 0.25);
 			vec2 q = uv * 2.0 - 1.0; p *= smoothstep(1.05, 0.7, max(abs(q.x), abs(q.y))); }
 		else { vec2 q = uv * 2.0 - 1.0; p *= 1.0 - 0.12 * dot(q, q); }
 		c *= p;

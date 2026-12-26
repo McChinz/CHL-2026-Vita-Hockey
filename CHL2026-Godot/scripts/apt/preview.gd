@@ -66,7 +66,7 @@ func show_piece(key: String, root: Node3D, front_xy: Vector2) -> void:
 func _frame() -> void:
 	var sway := sin(_t * 0.55) * 0.55
 	pivot.basis = Basis(Vector3.UP, sway)
-	var dist := _r / tan(deg_to_rad(cam.fov * 0.5)) * 1.12
+	var dist := _r / tan(deg_to_rad(cam.fov * 0.5)) * 0.95
 	var dir := (front + Vector3(0, 0.42, 0)).normalized() + front.cross(Vector3.UP).normalized() * -0.35
 	cam.position = dir.normalized() * dist; cam.look_at(Vector3.ZERO, Vector3.UP)
 

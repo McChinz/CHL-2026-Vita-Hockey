@@ -239,6 +239,16 @@ static func windows(w: Object) -> Array:
 			_pb(mk, "metal", P, (a + b) * 0.5 - 0.035, -0.04, z0 + 0.1, (a + b) * 0.5 + 0.035, 0.04, z1 - 0.1, fr)
 		var g0: Vector3 = P.call(a + 0.1, 0.0, z0 + 0.1); var g1: Vector3 = P.call(b - 0.1, 0.0, z0 + 0.1); var g2: Vector3 = P.call(b - 0.1, 0.0, z1 - 0.1); var g3: Vector3 = P.call(a + 0.1, 0.0, z1 - 0.1)
 		mk.oquad("glass", g0, g1, g2, g3, Color(1, 1, 1), Vector3(0, inn, 0) if ax else Vector3(inn, 0, 0))
+		# the sun coming in by it (a soft column of light, where it faces the sun)
+		var sd := Vector3(0.42, 0.86, -0.36).normalized(); var inv := Vector3(0, inn, 0) if ax else Vector3(inn, 0, 0)
+		if sd.dot(inv) > 0.25:
+			var c0: Vector3 = P.call(a + 0.12, WT + 0.02, z0 + 0.06); var c1: Vector3 = P.call(b - 0.12, WT + 0.02, z0 + 0.06)
+			var c2: Vector3 = P.call(b - 0.12, WT + 0.02, z1 - 0.06); var c3: Vector3 = P.call(a + 0.12, WT + 0.02, z1 - 0.06)
+			var ln := 16.0 / maxf(0.5, sd.dot(inv)); var e := sd * ln
+			var corners := [c0, c1, c2, c3]
+			for i in 4:
+				var p0: Vector3 = corners[i]; var p1: Vector3 = corners[(i + 1) % 4]
+				mk.quv("shaft", p0, p1, p1 + e, p0 + e, Color(1, 1, 1), Vector2(0, 1), Vector2(1, 0))
 		# what hangs in it
 		if lv == 0: _blinds(mk, P, a, b, z0, z1, rng)
 		else: _curtains(mk, P, a, b, z0, z1, lv, rng, inn, ax)

@@ -9,6 +9,7 @@ const SH_EMIT := preload("res://shaders/apt_emit.gdshader")
 const SH_GLASS := preload("res://shaders/apt_glass.gdshader")
 const SH_DECAL := preload("res://shaders/apt_decal.gdshader")
 const SH_HL := preload("res://shaders/apt_hl.gdshader")
+const SH_SHAFT := preload("res://shaders/apt_shaft.gdshader")
 const D := "res://assets/apt/"
 
 # lit: [texture ("" none), feet a repeat, rough x, rough +, metallic, specular, bump, ao mode (apt.gdshader), texture shading]
@@ -79,7 +80,7 @@ var _on := PackedFloat32Array([1, 1, 1, 1, 1, 1])
 func _tex(n: String) -> Texture2D: return load(D + n + ".png") if n != "" else null
 
 func no_shadow(m: String) -> bool:
-	return EMIT.has(m) or GLASS.has(m) or m in DECAL or m.begins_with("bulb")
+	return EMIT.has(m) or GLASS.has(m) or m in DECAL or m.begins_with("bulb") or m == "shaft"
 
 func mat(m: String) -> Material:
 	var r: Material = _m.get(m)
@@ -100,6 +101,7 @@ func mat(m: String) -> Material:
 	elif GLASS.has(m):
 		var d: Array = GLASS[m]; s.shader = SH_GLASS
 		s.set_shader_parameter("tint", d[0]); s.set_shader_parameter("edge", d[1]); s.set_shader_parameter("rough", d[2]); s.set_shader_parameter("frost", d[3])
+	elif m == "shaft": s.shader = SH_SHAFT
 	elif m in DECAL:
 		s.shader = SH_DECAL; s.set_shader_parameter("tex", crest_tex if m == "crest" else _tex(m))
 		s.set_shader_parameter("rough", 0.5 if m == "crest" else 0.9)

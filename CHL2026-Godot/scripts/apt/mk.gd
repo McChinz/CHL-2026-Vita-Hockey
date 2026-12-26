@@ -285,7 +285,7 @@ func commit_glow(mats: Object, parent: Node3D, layer: int) -> MeshInstance3D:
 		if k.v.is_empty(): continue
 		var g: Material = mats.glow(m)
 		if g == null:
-			if mats.no_shadow(m): continue   # (glass, decals: see-through)
+			if mats.no_shadow(m): continue   # (glass, decals, sunbeams: see-through)
 			var o := occ.v.size(); occ.v.append_array(k.v)
 			for ix in k.i: occ.i.append(ix + o)
 			continue
