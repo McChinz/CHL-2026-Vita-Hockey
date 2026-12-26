@@ -35,6 +35,7 @@ const FAN_SH := preload("res://shaders/fan_nat.gdshader")
 const NET_SH := preload("res://shaders/net_nat.gdshader")
 const NETR_SH := preload("res://shaders/net_refl.gdshader")
 const LED_SH := preload("res://shaders/led_nat.gdshader")
+const NatFx := preload("res://scripts/nat_fx.gd")
 
 # the arena atlas's pictures (tex_uv.h: u0 v0 u1 v1)
 const TA_ADS := Vector4(0.007812, 0.404297, 0.5, 0.486328)
@@ -66,6 +67,10 @@ var scratch: Texture2D
 var fan_mat: ShaderMaterial
 var seat_mat: ShaderMaterial
 var lit_mats := []          # (the materials with the home colour in them)
+var bench_mats := []        # (each bench's padding: the game's team 0's, team 1's)
+var lamp_mats := []         # (each goal lamp's dome: lit by nat_fx.gd)
+var fx: Node3D              # what's painted on the ice for you, the puck, the lamps' light, the flashes, the snow (nat_fx.gd)
+var _crest_tex: Texture2D
 var chunks := []
 var ice_mat: ShaderMaterial
 var nets := []              # (each net: its materials, its bottle, how high its last goal went in)
@@ -209,8 +214,15 @@ func build() -> void:
 		sc.generate_mipmaps(); scratch = ImageTexture.create_from_image(sc)
 		img.generate_mipmaps(); atlas = ImageTexture.create_from_image(img)
 	var t0 := Time.get_ticks_msec()
-	_ice(); _boards(); _net(0); _net(1); _stands(); _roof(); var t1 := Time.get_ticks_msec(); _crowd(); _shadows()
+	_ice(); _boards(); _net(0); _net(1); _stands(); _benches(); _lamps(); _roof(); var t1 := Time.get_ticks_msec(); _crowd(); _shadows()
+	fx = NatFx.new(); fx.arena = self; add_child(fx)
 	print("CHL arena: built in ", Time.get_ticks_msec() - t0, " ms (the crowd ", Time.get_ticks_msec() - t1, ")")
+
+# the home team's crest at centre ice (natives.gd: the picture its sweaters wear), painted under the ice
+func ice_crest(tex: Texture2D) -> void:
+	if tex == _crest_tex: return
+	_crest_tex = tex
+	if ice_mat: ice_mat.set_shader_parameter("crest", tex); ice_mat.set_shader_parameter("has_crest", 1.0 if tex else 0.0)
 
 func _ice() -> void:
 	var g := Geo.new(); var c := Vector3(L / 2, CY, 0)
@@ -470,6 +482,56 @@ func _seg_at(s: float) -> int:
 		if CUM[mid] <= s: lo = mid
 		else: hi = mid - 1
 	return lo
+
+# the benches (the far side, behind the boards: the home team's to the left of centre, the visitors' to the right - the
+# game's own places, sk_draw3d.cpp natBench): a long seat on a dark frame, its padded top and a low padded back in the
+# team's colour, the rubber floor, a shelf along the boards with the water bottles and towels, a door at each end; the
+# players on them are the game's (natives.gd: kind 1)
+func _benches() -> void:
+	for ti in 2:
+		var g := Geo.new(); var pad := Geo.new(); var x0 := L / 2 + (-40.0 if ti == 0 else 10.0); var x1 := x0 + 30.0; var yb := WD
+		var dark := hexc("#1b1f27"); var rub := hexc("#0d1016"); var steel := hexc("#5b6472")
+		g.quad(Vector3(x0, yb + 0.46, 0.04), Vector3(x1, yb + 0.46, 0.04), Vector3(x1, yb + 6.9, 0.04), Vector3(x0, yb + 6.9, 0.04), ZUP, rub)
+		g.box(Transform3D(Basis(), Vector3((x0 + x1) * 0.5, yb + 4.15, 0.8)), Vector3(15.0, 0.85, 0.8), dark)                         # the seat's frame
+		pad.box(Transform3D(Basis(), Vector3((x0 + x1) * 0.5, yb + 4.15, 1.68)), Vector3(15.0, 0.95, 0.09), Color(1, 1, 1))        # its padded top
+		pad.box(Transform3D(Basis(), Vector3((x0 + x1) * 0.5, yb + 5.18, 2.6)), Vector3(15.0, 0.12, 0.85), Color(1, 1, 1))         # the low back
+		g.box(Transform3D(Basis(), Vector3((x0 + x1) * 0.5, yb + 5.32, 1.7)), Vector3(15.0, 0.06, 1.7), dark)
+		pad.box(Transform3D(Basis(), Vector3((x0 + x1) * 0.5, yb + 6.86, 6.6)), Vector3(15.0, 0.04, 0.35), Color(0.85, 0.85, 0.85))   # a band of colour on the wall behind
+		# the shelf along the boards, and on it the water bottles (a few white, a few clear blue) and folded towels
+		g.box(Transform3D(Basis(), Vector3((x0 + x1) * 0.5, yb + 0.85, 2.95)), Vector3(15.0, 0.32, 0.05), steel)
+		var k := 0; var x := x0 + 1.2
+		while x < x1 - 1.0:
+			if k % 5 == 2: g.box(Transform3D(Basis(), Vector3(x, yb + 0.85, 3.12)), Vector3(0.5, 0.25, 0.12), hexc("#e8edf3"))
+			else:
+				var c := hexc("#eef2f6") if k % 3 else hexc("#5aa7e0")
+				g.tube(Vector3(x, yb + 0.8, 3.0), Vector3(x, yb + 0.8, 3.75), 0.13, 0.12, 8, c)
+				g.tube(Vector3(x, yb + 0.8, 3.75), Vector3(x, yb + 0.8, 3.95), 0.09, 0.02, 6, hexc("#e2e6ea"))
+			x += 1.35 if k % 5 != 1 else 2.6; k += 1
+		# the doors: their hinges and handles in the boards' back
+		for dx in [x0 + 1.0, x1 - 4.0]:
+			g.box(Transform3D(Basis(), Vector3(dx, yb + 0.47, BH * 0.5)), Vector3(0.04, 0.02, BH * 0.45), steel)
+			g.box(Transform3D(Basis(), Vector3(dx + 3.0, yb + 0.47, BH * 0.5)), Vector3(0.04, 0.02, BH * 0.45), steel)
+			g.box(Transform3D(Basis(), Vector3(dx + 2.7, yb + 0.5, BH * 0.62)), Vector3(0.16, 0.05, 0.05), steel)
+		_put(g, _mat(ARENA_SH))
+		var pm := _mat(ARENA_SH, {"gloss": 0.45}); _put(pad, pm); bench_mats.append(pm)
+
+# the goal lamps: on top of the glass behind each net, a black housing and a red dome (dark until a goal: nat_fx.gd
+# lights it - lamp_lit)
+func _lamps() -> void:
+	for e in 2:
+		var x := -0.45 if e == 0 else L + 0.45; var z := BH + GH + 0.02
+		var g := Geo.new(); var d := Geo.new()
+		g.box(Transform3D(Basis(), Vector3(x, CY, z + 0.2)), Vector3(0.5, 0.5, 0.2), hexc("#1b2230"))
+		g.box(Transform3D(Basis(), Vector3(x, CY, z + 0.43)), Vector3(0.56, 0.56, 0.03), hexc("#0d121b"))
+		for k in 4:   # (its cage: four thin bars over the dome)
+			var a := k * PI / 2 + PI / 4; var o := Vector3(cos(a), sin(a), 0) * 0.52
+			g.tube(Vector3(x, CY, z + 0.45) + o, Vector3(x, CY, z + 1.08) + o * 0.3, 0.025, 0.025, 4, hexc("#2a3140"))
+		d.ell(Vector3(x, CY, z + 0.46), Vector3(0.48, 0.48, 0.56), 10, 14, Color(1, 1, 1, 0.0))
+		_put(g, _mat(ARENA_SH, {"gloss": 0.5}))
+		var dm := _mat(ARENA_SH, {"gloss": 0.9, "tint": Vector3(0.36, 0.08, 0.08)}); _put(d, dm); lamp_mats.append(dm)
+
+func lamp_lit(e: int, k: float) -> void:
+	if e < lamp_mats.size(): (lamp_mats[e] as ShaderMaterial).set_shader_parameter("tint", Vector3(0.36, 0.08, 0.08).lerp(Vector3(1.0, 0.42 + 0.45 * k, 0.38 + 0.4 * k), clampf(k * 1.4, 0.0, 1.0)))
 
 # the roof: dark, its eight banks of lights (the ones the ice mirrors), the catwalks, the scoreboard over centre ice
 func _roof() -> void:
@@ -771,6 +833,10 @@ func update(a: PackedFloat32Array, o: int, M: Projection, dt: float) -> void:
 		var st := hc.lerp(Color("#1e2533"), 0.62)   # (the seats: the home colour, darkened)
 		seat_mat.set_shader_parameter("tint", Vector3(st.r, st.g, st.b) * 1.6)
 		for lm in lit_mats: (lm as ShaderMaterial).set_shader_parameter("tint", Vector3(hc.r, hc.g, hc.b))
+		if bench_mats.size() == 2:   # (each bench in its team's colour, a little deeper: team 0 on the left one - sk_draw3d.cpp natBench)
+			var home0 := int(a[o + 23]) == 0
+			for bi in 2:
+				var bc := (hc if (bi == 0) == home0 else ac).lerp(Color.BLACK, 0.18); (bench_mats[bi] as ShaderMaterial).set_shader_parameter("tint", Vector3(bc.r, bc.g, bc.b))
 	var phase := int(a[o + 18]); var cel := int(a[o + 19]); var hit := a[o + 21]; var empty := 1 if a[o + 22] > 0.5 else 0
 	# the mood: up fast for a goal, down slowly after; everyone up for the teams coming out; the keen ones for a hit
 	mood.x = _ease(mood.x, 1.0 if cel == 0 else 0.0, 1.1, 0.3, dt)
@@ -823,3 +889,4 @@ func update(a: PackedFloat32Array, o: int, M: Projection, dt: float) -> void:
 		var wc: float = maxf(1.0, (M * Vector4((mn.x + mx.x) * 0.5, (mn.y + mx.y) * 0.5, (mn.z + mx.z) * 0.5, 1.0)).w)
 		var fine := seen and 5.0 * 864.0 / minf(wc, wmin * 1.6) > 34.0   # (fans over about 34 px tall: the fine ones)
 		(ch.hi as Node3D).visible = fine; (ch.lo as Node3D).visible = seen and not fine; (ch.seats as Node3D).visible = seen
+	if fx: fx.update(a, o, o + 80, dt)

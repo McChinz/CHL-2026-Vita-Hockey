@@ -23,6 +23,7 @@ uniform vec3 num_sleeve = vec3(1.0);
 uniform vec3 lace_col = vec3(1.0);
 uniform vec3 collar_col = vec3(1.0);   // (a goalie's collar insert, round the V-neck's colour)
 uniform vec3 vneck_col = vec3(1.0);
+uniform float stripes = 0.0;       // (the linesman's sweater: black and white stripes up and down it)
 
 const vec2 TRI[3] = vec2[3](vec2(-1.0, 0.175), vec2(1.0, 0.175), vec2(0.0, -1.0));   // (a goalie's collar V: .035 above, .2 below, x .13)
 const vec2 SHIELD[9] = vec2[9](vec2(-0.5, 0.46), vec2(0.0, 0.5), vec2(0.5, 0.46), vec2(0.49, 0.05), vec2(0.42, -0.22), vec2(0.24, -0.41), vec2(0.0, -0.5), vec2(-0.24, -0.41), vec2(-0.42, -0.22));
@@ -109,6 +110,12 @@ vec3 kit_jersey(vec3 c, vec3 p, vec3 dx, vec3 dy, bool gk) {
 	float su = gk ? DG_S : DC_SU;
 	vec4 none = vec4(-1.0);
 	float nn = floor(num + 0.5);
+	if (stripes > 0.5 && !gk) {   // (an inch and a half each, round him)
+		vec3 R = normalize(DC_CREST_R); float u = dot(p, R) / (0.13 * su);
+		float w = length(vec2(dot(dx, R), dot(dy, R))) / (0.13 * su) + 1e-4;
+		float st = smoothstep(0.5 - w, 0.5 + w, abs(fract(u) - 0.5) * 2.0);
+		c = mix(c, vec3(0.06, 0.065, 0.08), st);
+	}
 	vec4 nd = nn >= 10.0 ? vec4(floor(nn / 10.0), nn - 10.0 * floor(nn / 10.0), -1.0, -1.0) : vec4(nn, -1.0, -1.0, -1.0);
 	// the crest
 	{

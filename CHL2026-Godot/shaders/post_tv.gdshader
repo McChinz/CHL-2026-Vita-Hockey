@@ -5,9 +5,11 @@
 //                   size first, then the eighth - strong on a close-up, the far stands only just soft on the wide shot
 //   glow            the LED boards and the lamps (post_blur's bright pass) bled softly round themselves
 //   the TV's grade  a little more colour, a gentle S curve, crisp detail (the frame pushed off its blur), a faint
-//                   falloff to the corners
+//                   falloff to the corners (and for a goal, a red pulse round the edges while the lamp's lit)
 shader_type canvas_item;
 render_mode blend_mix;
+
+global uniform vec4 chl_lamp;   // the lit goal lamp (nat_fx.gd): w how bright
 
 uniform sampler2D dof1 : filter_linear, repeat_disable;    // the frame blurred, a quarter the size
 uniform sampler2D dof2 : filter_linear, repeat_disable;    // and an eighth
@@ -37,7 +39,8 @@ void fragment() {
 		float l = dot(c, vec3(0.299, 0.587, 0.114));
 		c = mix(vec3(l), c, 1.07);
 		c = clamp(c, 0.0, 1.0); c = mix(c, c * c * (3.0 - 2.0 * c), 0.2);
-		vec2 q = UV - 0.5; c *= 1.0 - 0.16 * dot(q, q);
+		vec2 q = UV - 0.5; c *= 1.0 - 0.3 * dot(q, q);   // (the corners a little darker: the eye goes to the middle)
+		c = mix(c, vec3(0.43, 0.016, 0.024), smoothstep(0.18, 0.62, length(q * vec2(1.0, 1.25))) * 0.2 * chl_lamp.w);   // (a goal: a red pulse round the edges)
 		COLOR = vec4(clamp(c, 0.0, 1.0), s.a > 0.002 ? 1.0 : 0.0);
 	}
 }

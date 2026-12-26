@@ -217,18 +217,27 @@ PackedFloat32Array ChlGame::apt_state() const {
 }
 // what's in it, as JSON (apt.cpp aptLayout)
 String ChlGame::apt_layout() const { const NatApt &A = fr.nat.apt; return A.lay ? String::utf8(A.lay->c_str()) : String(); }
-// your team's crest (128 x 128 RGBA)
+// your team's crest (256 x 256 RGBA)
 PackedByteArray ChlGame::apt_crest() const {
   PackedByteArray b; const NatApt &A = fr.nat.apt; if (!A.crest) return b; b.resize((int64_t)A.crest->size()); memcpy(b.ptrw(), A.crest->data(), A.crest->size()); return b;
 }
 PackedFloat32Array ChlGame::world() const {
   PackedFloat32Array a; const NatWorld &W = fr.nat;
   if (!W.on) { a.resize(1); a.set(0, 0.f); return a; }
-  const int SKF = 352, GKF = 324, ARF = 80; a.resize(25 + (int64_t)W.sk.size() * SKF + (int64_t)W.gk.size() * GKF + ARF); float *o = a.ptrw();
-  { float *q = o + 25 + W.sk.size() * SKF + W.gk.size() * GKF; const NatArena &A = W.ar;
+  const int SKF = 356, GKF = 324, ARF = 80, FXH = 40, RGF = 14; const NatFx &X = W.fx; const int nS = (int)(X.spray.size() / 5);
+  const int64_t arO = 25 + (int64_t)W.sk.size() * SKF + (int64_t)W.gk.size() * GKF;
+  a.resize(arO + ARF + FXH + (int64_t)X.ring.size() * RGF + nS * 5); float *o = a.ptrw();
+  { float *q = o + arO + ARF;   // (then what's painted on the ice and the snow: nat_fx.gd)
+    q[0] = (float)X.ring.size(); q[1] = (float)nS; q[2] = X.fo ? 1.f : 0.f; memcpy(q + 3, X.foR, 24); q[9] = X.tgt ? 1.f : 0.f; memcpy(q + 10, X.tg, 12); q[13] = (float)X.tgK;
+    q[14] = (float)X.lamp; q[15] = X.aim ? 1.f : 0.f; memcpy(q + 16, X.aimP, 8); memcpy(q + 18, X.aimT, 8); q[20] = X.aimW; q[21] = (float)X.aimZone; memcpy(q + 22, X.aimO, 56);
+    for (int k = 36; k < FXH; k++) q[k] = 0;
+    q += FXH;
+    for (const NatRing &R : X.ring) { q[0] = R.x; q[1] = R.y; q[2] = R.r; q[3] = R.w; q[4] = R.f; q[5] = R.fill; for (int k = 0; k < 4; k++) { q[6 + k] = R.c[k] / 255.f; q[10 + k] = R.rest[k] / 255.f; } q += RGF; }
+    if (nS) memcpy(q, X.spray.data(), (size_t)nS * 5 * 4); }
+  { float *q = o + arO; const NatArena &A = W.ar;
     memcpy(q, A.eye, 12); memcpy(q + 3, A.puck, 12); q += 6;
     for (const uint8_t *c : {A.home, A.homeS, A.away, A.awayS}) for (int k = 0; k < 3; k++) *q++ = c[k] / 255.f;
-    q[0] = (float)A.phase; q[1] = (float)A.cel; q[2] = A.goalT; q[3] = A.hitFl; q[4] = (float)A.empty; q[5] = 0; q += 6;
+    q[0] = (float)A.phase; q[1] = (float)A.cel; q[2] = A.goalT; q[3] = A.hitFl; q[4] = (float)A.empty; q[5] = (float)A.homeTi; q += 6;
     memcpy(q, A.nb, sizeof A.nb); q += 8; memcpy(q, A.bt, sizeof A.bt); q += 10;   // (then the nets: their bulges, their bottles)
     for (int k = 0; k < 16; k++) { q[k] = (float)(unsigned char)A.hn[k]; q[16 + k] = (float)(unsigned char)A.an[k]; } q += 32;   // (and the teams' names)
     q[0] = (float)(W.crest[0] ? W.crestId[0] : 0); q[1] = (float)(W.crest[1] ? W.crestId[1] : 0); }
@@ -239,6 +248,7 @@ PackedFloat32Array ChlGame::world() const {
     for (int i = 0; i < 36; i++) for (int c = 0; c < 3; c++) *q++ = n.col[i][c];
     q[0] = (float)n.num; q[1] = (float)n.team; q += 2; for (int k = 0; k < 12; k++) *q++ = (float)(unsigned char)n.nm[k];
     for (const uint8_t *c : {n.numC, n.numO, n.numSh, n.lace}) for (int k = 0; k < 3; k++) *q++ = c[k];
+    q[0] = (float)n.kind; q[1] = q[2] = q[3] = 0;   // (who he is: on the ice, the bench, the linesman)
     o += SKF; }
   for (const NatGk &n : W.gk) { float *q = o;
     memcpy(q, n.v, sizeof n.v); q += 144; memcpy(q, n.gm, 48); q += 12; memcpy(q, n.bm, 48); q += 12; memcpy(q, n.hm, 48); q += 12; q[0] = n.low; q[1] = n.s; q += 2;

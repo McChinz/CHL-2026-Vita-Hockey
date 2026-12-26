@@ -8,13 +8,13 @@ extends Node3D
 const FT := 0.3048
 const NatSkater := preload("res://scripts/nat_skater.gd")
 const Goalie := preload("res://scripts/goalie.gd")
-const SKF := 352
+const SKF := 356
 const GKF := 324
 
 var skaters := []
 var goalies := []
 var arena: Node3D        # (the rink round them: nat_arena.gd, set by game.gd)
-var crest_src: Callable  # (a team's crest picture, 128 x 128 RGBA: ChlGame.crest - set by game.gd; tests hand their own)
+var crest_src: Callable  # (a team's crest picture, square RGBA: ChlGame.crest - set by game.gd; tests hand their own)
 var focus := -1.0        # what the camera's on: how far ahead (feet) of it the player nearest the picture's middle is
                          # (or the puck; < 0 nothing near the middle) - broadcast.gd's depth of field
 var _crestId := [0, 0]
@@ -40,9 +40,15 @@ func update(a: PackedFloat32Array) -> void:
 	_focus(a, nsk, ngk)
 	while skaters.size() < nsk:
 		var n := NatSkater.new(); add_child(n); skaters.append(n)
+	# the players on the ice first, then the benches, then the linesman: each keeps the same model frame to frame (the
+	# benches come and go with the camera)
+	var order := []
+	for want in 3:
+		for i in nsk:
+			if int(a[o + i * SKF + 352]) == want or (want == 2 and int(a[o + i * SKF + 352]) > 2): order.append(i)
 	for i in skaters.size():
 		var n: Node3D = skaters[i]; n.visible = i < nsk
-		if i < nsk: n.apply(a, o + i * SKF)
+		if i < nsk: n.apply(a, o + int(order[i]) * SKF)
 	o += nsk * SKF
 	while goalies.size() < ngk:
 		var g: Node3D = Goalie.new(); add_child(g); goalies.append(g)
@@ -53,7 +59,10 @@ func update(a: PackedFloat32Array) -> void:
 	_layers += 1
 	if _layers % 30 == 1:   # (they cast shadows: the shadows' camera sees layer 2 - nat_arena.gd; and hide the boards' glow behind them: layer 3, broadcast.gd)
 		for mi in find_children("*", "MeshInstance3D", true, false): (mi as MeshInstance3D).layers = 7
-	if arena and a.size() >= o + 24: arena.update(a, o, M, get_process_delta_time())
+	if arena and a.size() >= o + 24:
+		var ht := clampi(int(a[o + 23]), 0, 1)   # (the home team's crest at centre ice)
+		if arena.has_method("ice_crest") and NatSkater.crests.size() == 2: arena.ice_crest(NatSkater.crests[ht])
+		arena.update(a, o, M, get_process_delta_time())
 
 # what the camera's on (focus): of the skaters, goalies (their middles, a little above the pelvis) and the puck, the one
 # nearest the middle of the picture - within 12 degrees of it, at least 3 ft off
@@ -62,7 +71,8 @@ func _focus(a: PackedFloat32Array, nsk: int, ngk: int) -> void:
 	if a.size() < oa + 6: return
 	var eye := Vector3(a[oa], a[oa + 1], a[oa + 2]); var f := Vector3(a[19], a[20], a[21]).normalized(); var best := 0.978
 	var pts := []
-	for i in nsk: pts.append(Vector3(a[25 + i * SKF], a[25 + i * SKF + 1], a[25 + i * SKF + 2] + 0.8))
+	for i in nsk:
+		if int(a[25 + i * SKF + 352]) == 0: pts.append(Vector3(a[25 + i * SKF], a[25 + i * SKF + 1], a[25 + i * SKF + 2] + 0.8))   # (on the ice only)
 	for i in ngk: var q := 25 + nsk * SKF + i * GKF; pts.append(Vector3(a[q], a[q + 1], a[q + 2] + 0.6))
 	pts.append(Vector3(a[oa + 3], a[oa + 4], a[oa + 5]))
 	for p: Vector3 in pts:
@@ -79,6 +89,7 @@ func _crests(a: PackedFloat32Array, o: int) -> void:
 		var id := int(a[o + t])
 		if id == _crestId[t]: continue
 		_crestId[t] = id; var px: PackedByteArray = crest_src.call(t) if id > 0 else PackedByteArray()
-		if px.size() != 128 * 128 * 4: NatSkater.crests[t] = null; continue
-		var img := Image.create_from_data(128, 128, false, Image.FORMAT_RGBA8, px); img.generate_mipmaps()
+		var sz := int(sqrt(px.size() / 4.0) + 0.5)
+		if sz < 16 or px.size() != sz * sz * 4: NatSkater.crests[t] = null; continue
+		var img := Image.create_from_data(sz, sz, false, Image.FORMAT_RGBA8, px); img.generate_mipmaps()
 		NatSkater.crests[t] = ImageTexture.create_from_image(img)

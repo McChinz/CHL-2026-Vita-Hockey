@@ -595,7 +595,7 @@ static void drawBoards() {
 static void drawArena() {
   ctx.fill("#0e1422"); ctx.fillRect(0, 0, W, H);
   Grad g = gLin(0, 0, 0, H * .45); g.add(0, hex("#060a14")); g.add(1, hex("#18213a")); ctx.fill(g); ctx.fillRect(0, 0, W, H * .45);
-  if (g_natW.on) { drawIce(); drawIceLogo(); return; }   // (the Godot app draws the stands, the ice and its lights itself: only the centre-ice logo here)
+  if (g_natW.on) return;   // (the Godot app draws the stands, the ice, its lights and the home crest at centre ice itself)
   if (g_gpu) drawCrowd3(); else { drawCrowd(); flushQ(); }
   drawIce(); drawIceLogo();
   if (g_gpu) drawIceLights();
@@ -1428,7 +1428,7 @@ static double crestColsCalc(const std::string &key, Col prim, Col sec, Col bg, C
 // samples a side per pixel, layer over layer as emblem3D stacks them. Clear pixels take their neighbours' colour, so
 // the texture's filtering and smaller copies never pull a dark fringe in round the edge
 static std::shared_ptr<const std::vector<uint8_t>> natCrestPx(const std::string &key, Col prim, Col sec, Col bg) {
-  const int S = 128, SS = 4, G = S * SS; auto out = std::make_shared<std::vector<uint8_t>>((size_t)S * S * 4, 0);
+  const int S = 256, SS = 3, G = S * SS; auto out = std::make_shared<std::vector<uint8_t>>((size_t)S * S * 4, 0);
   if (customLogoPixels(key, S, *out)) return out;
   Col C[ECN]; crestCols(key, prim, sec, bg, C); const auto &tr = emblemTrisLite(key);
   std::vector<uint8_t> id((size_t)G * G, 255);
@@ -2050,7 +2050,84 @@ int skGoalieTouch(Goalie &g, double x, double y, double zp, double r, double *nr
 // both benches on the far side, behind the boards either side of centre (home on the left), the players who are off
 // the ice sitting on them: a little sway and fidget, leaning toward the play, and up on their feet with their arms in
 // the air when their team scores
+// ---------------------------------------------------------------- the Godot app: the benches and the linesman as people
+// (natworld.h): the same skater from the data pack, posed here and written down for Godot - kind 1 on his bench, 2 the
+// linesman. A pose from where his hips, knees, ankles and hands are (sk3Draw works out the bones from it).
+static NatSk *natPerson(const Kit &K, int team, int num, const std::string &nm, int kind) {
+  g_natW.sk.emplace_back(); NatSk &n = g_natW.sk.back(); g_natSk = &n;
+  for (int i = 0; i < 31; i++) natC(n.col[i], K.mc[i]); natC(n.col[31], K.glove); natC(n.col[32], K.stripe); natC(n.col[33], K.trim); natC(n.col[34], K.helm); natC(n.col[35], K.skin);
+  n.num = num; n.team = team; natName(n.nm, nm); natC(n.numC, K.num); natC(n.numO, numLine(K)); natC(n.numSh, K.numSh); natC(n.lace, K.lace); n.kind = (uint8_t)kind; return &n; }
+// the pose: base (on the floor, his way), how high his hips, his lean, [0] his left / [1] his right: knees, ankles, hands
+static void natPose(Sk3Pose &P, const M3 &base, double hipZ, double lean, const V3 *Kn, const V3 *An, V3 *gr, double s) {
+  P.base = moveTo(base, {0, 0, hipZ}); P.lean = lean; P.tor = pitch(moveTo(base, {0, 0, hipZ + .05 * s}), lean);
+  for (int k = 0; k < 2; k++) { const double sy = k == 0 ? 1 : -1;
+    P.H[k] = base.ap({0, sy * .25 * s, hipZ}); P.K[k] = Kn[k]; P.A[k] = An[k]; P.foot[k] = base; P.foot[k].O = An[k];
+    P.sh[k] = P.tor.ap({0, sy * .5 * s, 1.22 * s});
+    P.el[k] = ik2(P.sh[k], gr[k], .68 * s, .7 * s, V3{0, 0, -1} + base.Y * (sy * .6) - base.X * .45); P.gr[k] = gr[k];
+    const V3 fd = norm(gr[k] - P.el[k]); V3 ay = base.Y * sy - fd * dot(base.Y * sy, fd); if (hyp3(ay) < .25) ay = base.X - fd * dot(base.X, fd);
+    M3 hf; hf.O = gr[k]; hf.X = fd; hf.Y = norm(ay); hf.Z = cross(hf.X, hf.Y);
+    P.handFlip[k] = dot(hf.Z, base.X * 1.0 + V3{0, 0, .4f}) < 0; if (P.handFlip[k]) { hf.Y = hf.Y * -1.0; hf.Z = hf.Z * -1.0; }
+    if (k == 1) P.handFlip[k] = !P.handFlip[k];
+    P.hand[k] = hf; } }
+// his head, looking toward the puck (as far as his neck turns)
+static void natHead(NatSk &n, const Sk3Pose &P, double s, double turn) {
+  M3 hf = pitch(moveTo(P.tor, {.03 * s, 0, 1.41 * s}), -P.lean * .7); hf.O = P.tor.ap({.03 * s, 0, 1.41 * s});
+  const double c = std::cos(turn), sn = std::sin(turn); const V3 X = hf.X, Y = hf.Y; hf.X = X * c + Y * sn; hf.Y = Y * c - X * sn; natM3(n.head, hf); }
+static double natLook(const M3 &tor, V3 at) { V3 d = at - tor.O; d.z = 0; const double l = hyp3(d); if (l < .1) return 0;
+  d = d * (1 / l); return clamp(std::atan2(dot(d, tor.Y), dot(d, tor.X)), -1.1, 1.1); }
+static void natBench() {
+  const double now = plat_now_ms() / 1000, yb = RK.Wd, s = SCL; const Puck &Pk = SK->puck; const V3 puck{(float)Pk.x, (float)Pk.y, 1};
+  for (int ti = 0; ti < 2; ti++) {
+    Team &T = SK->T[ti]; double x0 = RK.L / 2 + (ti == 0 ? -40 : 10), len = 30;
+    static const bool all = getenv("CHL_BENCHALL") != nullptr;   // (tests: both benches always, for a camera of the test's own)
+    if (!all) { V3 c = {x0 + len / 2, yb + 3, 3}; double dz = dot(c - C3.e, C3.f); if (dz < 2) continue;   // (off the picture: nobody written down)
+      Pt a = sk3Proj(x0, yb + 3, 3), b = sk3Proj(x0 + len, yb + 3, 3); if (std::max(a.x, b.x) < -40 || std::min(a.x, b.x) > W + 40 || std::max(a.y, b.y) < -60 || std::min(a.y, b.y) > H + 60) continue; }
+    int n = std::min(9, (int)T.bench.size()); const bool cheer = SK->phase == PH_GOAL && SK->cel.team == ti;
+    for (int k = 0; k < n; k++) { const Src *q = T.bench[(size_t)k]; if (!q) continue;
+      const double ph = k * 1.93 + ti * .7, px = x0 + 2.2 + k * ((len - 4.4) / std::max(1, n - 1)), py = yb + 3.6;
+      const double bob = cheer ? std::fabs(std::sin(now * 7 + ph)) * .45 * s : 0, sway = std::sin(now * .9 + ph) * .12, lean = cheer ? .05 : .22 + std::sin(now * .35 + ph * 2) * .08;
+      Kit K = kitOf(ti); K.skin = skinOf(q->nm);
+      NatSk &nk = *natPerson(K, ti, (int)(skHash(q->nm) % 98) + 1, q->nm, 1);
+      const M3 base = frameAt(px, py, 0, -PI / 2 + sway * .4);
+      Sk3Pose P; V3 Kn[2], An[2], gr[2]; double hipZ;
+      if (!cheer) {   // sitting: thighs out toward the boards, shins down, gloves on his knees
+        hipZ = 1.34 * s;
+        for (int j = 0; j < 2; j++) { const double sy = j == 0 ? 1 : -1; Kn[j] = base.ap({.95 * s, sy * .3 * s, hipZ - .06 * s}); An[j] = base.ap({1.0 * s, sy * .32 * s, .3 * s});
+          gr[j] = base.ap({.78 * s, sy * .27 * s, hipZ + .14 * s + std::sin(now * 1.7 + ph + j) * .02 * s}); } }
+      else {   // up on his feet for the goal, gloves in the air
+        hipZ = 2.05 * s + bob;
+        for (int j = 0; j < 2; j++) { const double sy = j == 0 ? 1 : -1; Kn[j] = base.ap({.08 * s, sy * .27 * s, .3 * s + (hipZ - .3 * s) * .5}); An[j] = base.ap({0, sy * .3 * s, .3 * s});
+          gr[j] = base.ap({.25 * s, sy * .62 * s, hipZ + 2.35 * s + bob * .3}); } }
+      natPose(P, base, hipZ, lean, Kn, An, gr, s);
+      sk3Draw(nullptr, P, K, s, false, 0);
+      natHead(nk, P, s, cheer ? 0.0 : natLook(P.tor, puck) * .8);
+      // his stick, leaning on the boards in front of him (the blade on the floor)
+      const V3 top{(float)(px + .35 * s), (float)(yb + .35), (float)(SK_BH + .25)}, blade{(float)(px + .1 * s), (float)(yb + 1.9), .1f};
+      natV(nk.top, top); natV(nk.blade, blade); natV(nk.sd, norm(blade - top)); nk.side = 1; nk.s = (float)s; nk.bladeYaw = (float)(-PI / 2 + .35);
+      if (!nk.ok) g_natW.sk.pop_back(); g_natSk = nullptr; } }
+}
+static void natRef() {
+  const Ref &r = SK->ref; if (!nearView(r.x, r.y, 3, 9)) return;
+  const double s = SCL; const M3 b = frameAt(r.x, r.y, 0, r.ang);
+  Kit K = kitOf(0); const Col blk = hex("#14171d"), wht = hex("#f4f6f9");
+  for (int i = 0; i < 31; i++) K.mc[i] = wht;
+  for (int i : {3, 4, 6, 26, 27, 28, 29, 30}) K.mc[i] = blk;
+  K.glove = blk; K.stripe = blk; K.trim = blk; K.helm = blk; K.skin = hex("#e0a878"); K.num = blk; K.numSh = blk; K.lace = blk;
+  NatSk &n = *natPerson(K, 0, 74, "", 2);
+  const double st = std::sin(r.ph * 1.05) * clamp(hyp(r.vx, r.vy) / 12, 0, 1), hipZ = 2.0 * s, up = r.arm > 0 ? r.arm : 0;
+  Sk3Pose P; V3 Kn[2], An[2], gr[2];
+  for (int j = 0; j < 2; j++) { const double k = j == 0 ? 1 : -1, u = st * k; const V3 Hp = b.ap({-.05 * s, k * .22 * s, hipZ});
+    An[j] = b.ap({(-.1 - .5 * std::max(0.0, u)) * s, k * (.3 + .35 * std::max(0.0, u)) * s, .3 * s}); Kn[j] = ik2(Hp, An[j], 1.0 * s, 1.0 * s, b.X + b.Y * (k * .2)); }
+  const M3 t = pitch(moveTo(b, {-.05 * s, 0, hipZ}), .16);
+  gr[0] = t.ap({.15 * s, .62 * s, (.25 + up * 1.9) * s}); gr[1] = t.ap({.15 * s, -.6 * s, .25 * s});
+  natPose(P, b, hipZ, .16, Kn, An, gr, s);
+  sk3Draw(nullptr, P, K, s, false, 0);
+  natHead(n, P, s, natLook(P.tor, V3{(float)SK->puck.x, (float)SK->puck.y, 1}) * .6);
+  natV(n.top, P.tor.O); natV(n.blade, P.tor.O); natV(n.sd, V3{0, 0, -1}); n.side = 1; n.s = (float)s; n.bladeYaw = 0;
+  if (!n.ok) g_natW.sk.pop_back(); g_natSk = nullptr; }
+
 static void drawBench3() {
+  if (g_natW.on && !g_portrait) { natBench(); return; }   // (the Godot app: the benches themselves are its own - nat_arena.gd)
   double now = plat_now_ms() / 1000, yb = RK.Wd;
   Col wood = hex("#3b2f2a"), wall = hex("#1f2937"), floorC = hex("#111827");
   for (int ti = 0; ti < 2; ti++) {
@@ -2285,6 +2362,7 @@ void sk3GoalieDump(const char *path) {
 // the referee: black trousers and helmet, the striped sweater (the stripes are the jersey's own panels) with orange
 // bands on the arms; one arm goes up when he signals
 static void drawRef3() {
+  if (g_natW.on && !g_portrait) { natRef(); return; }
   const Ref &r = SK->ref; if (!nearView(r.x, r.y, 3, 9)) return;
   double s = SCL; M3 b = frameAt(r.x, r.y, 0, r.ang); objAt(r.x, r.y, 2);
   Col blk = hex("#14171d"), wht = hex("#f4f6f9"), org = hex("#f97316"), skin = hex("#e0a878");
@@ -2318,19 +2396,24 @@ static void drawPuck3() {
 }
 
 // ---------------------------------------------------------------- on the ice: rings and aids (drawn under the players)
-static void ringOn(double x, double y, double r, double w, double f, Col c, Col rest) {
+static void ringOn(double x, double y, double r, double w, double f, Col c, Col rest, float fill = 0) {
+  if (g_natW.on) { NatRing R; R.x = (float)x; R.y = (float)y; R.r = (float)r; R.w = (float)w; R.f = (float)f; R.fill = fill;   // (the Godot app paints it: nat_fx.gd)
+    auto pk = [](uint8_t *o, Col k) { o[0] = (uint8_t)k.r; o[1] = (uint8_t)k.g; o[2] = (uint8_t)k.b; o[3] = (uint8_t)std::lround(clamp(k.a, 0, 1) * 255); };
+    pk(R.c, c); pk(R.rest, rest); g_natW.fx.ring.push_back(R); return; }
   if (f > 0) iceArc(x, y, r, r + w, -PI / 2, -PI / 2 + f * 2 * PI, c, std::max(3, (int)(16 * f)), .05);
   if (f < 1) iceArc(x, y, r, r + w, -PI / 2 + f * 2 * PI, 1.5 * PI, rest, std::max(3, (int)(16 * (1 - f))), .05);
 }
 static void drawIceAids() {
   Puck &P = SK->puck; Skater *u = SK->user;
-  if (!g_shOn) { for (Skater *p : skAll()) shadow(p->x, p->y, 1.5);
+  if (!g_shOn && !g_natW.on) { for (Skater *p : skAll()) shadow(p->x, p->y, 1.5);
     for (int ti = 0; ti < 2; ti++) if (!SK->T[ti].g.out) shadow(SK->T[ti].g.x, SK->T[ti].g.y, 2); }
   if (SK->phase != PH_GOAL) for (Skater *p : skAll()) { double f = std::round(clamp(p->st / 100, 0, 1) * 16) / 16; bool low = f <= .25 && std::sin(now() / 170) > 0;
     ringOn(p->x, p->y, 1.9, .3, f, (p->tired || p->st <= 0) ? hex("#ef4444") : low ? rgba(239, 68, 68, .85) : rgba(34, 197, 94, .85), rgba(0, 0, 0, .35)); }
   if (u && onTeam(0, u)) ringOn(u->x, u->y, 2.3, .35, 1, hex("#ffd54a"), hex("#ffd54a"));
   if (P.owner && P.owner != u) ringOn(P.owner->x, P.owner->y, 2.3, .25, 1, P.owner->team == 0 ? hex("#93c5fd") : hex("#fca5a5"), hex("#fff"));
-  if (skBenchOpen()) { BenchSpot B = skBench(); double k = .5 + .5 * std::sin(now() / 170); iceDisc(B.x, B.y, B.r, rgba(34, 197, 94, (float)(.15 + .12 * k)), 20, .03); ringOn(B.x, B.y, B.r - .3, .4, 1, hex("#22c55e"), hex("#22c55e")); }
+  if (skBenchOpen()) { BenchSpot B = skBench(); double k = .5 + .5 * std::sin(now() / 170);
+    if (g_natW.on) ringOn(B.x, B.y, B.r - .3, .4, 1, hex("#22c55e"), hex("#22c55e"), (float)(.15 + .12 * k));
+    else { iceDisc(B.x, B.y, B.r, rgba(34, 197, 94, (float)(.15 + .12 * k)), 20, .03); ringOn(B.x, B.y, B.r - .3, .4, 1, hex("#22c55e"), hex("#22c55e")); } }
 }
 
 // ---------------------------------------------------------------- the frame
@@ -2446,6 +2529,7 @@ static void drawSpray3() {
     q.x += q.vx * g_fxDt; q.y += q.vy * g_fxDt; q.vx *= f; q.vy *= f; q.vz -= PG * g_fxDt; q.z += q.vz * g_fxDt; if (q.z < 0) { q.z = 0; q.vz = 0; } i++; }
   Col snow = Col(252, 253, 255, 1), rim = Col(120, 140, 172, .6f), mist = Col(170, 186, 210, 1);
   auto draw = [&](const Spray &q, double sz) { double k = 1 - q.t / q.l; V3 p = {q.x, q.y, .1 + q.z * VZ};
+    if (g_natW.on) { std::vector<float> &o = g_natW.fx.spray; if (o.size() < 5 * 400) for (float f : {(float)q.x, (float)q.y, (float)(.1 + q.z * VZ), (float)sz, (float)k}) o.push_back(f); return; }
     puffAt({q.x, q.y, .3 + q.z * VZ * .5}, sz * (3.0 - 1.3 * k), mist, (float)(.22 * k), 7); puffAt(p, sz * (.6 + .4 * k), snow, (float)(.95 * k), 6, rim); };
   for (const Spray &q : SK->spr) draw(q, 1.0); for (const Spray &q : V) draw(q, .8);
 #ifdef HOST_BUILD
@@ -2472,7 +2556,7 @@ void skDraw3D() {
   g_natW.clear(); g_natW.on = g_natOn && g_gpu && SK;   // (the Godot app: the players' poses written down for it, their meshes not built)
   if (g_natW.on) { NatArena &A = g_natW.ar; natV(A.eye, C3.e); const Puck &P = SK->puck; A.puck[0] = (float)P.x; A.puck[1] = (float)P.y; A.puck[2] = (float)(P.bz * VZ);
     const Team &Hm = SK->T[SK->homeTi], &Aw = SK->T[1 - SK->homeTi]; natC(A.home, Hm.col); natC(A.homeS, Hm.stripe); natC(A.away, Aw.col); natC(A.awayS, Aw.stripe);
-    A.phase = (int)SK->phase; A.cel = SK->phase == PH_GOAL && SK->hasCel ? (SK->cel.team == SK->homeTi ? 0 : 1) : -1; A.goalT = (float)SK->goalT; A.hitFl = (float)SK->hitFl; A.empty = SK->drill ? 1 : 0;
+    A.phase = (int)SK->phase; A.cel = SK->phase == PH_GOAL && SK->hasCel ? (SK->cel.team == SK->homeTi ? 0 : 1) : -1; A.goalT = (float)SK->goalT; A.hitFl = (float)SK->hitFl; A.empty = SK->drill ? 1 : 0; A.homeTi = SK->homeTi;
     for (int k = 0; k < 2; k++) { const NetBulge &o = SK->nb[k]; A.nb[k][0] = o.on; A.nb[k][1] = (float)o.y; A.nb[k][2] = (float)o.a; A.nb[k][3] = (float)o.t;
       const Bottle &b = SK->btl[k]; A.bt[k][0] = (float)b.s; A.bt[k][1] = (float)b.x; A.bt[k][2] = (float)b.y; A.bt[k][3] = (float)b.z; A.bt[k][4] = (float)b.a; }
     auto caps = [](char *o, const std::string &n) { int k = 0; for (char c : n) { if (k >= 15) break; int u = toupper((unsigned char)c);
@@ -2504,7 +2588,7 @@ void skDraw3D() {
     if (!g_gpu) { build(); return; } GeoRec &R = REC[key]; R.used = frameN;
     if (fresh || !R.ok) { GeoMark m = geoMark(); build(); geoKeep(R, m, x, y); } else geoReplay(R, x, y); };
   if (!g_natW.on) drawBoards();   // (the Godot app: its own boards, glass and nets)
-  if (SK) { g_buf = 3; replayOr(&REC, frameN % 5 == 0 || SK->phase == PH_GOAL, 0, 0, [] { drawBench3(); }); g_lod = 1; g_buf = 0; } LAP();
+  if (SK) { g_buf = 3; replayOr(&REC, g_natW.on || frameN % 5 == 0 || SK->phase == PH_GOAL, 0, 0, [] { drawBench3(); }); g_lod = 1; g_buf = 0; } LAP();   // (the Godot app: the people on them written down every frame)
   drawNet(0); drawNet(1); LAP();
   g_buf = 3;
   for (int ti = 0; ti < 2; ti++) { Goalie &g = SK->T[ti].g; g_lod = lodFor(g.x, g.y, 3);
@@ -2533,7 +2617,7 @@ void skDraw3D() {
 #endif
     } } LAP();
   if (SK->hasRef) { g_lod = lodFor(SK->ref.x, SK->ref.y, 3);   // (the linesman: rebuilt every other frame, moved along in between - he never does anything quick)
-    g_buf = 3; replayOr(&SK->ref, g_lod > .92 || SK->phase != PH_PLAY || frameN % 2 == 0, SK->ref.x, SK->ref.y, [] { drawRef3(); }); }
+    g_buf = 3; replayOr(&SK->ref, g_natW.on || g_lod > .92 || SK->phase != PH_PLAY || frameN % 2 == 0, SK->ref.x, SK->ref.y, [] { drawRef3(); }); }
   g_lod = 1; g_buf = 0;
 #ifdef HOST_BUILD
   if (prof) { tri[0] += (int)(GB[0].size() + GB[3].size()) / 3; tri[1] += (int)GB[1].size() / 3; tri[2] += (int)GB[2].size() / 3; tri[3] += (int)GA.size(); }
@@ -2542,20 +2626,26 @@ void skDraw3D() {
   // in front of it you see him covering it (a likely save); out in the open net it's blue (a likely goal)
   { Skater *u = SK->user; Puck &P = SK->puck;
     if (u && P.owner == u && (SK->rs.dn || (QO.shotB && SK->rs.aim)) && SK->phase == PH_PLAY && skInZone(u)) { Pt T = skAimTarget(u); double o = skShotOpen(u, T.y);
-      Col c = o > 0 ? hex("#3b5bff") : o == 0 ? hex("#ff5c7a") : hex("#94a3b8"); double z = .45 * PZ * VZ, r = .95, x = T.x - tdir(u->team) * .2; objAt(x, T.y, z);
+      Col c = o > 0 ? hex("#3b5bff") : o == 0 ? hex("#ff5c7a") : hex("#94a3b8"); double z = .45 * PZ * VZ, r = .95, x = T.x - tdir(u->team) * .2;
+      if (g_natW.on) { NatFx &F = g_natW.fx; F.tgt = true; F.tg[0] = (float)x; F.tg[1] = (float)T.y; F.tg[2] = (float)z; F.tgK = o > 0 ? 1 : o == 0 ? 0 : -1; }
+      else { objAt(x, T.y, z);
       bool kk = g_keep; g_keep = true;
       for (int i = 0; i < 16; i++) { double a0 = i * PI / 8, a1 = (i + 1) * PI / 8; tube({x, T.y + std::cos(a0) * r, z + std::sin(a0) * r}, {x, T.y + std::cos(a1) * r, z + std::sin(a1) * r}, .11, .11, c, 4, false); }
-      blob(frameAt(x, T.y, z, 0), {0, 0, 0}, {.18, .18, .18}, c, 3, 6); g_keep = kk; } }
+      blob(frameAt(x, T.y, z, 0), {0, 0, 0}, {.18, .18, .18}, c, 3, 6); g_keep = kk; } } }
   { double fx, fy, R, Rt, hb, rg;   // the faceoff rings: painted on the ice (over the logo), so the players stand on them
-    if (skFoRings(fx, fy, R, Rt, hb, rg)) { iceArc(fx, fy, 0, R, 0, 2 * PI, rgba(220, 38, 38, .55), 40, .036); iceArc(fx, fy, R, R + .25, 0, 2 * PI, rgba(8, 12, 24, .45), 40, .036);
+    if (skFoRings(fx, fy, R, Rt, hb, rg) && g_natW.on) { NatFx &F = g_natW.fx; F.fo = true; double v[6] = {fx, fy, R, Rt, hb, rg}; for (int i = 0; i < 6; i++) F.foR[i] = (float)v[i]; }
+    else if (skFoRings(fx, fy, R, Rt, hb, rg)) { iceArc(fx, fy, 0, R, 0, 2 * PI, rgba(220, 38, 38, .55), 40, .036); iceArc(fx, fy, R, R + .25, 0, 2 * PI, rgba(8, 12, 24, .45), 40, .036);
       iceArc(fx, fy, std::max(0.0, Rt - hb), Rt + hb, 0, 2 * PI, rgba(37, 99, 235, .92), 32, .04); iceArc(fx, fy, std::max(0.0, rg - .38), rg + .38, 0, 2 * PI, rgba(8, 12, 24, .5), 40, .042);
       iceArc(fx, fy, std::max(0.0, rg - .26), rg + .26, 0, 2 * PI, hex("#22c55e"), 40, .044); iceArc(fx, fy, 0, .3, 0, 2 * PI, rgba(255, 255, 255, .9), 10, .046); } }
-  drawPuck3();
+  if (!g_natW.on) drawPuck3();   // (the Godot app: its own puck, where the arena's record says)
   g_refl = false;
 #ifdef HOST_BUILD
   static const bool noFx = getenv("CHL_NOFX") != nullptr; if (!noFx)
 #endif
-  if (g_gpu) { drawGoalLamps(); drawCrowdFlashes(); drawSpray3(); drawVignette(); }
+  if (g_natW.on) { NatFx &F = g_natW.fx;   // (the Godot app: its own lamps, flashes and vignette - nat_fx.gd, broadcast.gd; the snow as points)
+    if (SK->phase == PH_GOAL && SK->hasNetIn) F.lamp = SK->netIn.gx < RK.L / 2 ? 0 : 1;
+    drawSpray3(); }
+  else if (g_gpu) { drawGoalLamps(); drawCrowdFlashes(); drawSpray3(); drawVignette(); }
   LAP();
   if (g_gpu) flushGPU(); else flushQ();
 #ifdef HOST_BUILD
@@ -2568,7 +2658,10 @@ void skDraw3D() {
   { Skater *u = SK->user; Puck &P = SK->puck;
     if (u && P.owner == u && (SK->rs.dn || (QO.shotB && SK->rs.aim)) && SK->phase == PH_PLAY) { Pt T = skAimTarget(u); bool zone = skInZone(u);
       double dx = T.x - P.x, dy = T.y - P.y, L = hyp(dx, dy);
-      if (L > 2) { double nx = -dy / L, ny = dx / L, w = std::max(.6, L * std::tan(skAimSpread(u))); const int N = 14; Pt a = sk3Proj(P.x, P.y, .05);
+      if (L > 2 && g_natW.on) { NatFx &F = g_natW.fx; double nx = -dy / L, ny = dx / L, w = std::max(.6, L * std::tan(skAimSpread(u))); (void)nx;   // (the Godot app: painted on the ice)
+        F.aim = true; F.aimP[0] = (float)P.x; F.aimP[1] = (float)P.y; F.aimT[0] = (float)T.x; F.aimT[1] = (float)T.y; F.aimW = (float)w; F.aimZone = zone ? 1 : 0;
+        for (int i = 0; i < 14; i++) { double s0 = -1 + 2.0 * i / 14, s1 = -1 + 2.0 * (i + 1) / 14, ym = T.y + ny * w * (s0 + s1) / 2; F.aimO[i] = (float)(zone ? skShotOpen(u, ym) : 1); } }
+      else if (L > 2) { double nx = -dy / L, ny = dx / L, w = std::max(.6, L * std::tan(skAimSpread(u))); const int N = 14; Pt a = sk3Proj(P.x, P.y, .05);
         ctx.alpha(.45);
         for (int i = 0; i < N; i++) { double s0 = -1 + 2.0 * i / N, s1 = -1 + 2.0 * (i + 1) / N, ym = T.y + ny * w * (s0 + s1) / 2;
           double o = zone ? skShotOpen(u, ym) : 1; ctx.fill(!zone ? hex("#facc15") : o > 0 ? hex("#5b6cff") : o == 0 ? hex("#ff8fa3") : hex("#94a3b8"));

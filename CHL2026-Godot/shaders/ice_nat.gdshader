@@ -3,7 +3,7 @@
 // stay sharp however close the camera comes), the goal creases, the sponsors under the ice and a game's worth of
 // skate cuts (the arena atlas), the snow that builds up along the boards, and the roof's lights mirrored in the polish.
 // The sheet is a little see-through, so what stands on it shows mirrored below (the reflections: nat_arena.gd); the
-// game paints its own things on top (the centre-ice logo, the faceoff rings, the shadows).
+// home team's crest is painted under it at centre ice; nat_fx.gd paints what's for you on top (the rings, the aim).
 shader_type spatial;
 render_mode unshaded, cull_disabled, skip_vertex_transform, shadows_disabled, fog_disabled, blend_mix, depth_draw_never;
 
@@ -16,6 +16,8 @@ uniform sampler2D shade_tex : filter_linear, repeat_disable;   // (the players' 
 uniform vec4 shade_area = vec4(-5.0, -10.0, 210.0, 105.0);
 uniform float use_shade = 0.0;
 uniform vec4 r_iceads = vec4(0.007812, 0.5, 0.445312, 0.75);      // (tex_uv.h TA_ICEADS: u0 v0 u1 v1)
+uniform sampler2D crest : filter_linear_mipmap_anisotropic, repeat_disable;   // the home team's crest (nat_arena.gd ice_crest)
+uniform float has_crest = 0.0;
 
 const float L = 200.0;
 const float WD = 85.0;
@@ -60,6 +62,11 @@ void fragment() {
 	ice = mix(ice, vec3(0.93, 0.95, 0.975), sn * 0.75);
 	vec3 P = ice * 0.72; float A = 0.72;
 	vec3 red = under(vec3(0.824, 0.235, 0.259)), blue = under(vec3(0.192, 0.345, 0.753)), cr = under(vec3(0.541, 0.706, 0.925));
+	// the home team's crest at centre ice, painted under it (reads up the ice for the cameras: its top toward +x)
+	if (has_crest > 0.5) {
+		vec2 cq = vec2(p.y - CY, p.x - L * 0.5) / 7.6;
+		if (abs(cq.x) < 1.0 && abs(cq.y) < 1.0) { vec4 k = texture(crest, vec2(cq.x * 0.5 + 0.5, 0.5 - cq.y * 0.5)); lay(P, A, mix(k.rgb, vec3(0.839, 0.878, 0.918), 0.12), k.a); }
+	}
 	// the skate cuts (the arena atlas: two layers, the bright cuts and over them the same marks turned and darker)
 	if (use_tex > 0.5) {
 		// (sampled with the slopes of the unbroken tiling, so the tiles' edges don't pick the blurriest picture)
@@ -139,6 +146,7 @@ void fragment() {
 			gl += exp(-k * 1.6) * 0.75 + exp(-k * 0.25) * 0.18;
 		}
 	}
+	P += chl_lamp_light(vw) * 0.4 * A;   // (a goal: the lamp's red on the ice behind the net)
 	float graze = pow(1.0 - clamp(-v.z, 0.0, 1.0), 3.0);
 	lay(P, A, vec3(1.0), clamp(gl * 0.42 + graze * 0.10, 0.0, 0.65) * (1.0 - sn * 0.5));
 	vec3 col = P / max(A, 1e-3);

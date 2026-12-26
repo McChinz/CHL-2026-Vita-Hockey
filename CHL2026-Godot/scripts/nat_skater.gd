@@ -22,6 +22,10 @@ var _mats := {}
 var _cols := PackedFloat32Array()
 var _marks := PackedFloat32Array()   # (what's on his sweater, as last set: number, team, name, colours)
 var _crest: Texture2D
+var kind := 0                      # 0 on the ice, 1 on his bench, 2 the linesman (natworld.h NatSk kind)
+var _hands := []                   # (the linesman's: bare)
+var _hand_c := Vector3.ZERO        # (where a hand is in a glove's frame: the middle of the glove model, a little in from its cuff)
+var _hand_s := Vector3.ONE
 const GLYPHS := preload("res://assets/textures/kit_glyphs.png")
 
 static func gp(a: PackedFloat32Array, i: int) -> Vector3: return Vector3(a[i + 1], a[i + 2], a[i]) * FT   # (a point: the game's -> the models')
@@ -76,6 +80,13 @@ func _ready() -> void:
 		var sm: Material = (mi as MeshInstance3D).mesh.surface_get_material(0); var hm := mat(null, 0.1, Color.WHITE, 4)
 		if sm is BaseMaterial3D and (sm as BaseMaterial3D).albedo_texture: setp(hm, "tex", (sm as BaseMaterial3D).albedo_texture); setp(hm, "use_tex", 1.0)
 		(mi as MeshInstance3D).material_override = hm
+	var gm: Array = (_glove[0] as Node3D).find_children("*", "MeshInstance3D", true, false)
+	if gm.size() > 0:
+		var gmi: MeshInstance3D = gm[0]; var bb: AABB = gmi.mesh.get_aabb(); var tr: Transform3D = (_glove[0] as Node3D).global_transform.affine_inverse() * gmi.global_transform if gmi.is_inside_tree() else gmi.transform
+		_hand_c = tr * bb.get_center(); _hand_s = (tr.basis * bb.size).abs() * 0.5
+	for k in 2:   # (the linesman's bare hands: no hockey gloves)
+		var hm := MeshInstance3D.new(); var sp := SphereMesh.new(); sp.radius = 0.5; sp.height = 1.0; sp.radial_segments = 10; sp.rings = 6; hm.mesh = sp
+		hm.material_override = mat(null, 0.1, Color8(224, 168, 120), 4); add_child(hm); unculled(hm); hm.visible = false; _hands.append(hm)
 	for c in [Color8(32, 37, 46), Color8(233, 237, 242), Color8(20, 23, 29), Color8(233, 237, 242)]:
 		var mi := MeshInstance3D.new(); var b := BoxMesh.new(); b.size = Vector3.ONE; mi.mesh = b; mi.material_override = mat(null, 0.45, c, 5); add_child(mi); unculled(mi); _box.append(mi)
 
@@ -97,6 +108,13 @@ func _place(mi: MeshInstance3D, o: Vector3, x: Vector3, y: Vector3, z: Vector3, 
 
 # one frame of his pose (natives.gd: a, from offset o - see chl_game.cpp world())
 func apply(a: PackedFloat32Array, o: int) -> void:
+	var kd := int(a[o + 352])
+	if kd != kind:
+		kind = kd; setp(_mats["body"], "stripes", 1.0 if kd == 2 else 0.0)
+		for b in _box: (b as Node3D).visible = kd != 2
+		for gl in _glove: (gl as Node3D).visible = kd != 2
+		for h in _hands: (h as Node3D).visible = kd == 2
+		_marks = PackedFloat32Array(); _crest = null
 	var glob := []
 	for b in 12: glob.append(gfr(a, o + b * 12))
 	for b in 12:
@@ -107,6 +125,7 @@ func apply(a: PackedFloat32Array, o: int) -> void:
 		var h := gfr(a, o + 144 + k * 12)
 		if a[o + 168 + k] > 0.5: h.basis.y = -h.basis.y
 		(_glove[k] as Node3D).transform = h
+		if kind == 2: (_hands[k] as Node3D).transform = Transform3D(h.basis * Basis.from_scale(_hand_s * 1.05), h * _hand_c)
 		var f := gfr(a, o + 170 + k * 12)
 		if k == 1: f.basis.y = -f.basis.y
 		(_skate[k] as Node3D).transform = f
@@ -139,7 +158,7 @@ static func marks(m: ShaderMaterial, num: float, nm: PackedFloat32Array) -> void
 # shader spaces and fits them), the number's colours, the collar's lace, his team's crest
 func _sweater(a: PackedFloat32Array, o: int) -> void:
 	var t := a.slice(o, o + 26); var m: ShaderMaterial = _mats["body"]
-	var cr: Texture2D = crests[int(t[1]) & 1] if crests.size() == 2 else null
+	var cr: Texture2D = crests[int(t[1]) & 1] if crests.size() == 2 and kind != 2 else null
 	if cr != _crest:
 		_crest = cr; setp(m, "has_crest", 1.0 if cr else 0.0)
 		if cr: setp(m, "crest", cr)

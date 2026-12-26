@@ -8,6 +8,7 @@ global uniform vec4 chl_vs;     // the game's picture inside the screen (bars ro
 global uniform vec3 chl_f;      // which way the camera looks
 global uniform vec3 chl_half;   // the light's half vector (the sheen)
 global uniform vec3 chl_e;      // where the camera is
+global uniform vec4 chl_lamp;   // the lit goal lamp (nat_fx.gd): where it is, how bright (0: dark)
 
 // a point of the game's world on the screen (its w: how far in front of the camera)
 vec4 chl_pos(vec3 w) {
@@ -50,6 +51,13 @@ vec3 chl_grade(vec3 x, float vD) {
 	x *= mix(vec3(0.965, 0.985, 1.035), vec3(1.025, 1.0, 0.97), smoothstep(0.25, 0.85, l));
 	float f = smoothstep(110.0, 340.0, vD) * 0.28; x = mix(x, vec3(0.50, 0.56, 0.66), f);
 	return clamp(x, 0.0, 1.0);
+}
+
+// the red a lit goal lamp throws round it (on the ice behind the net, the glass, the boards)
+vec3 chl_lamp_light(vec3 w) {
+	if (chl_lamp.w < 0.002) return vec3(0.0);
+	vec3 d = w - chl_lamp.xyz; d.z *= 0.6;
+	return vec3(1.0, 0.13, 0.1) * chl_lamp.w * exp(-dot(d, d) / 180.0);
 }
 
 // how a colour shows mirrored in the polished ice (sk_draw3d.cpp reflCol): dimmed and cooled

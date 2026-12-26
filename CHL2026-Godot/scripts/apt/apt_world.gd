@@ -113,8 +113,9 @@ func frame(a: PackedFloat32Array, dt: float) -> bool:
 	var cv := int(a[15])
 	if cv != _crest_ver:
 		_crest_ver = cv; var b: PackedByteArray = game.apt_crest()
-		if b.size() == 128 * 128 * 4:
-			var img := Image.create_from_data(128, 128, false, Image.FORMAT_RGBA8, b); img.generate_mipmaps()
+		var sz := int(sqrt(b.size() / 4.0) + 0.5)
+		if sz >= 16 and b.size() == sz * sz * 4:
+			var img := Image.create_from_data(sz, sz, false, Image.FORMAT_RGBA8, b); img.generate_mipmaps()
 			mats.set_crest(ImageTexture.create_from_image(img))
 	# the camera: yours (the game's 72-degree lens across), and the glow camera's with it
 	var ge := Vector3(a[2], a[3], a[4]); var gf := Vector3(a[5], a[6], a[7])

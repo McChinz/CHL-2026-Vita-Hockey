@@ -82,6 +82,7 @@ void fragment() {
 	}
 	if (kind > 2.5 && kind < 3.5) x *= mix(0.86, 0.64, smoothstep(6.0, 44.0, w.z));
 	x = x * UV2.y + c * UV2.x;
+	x += chl_lamp_light(w) * 0.55;   // (a goal: the lamp's red on the glass's frame, the boards, the net)
 	if (mirror > 0.5) x = chl_refl(x);
 	ALBEDO = chl_grade(x, vD);
 }
