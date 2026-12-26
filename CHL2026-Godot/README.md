@@ -104,15 +104,29 @@ installs over the last. No data pack: the models are inside the APK.
   (`screens/pro_app.gd`: the game sends columns of items - labels, stat lines, bars, tiles, table rows, chat bubbles,
   a bracket). Still the game's own: creating your player (the look editor, name and number), Hockeymon, the Settings
   app, Pong on the console and the short loading screens; and every other mode's screens.
-- **Be a Pro's apartment, drawn by Godot** (`scripts/nat_apt.gd`, `shaders/apt_nat.gdshader`): the game builds it as
-  ever (`apt.cpp`: the rooms, what you've bought, the mess) and hands over each vertex as painted, with what it's made
-  of, whose light switch lights it and how much of each bulb reaches it past the walls (`natworld.h` NatApt), plus a
-  floor plan (4 texels a foot: the shade by the walls and furniture, and how tall what stands there is). Godot lights it
-  per pixel: bare bulbs on their switches (fading on and off, a hot spot round each), the afternoon sun through the
-  south and west windows (each window's patch with its frame and cross, the furniture's shadows marched over the floor
-  plan), daylight by each room's windows, the corners and contact shade; each material its own surface (paint, carpet,
-  planks, marble, fabric, leather, tile, metal, stone). The screens, the sky and lit bulbs bloom (the broadcast look's
-  glow). Switching a light no longer rebuilds the mesh. (`CHL_NO_NATAPT=1`: the game draws it itself, as before.)
+- **Be a Pro's apartment, built by Godot** (`scripts/apt/`): the game keeps the rules (`apt.cpp`: where the walls and
+  furniture stand for walking into, what you're looking at, the doors and switches) and hands over a layout as JSON
+  (`ChlGame.apt_layout`: the rooms and their walls, windows, floors, ceilings and paint, the holes in rooms you haven't
+  fixed, the bulbs and switches, what you've bought for every slot and in which colour, the mess you haven't thrown
+  out, your team) and each frame where you are and what's on (`apt_state`). Godot builds it all from that
+  (`apt_world.gd`, only the pieces that changed): the shell (`arch.gd`: each wall face painted for the room it faces,
+  the bathroom tiled to shoulder height, baseboards, crown moulding in the nicer places, casings, windows with frames,
+  glass, blinds or curtains by the apartment and a radiator under the old ones, the city out past them, the front door
+  with your jersey and crest on it, the hall doors swinging on their hinges, the switches' toggles, ceiling lights by
+  the apartment: bare bulbs, glass domes, drum pendants) and every piece of furniture in every version (`furn.gd`,
+  `furn2.gd`: rounded, cushioned shapes from `mk.gd` - couches, coffee tables, TVs with the game on them, the stands,
+  recliners, beds, the whole kitchen with its range, fridge, sink, table and your counter appliances, the islands, the
+  bathroom, the office, the trophy shelf with every cup you've won, the man cave's bar, game tables and seating, the
+  mess). Materials are textures made offline (`tools/apt_textures.py` -> `assets/apt`: plaster, carpet, linoleum,
+  vinyl and oak planks, marble, tile, wood, fabric, boucle, corduroy, leather, brushed metal, stone, felt, butcher
+  block - colour, roughness and a normal map each - plus the skyline, the broadcast on the TVs, book spines and the
+  marks on the walls) tinted with the colours you pick (`mats.gd`, `shaders/apt*.gdshader`). Lit by Godot: a bulb in
+  each room on its switch (fading on and off; the one in your room casts shadows), the late afternoon sun through the
+  windows with its shadows, lamps, the TV's glow, under-cabinet lights, pendants and neon; soft shade where furniture
+  meets the floor and walls meet (a blurred floor plan). What glows blooms (the glow camera gets its own copy). In
+  build mode what you're looking at shines; the home store and the colour picker show the piece you're on in 3D, in
+  the colour you're on (`preview.gd`). (Tests: `CHL_APTVIEW="x y yaw pitch"` puts you somewhere, `APT_VIEWS` saves
+  several views, `CHL_APTHOME="lvl|sel,...|junk|col,...|ctr,...|titles,calder"` furnishes the place.)
 - **A 3D crowd**: two bowls of stepped rows with aisles, a walkway, the ribbon board, the suites, the roof's lights and a
   scoreboard, and a few thousand fans in the seats - each its own look (skin, hair, caps, home and road sweaters,
   T-shirts, hoodies) and its own mind (`shaders/fan_nat.gdshader`, posed on the GPU): they follow the puck, clap, lean

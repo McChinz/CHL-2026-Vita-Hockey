@@ -78,8 +78,8 @@ void ChlGame::_bind_methods() {
   ClassDB::bind_method(D_METHOD("world"), &ChlGame::world);
   ClassDB::bind_method(D_METHOD("crest", "team"), &ChlGame::crest);
   ClassDB::bind_method(D_METHOD("apt_state"), &ChlGame::apt_state);
-  ClassDB::bind_method(D_METHOD("apt_mesh", "doors"), &ChlGame::apt_mesh);
-  ClassDB::bind_method(D_METHOD("apt_ao"), &ChlGame::apt_ao);
+  ClassDB::bind_method(D_METHOD("apt_layout"), &ChlGame::apt_layout);
+  ClassDB::bind_method(D_METHOD("apt_crest"), &ChlGame::apt_crest);
   ClassDB::bind_method(D_METHOD("gui_state"), &ChlGame::gui_state);
   ClassDB::bind_method(D_METHOD("gui_tap", "key", "id"), &ChlGame::gui_tap);
 }
@@ -205,38 +205,21 @@ void ChlGame::gui_tap(const String &key, const String &id) { guiPush(key.utf8().
 PackedByteArray ChlGame::crest(int team) const {
   PackedByteArray b; if (team < 0 || team > 1 || !fr.nat.crest[team]) return b; const std::vector<uint8_t> &px = *fr.nat.crest[team];
   b.resize((int64_t)px.size()); memcpy(b.ptrw(), px.data(), px.size()); return b; }
-// the apartment (apt.cpp): on, its mesh's and its doors' versions, the camera (clip matrix, eye, forward), the
-// bulbs (12 x: x y z strength switch on), the switches that are on (bits), build mode, seated; at 101: the ceiling's
-// height, the floor plan's size (apt_ao), the apartment's (feet); at 106 the windows (8 x: along x or y, where,
-// from, to, sill, top, whose room)
+// the apartment (apt.cpp; scripts/apt): on, the layout's version, the eye and the way you look (game space), the
+// switches that are on (bits), build mode, seated, what you're looking at (apt.h APT_*), the hallway doors' swing (3),
+// the crest's version
 PackedFloat32Array ChlGame::apt_state() const {
-  PackedFloat32Array a; const NatApt &A = fr.nat.apt; a.resize(163); float *o = a.ptrw(); memset(o, 0, 163 * sizeof(float));
-  if (!A.on || !A.geo) return a;
-  o[0] = 1; o[1] = (float)A.ver; o[2] = (float)A.dver; memcpy(o + 3, A.M, 64); memcpy(o + 19, A.eye, 12); memcpy(o + 22, A.fwd, 12);
-  o[101] = A.size[2]; o[102] = (float)A.aoW; o[103] = (float)A.aoH; o[104] = A.size[0]; o[105] = A.size[1]; o[106] = (float)A.nwin; memcpy(o + 107, A.win, sizeof A.win);
-  o[25] = (float)A.nlamp; o[26] = (float)A.lit; o[27] = A.build ? 1.f : 0.f; o[28] = A.sit ? 1.f : 0.f; memcpy(o + 29, A.lamp, sizeof A.lamp);
+  PackedFloat32Array a; const NatApt &A = fr.nat.apt; a.resize(18); float *o = a.ptrw(); memset(o, 0, 18 * sizeof(float));
+  if (!A.on || !A.lay) return a;
+  o[0] = 1; o[1] = (float)A.layVer; memcpy(o + 2, A.eye, 12); memcpy(o + 5, A.fwd, 12); o[8] = (float)A.lit; o[9] = A.build ? 1.f : 0.f; o[10] = A.sit ? 1.f : 0.f;
+  o[11] = (float)A.look; memcpy(o + 12, A.door, 12); o[15] = (float)A.crestVer;
   return a;
 }
-PackedByteArray ChlGame::apt_ao() const {
-  PackedByteArray b; const NatApt &A = fr.nat.apt; if (!A.ao) return b; b.resize((int64_t)A.ao->size()); memcpy(b.ptrw(), A.ao->data(), A.ao->size()); return b;
-}
-// as Mesh arrays: VERTEX, NORMAL, COLOR (as painted), UV (what it's made of, whose switch), UV2 (glow), CUSTOM0..2
-// (RGBA8: how much of each bulb reaches it)
-Array ChlGame::apt_mesh(bool doors) const {
-  Array r; const NatApt &A = fr.nat.apt; const auto &G = doors ? A.doors : A.geo; if (!G || G->empty()) return r;
-  const std::vector<NatAV> &v = *G; const int64_t n = (int64_t)v.size();
-  PackedVector3Array P, N; PackedColorArray C; PackedVector2Array U, U2; PackedByteArray K0, K1, K2;
-  P.resize(n); N.resize(n); C.resize(n); U.resize(n); U2.resize(n); K0.resize(n * 4); K1.resize(n * 4); K2.resize(n * 4);
-  Vector3 *p = P.ptrw(), *q = N.ptrw(); Color *c = C.ptrw(); Vector2 *u = U.ptrw(), *u2 = U2.ptrw(); uint8_t *k0 = K0.ptrw(), *k1 = K1.ptrw(), *k2 = K2.ptrw();
-  for (int64_t i = 0; i < n; i++) { const NatAV &a = v[(size_t)i];
-    p[i] = Vector3(a.p[0], a.p[1], a.p[2]); q[i] = Vector3(a.n[0], a.n[1], a.n[2]);
-    c[i] = Color((a.c & 255) / 255.f, (a.c >> 8 & 255) / 255.f, (a.c >> 16 & 255) / 255.f, 1.f);
-    u[i] = Vector2((float)a.mat, (float)a.grp); u2[i] = Vector2((float)a.glow, 0.f);
-    memcpy(k0 + i * 4, a.vis, 4); memcpy(k1 + i * 4, a.vis + 4, 4); memcpy(k2 + i * 4, a.vis + 8, 4); }
-  r.resize(Mesh::ARRAY_MAX);
-  r[Mesh::ARRAY_VERTEX] = P; r[Mesh::ARRAY_NORMAL] = N; r[Mesh::ARRAY_COLOR] = C; r[Mesh::ARRAY_TEX_UV] = U; r[Mesh::ARRAY_TEX_UV2] = U2;
-  r[Mesh::ARRAY_CUSTOM0] = K0; r[Mesh::ARRAY_CUSTOM1] = K1; r[Mesh::ARRAY_CUSTOM2] = K2;
-  return r;
+// what's in it, as JSON (apt.cpp aptLayout)
+String ChlGame::apt_layout() const { const NatApt &A = fr.nat.apt; return A.lay ? String::utf8(A.lay->c_str()) : String(); }
+// your team's crest (128 x 128 RGBA)
+PackedByteArray ChlGame::apt_crest() const {
+  PackedByteArray b; const NatApt &A = fr.nat.apt; if (!A.crest) return b; b.resize((int64_t)A.crest->size()); memcpy(b.ptrw(), A.crest->data(), A.crest->size()); return b;
 }
 PackedFloat32Array ChlGame::world() const {
   PackedFloat32Array a; const NatWorld &W = fr.nat;

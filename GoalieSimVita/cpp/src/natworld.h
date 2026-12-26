@@ -12,6 +12,7 @@
 #pragma once
 #include <cstdint>
 #include <memory>
+#include <string>
 #include <vector>
 
 struct NatSk {   // a skater (sk3Draw's pose)
@@ -43,23 +44,19 @@ struct NatArena {   // the rink round them (Godot draws it too: nat_arena.gd) - 
   float bt[2][5] = {};                  // each net's water bottle (game.h Bottle): where it is (0 on the net, 1 flying, 2 on the ice), x, y, z, its spin
   char hn[16] = {}, an[16] = {};        // the teams' names (capitals; the boards' LED ads spell them out for a goal)
 };
-// the Be a Pro apartment, when Godot draws it (apt.cpp builds it as ever, and hands over what it's made of): each
-// vertex unlit - its colour as painted, which way it faces, what it's made of (mat), whose lights fall on it (grp:
-// the switch of the room it's in), whether it glows (a screen, a bulb, the sky through a window). The doors move, so
-// they come apart from the rest. Godot lights it: each bulb, the windows, the rooms' switches.
-enum NatAptMat { AM_PLAIN, AM_PAINT, AM_CEIL, AM_CARPET, AM_LINO, AM_VINYL, AM_OAK, AM_MARBLE, AM_FABRIC, AM_WOOD, AM_STONE, AM_METAL, AM_GLOSS, AM_GLASS, AM_LEATHER, AM_TILE, AM_BULB, AM_NUB };   // (BULB / NUB: a bulb, a switch's toggle: lit / flipped by its switch)
-struct NatAV { float p[3], n[3]; uint32_t c; uint8_t mat, grp, glow, pad; uint8_t vis[12]; };   // vis: how much of each bulb reaches it (the walls in the way: 0)
+// the Be a Pro apartment, when Godot builds it (CHL2026-Godot scripts/apt): what's where as words - a JSON layout (the
+// rooms, the walls and their openings, the floors, each spot's pick and colour, the mess, the bulbs, the switches;
+// made again when anything changes: lay / layVer) and your team's crest for the jersey on the door - and each frame
+// where you stand and look, the switches, the doors' swing, what you're looking at.
 struct NatApt {
-  bool on = false; uint32_t ver = 0, dver = 0;            // (ver / dver: a new mesh / new doors when they change)
-  std::shared_ptr<const std::vector<NatAV>> geo, doors;
-  std::shared_ptr<const std::vector<uint8_t>> ao; int aoW = 0, aoH = 0;   // the floor plan (4 a foot, RGBA8: its shade by the walls / the walls and the furniture, how tall what stands there is), with the mesh
-  float size[3] = {34, 26, 9};                            // how big it is (x, y, the ceiling)
-  float M[16], eye[3], fwd[3];                            // the camera: the game's clip matrix, where you stand, where you look
-  int nlamp = 0; float lamp[12][6];                       // each bulb: x y z, its strength, its switch, on
-  int nwin = 0; float win[8][7];                          // each window: along x (0) or y (1), where (y or x), from, to, sill, top, whose room (its light group)
-  int lit = 0, look = -1; bool build = false, sit = false; // the switches that are on (bits), what you're looking at, build mode
+  bool on = false; uint32_t layVer = 0, crestVer = 0;
+  std::shared_ptr<const std::string> lay; std::shared_ptr<const std::vector<uint8_t>> crest;   // (the crest: 128 x 128 RGBA)
+  float eye[3], fwd[3]; float door[3] = {0, 0, 0};        // the camera (game space: feet, z up), the hallway doors (0 shut .. 1 open)
+  int lit = 0, look = -1; bool build = false, sit = false; // the switches that are on (bits), what you're looking at (apt.h APT_*), build mode
 };
-extern bool g_natAptOn;   // the Godot app draws the apartment (set as it starts: apt.cpp)
+extern bool g_natAptOn;   // the Godot app builds the apartment (set as it starts: apt.cpp)
+// a team's crest as a picture (128 x 128 RGBA; sk_draw3d.cpp): its own logo, else the league's emblem in its colours
+struct Col; std::shared_ptr<const std::vector<uint8_t>> teamCrestPx(const std::string &key, Col prim, Col sec, Col bg);
 
 struct NatWorld {
   bool on = false; float m16[16]; float camF[3] = {1, 0, 0}, half[3] = {0, 0, 1};

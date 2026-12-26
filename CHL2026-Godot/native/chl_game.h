@@ -33,9 +33,9 @@ public:
   Dictionary stats() const;
   PackedFloat32Array world() const;
   PackedByteArray crest(int team) const;
-  PackedFloat32Array apt_state() const;          // the Be a Pro apartment this frame, when Godot draws it (natworld.h NatApt)
-  Array apt_mesh(bool doors) const;              // its triangles as a mesh's arrays (the doors: on their own)
-  PackedByteArray apt_ao() const;                // the floor plan (RGBA8: its shade, how tall what stands there is)
+  PackedFloat32Array apt_state() const;          // the Be a Pro apartment this frame, when Godot builds it (natworld.h NatApt)
+  String apt_layout() const;                     // what's in it (JSON)
+  PackedByteArray apt_crest() const;             // your team's crest (128 x 128 RGBA)
   String gui_state() const;                      // the menu screen Godot draws (gui.h), and what's pressed on it
   void gui_tap(const String &key, const String &id);   // this frame's crest of a team (natworld.h): 128 x 128 RGBA, empty if none
 private:

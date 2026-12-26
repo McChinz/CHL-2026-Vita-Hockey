@@ -1449,6 +1449,7 @@ static std::shared_ptr<const std::vector<uint8_t>> natCrestPx(const std::string 
         const uint8_t *r = &b[((size_t)yy * S + xx) * 4]; if (r[3] || r[0] || r[1] || r[2]) { for (int c = 0; c < 3; c++) s3[c] += r[c]; n++; } }
       if (n) for (int c = 0; c < 3; c++) q[c] = (uint8_t)std::max(1, s3[c] / n); } }
   return out; }
+std::shared_ptr<const std::vector<uint8_t>> teamCrestPx(const std::string &key, Col prim, Col sec, Col bg) { return natCrestPx(key, prim, sec, bg); }
 // both teams' crests for this frame (worked out again only when a team or its sweater changes)
 static void natCrests() {
   static std::string key[2]; static std::shared_ptr<const std::vector<uint8_t>> px[2]; static uint32_t ids[2] = {0, 0}, next = 1;

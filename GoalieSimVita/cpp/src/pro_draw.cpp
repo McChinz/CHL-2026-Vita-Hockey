@@ -2023,7 +2023,7 @@ static void aptGui(J &o, const std::string &sub) {
   if (sub == "pick") { const std::vector<Swatch> &sw = pickCtr ? ctrSwatches() : homeSwatches(pickSlot, pickOpt); const HomeOpt &h = pickCtr ? COUNTER[(size_t)pickOpt] : HSLOT[pickSlot].o[(size_t)pickOpt];
     bool own = pickCtr ? (HOME.ctrOwn >> pickOpt & 1) : (HOME.own[pickSlot] >> pickOpt & 1); o["n"] = h.n; o["own"] = own; o["ok"] = own || C.money >= h.c; o["lb"] = own ? std::string("USE IT") : "BUY  $" + fmtN(h.c);
     o["sel"] = pickCol; J &S = o["sw"]; S = J::arr(); for (size_t k = 0; k < sw.size(); k++) { J q = J::obj(); q["id"] = "hcol:" + istr((int)k); q["n"] = sw[k].n; q["c"] = sw[k].c; S.push(q); }
-    o["what"] = pickCtr ? std::string("THE COUNTER") : homeSlotName(pickSlot); return; }
+    o["what"] = pickCtr ? std::string("THE COUNTER") : homeSlotName(pickSlot); o["slot"] = pickSlot; o["opt"] = pickOpt; o["ctr"] = pickCtr; return; }
   if (sub == "store") { int sl = storeSlot; const HomeSlotDef &D = HSLOT[sl]; o["title"] = homeSlotName(sl);
     bool needWall = sl >= HS_PAINT && sl < HS_PAINT + HOME_NR && HOME.sel[HS_WALL + sl - HS_PAINT] == 0; o["wall"] = needWall;
     J &R = o["rows"]; R = J::arr();

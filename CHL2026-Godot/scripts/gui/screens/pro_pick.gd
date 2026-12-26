@@ -14,19 +14,23 @@ class Chip extends Control:
 			GuiKit.draw_grad(self, r, 14, col.lightened(0.12), col.darkened(0.12))
 			draw_rect(Rect2(0, 0, size.x, size.y * 0.3), Color(1, 1, 1, 0.08))
 
+const Preview := preload("res://scripts/apt/preview.gd")
+var _pv: Control
+var _fid := "-"
+
 func build(dd: Dictionary) -> void:
 	d = dd; back_id = "hpick:no"; start_id = "ph:exit"
 	GuiKit.wash(self)
 	GuiKit.header(self, String(d.get("n", "")), "PICK A COLOUR   |   " + String(d.get("what", "")), "CASH", String(d.get("cash", "")), Color("#38bdf8"))
 	var sw: Array = d.get("sw", []); var sel := int(d.get("sel", -1))
-	var x := GuiKit.M; var w := GuiKit.W - 2 * GuiKit.M
+	var pw := 360.0; var x := GuiKit.M; var w := GuiKit.W - 2 * GuiKit.M - pw - 16   # (the piece in 3D on the right)
 	var ch := Chip.new(); ch.position = Vector2(x, 124); ch.size = Vector2(w, 110); ch.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	if sel >= 0 and sel < sw.size(): ch.orig = false; ch.col = GuiKit.hexc(sw[sel].c)
 	add_child(ch); _anim.append(ch)
 	var nm := "AS IT COMES" if ch.orig else String(sw[sel].n); var lum := ch.col.r * 0.3 + ch.col.g * 0.59 + ch.col.b * 0.11
 	GuiKit.text_at(ch, nm, 0, 36, w, 30, Color("#0f172a") if not ch.orig and lum > 0.62 else Color.WHITE, 900, true, HORIZONTAL_ALIGNMENT_CENTER)
 	var all := [{"id": "hcol:-1", "n": "ORIGINAL", "c": ""}] + sw
-	var cols := 8; var gap := 12.0; var sz := (w - gap * (cols - 1)) / cols; var rows := int(ceil(all.size() / float(cols)))
+	var cols := 6; var gap := 12.0; var sz := (w - gap * (cols - 1)) / cols; var rows := int(ceil(all.size() / float(cols)))
 	var sh := minf(74.0, (GuiKit.H - 260 - 120 - gap * (rows - 1)) / maxf(1, rows))
 	for i in all.size():
 		var q: Dictionary = all[i]; var c := i % cols; var r := i / cols; var on := i - 1 == sel
@@ -42,4 +46,21 @@ func build(dd: Dictionary) -> void:
 	button(Rect2(x + 396, by, 200, 54), "hpick:no", "BACK")
 	if first == null or sel < 0: first = b if ok else first
 	GuiKit.prompts(self, [["A", "PICK / BUY"], ["B", "BACK"]])
+	var px := GuiKit.W - GuiKit.M - pw
+	var bg := GuiKit.panel(self, Rect2(px, 124, pw, GuiKit.H - 124 - 104), GuiKit.GLASS, 14); bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_pv = Preview.new(); _pv.position = Vector2(px + 6, 130); _pv.size = Vector2(pw - 12, GuiKit.H - 124 - 116); add_child(_pv)
 	settle()
+
+# the piece in the colour the focus is on (or the one picked), in 3D
+func _process(_dt: float) -> void:
+	if _pv == null or not d.has("opt"): return
+	var f := focused_id(); var sw: Array = d.get("sw", [])
+	var k := int(f.substr(5)) if f.begins_with("hcol:") else int(d.get("sel", -1))
+	var col := String(sw[k].c) if k >= 0 and k < sw.size() else ""
+	var key := "%d:%d:%s" % [int(d.get("slot", -1)), int(d.get("opt", 0)), col]
+	if key == _fid: return
+	_fid = key
+	var aw: Object = Engine.get_meta("apt_world", null)
+	if aw == null: return
+	var r: Array = aw.preview(int(d.get("slot", -1)), int(d.get("opt", 0)), col, bool(d.get("ctr", false)))
+	(_pv as Object).call("show_piece", key, r[0] if r.size() > 0 else null, r[1] if r.size() > 1 else Vector2(-1, 0))

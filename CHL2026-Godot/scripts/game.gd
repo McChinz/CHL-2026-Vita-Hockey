@@ -20,7 +20,7 @@ const NatArena := preload("res://scripts/nat_arena.gd")
 const Broadcast := preload("res://scripts/broadcast.gd")
 const Gui := preload("res://scripts/gui/gui.gd")
 const MenuStage := preload("res://scripts/menu_stage.gd")
-const NatApt := preload("res://scripts/nat_apt.gd")
+const AptWorld := preload("res://scripts/apt/apt_world.gd")
 var game: Object
 var natives: Node3D
 var sv: SubViewport
@@ -30,7 +30,7 @@ var view3d: TextureRect
 var look: Node            # (the broadcast look over the 3D in a game: broadcast.gd)
 var gui: Control          # (the menus Godot draws itself: scripts/gui/gui.gd)
 var stage: Node           # (the live arena behind them: menu_stage.gd)
-var apt3d: Node3D         # (Be a Pro's apartment: nat_apt.gd)
+var apt3d: Node3D         # (Be a Pro's apartment: apt/apt_world.gd)
 var audio: AudioStreamPlayer
 var touches := {}
 var back_pulse := 0
@@ -91,12 +91,12 @@ func _ready() -> void:
 	sv.render_target_update_mode = SubViewport.UPDATE_ALWAYS; add_child(sv)
 	var cam := Camera3D.new(); sv.add_child(cam); cam.current = true
 	natives = Natives.new(); sv.add_child(natives)   # (the players in a game: Godot's own models on the game's poses)
-	apt3d = NatApt.new(); sv.add_child(apt3d)        # (and Be a Pro's apartment)
+	apt3d = AptWorld.new(); sv.add_child(apt3d)        # (and Be a Pro's apartment)
 	natives.crest_src = func(t: int) -> PackedByteArray: return game.crest(t)
 	var arena: Node3D = NatArena.new(); arena.data_dir = data_dir; arena.visible = false; sv.add_child(arena); natives.arena = arena
 	arena.build()                                     # (the rink and the crowd round them: built now, shown in a game)
 	var lm := CanvasLayer.new(); lm.layer = 1; add_child(lm); view3d = TextureRect.new(); view3d.texture = sv.get_texture(); lm.add_child(view3d)
-	look = Broadcast.new(); add_child(look); look.setup(sv, view3d, self)
+	look = Broadcast.new(); add_child(look); look.setup(sv, view3d, self); apt3d.glow_cam = look.glow_vp.get_child(0)
 	gui = Gui.new(); lm.add_child(gui)   # (over the 3D, under the game's own 2D: its pop-ups and wipes)
 	stage = MenuStage.new(); add_child(stage)
 	var lf := CanvasLayer.new(); lf.layer = 2; add_child(lf); front2d = Node2D.new(); lf.add_child(front2d)

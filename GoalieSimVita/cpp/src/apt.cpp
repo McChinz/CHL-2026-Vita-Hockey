@@ -184,39 +184,33 @@ static Col litAt(Col c, P3 p, P3 n) {
   return Col(std::min(255.f, c.r * l * 1.02f), std::min(255.f, c.g * l * .97f), std::min(255.f, c.b * l * .88f), 1);
 }
 static std::vector<V3c> DY, *OUT = &AG;   // DY: what moves (the hallway doors), rebuilt each frame
-// the Godot app draws the apartment itself (natworld.h NatApt): alongside AG and DY, each vertex unlit, with what it's
-// made of and whose lights fall on it
+// the Godot app builds the apartment itself (natworld.h NatApt; CHL2026-Godot scripts/apt): it's handed what's where as
+// words - the rooms, the walls and their openings, the floors, each spot's pick and colour, the mess, the bulbs - and
+// models and lights it all its own way. The game still owns the rules: what you bump into, what you look at and use.
 bool g_natAptOn = false;
-static std::vector<NatAV> NAG, NDY; static std::shared_ptr<const std::vector<NatAV>> s_geo, s_doors; static uint32_t s_dver = 0;
-static Col g_base; static bool g_baseOn = false, g_glowOn = false; static uint8_t g_mat = AM_PLAIN;
-static float s_lamp[12][6]; static int s_nlamp = 0; static float s_win[8][7]; static int s_nwin = 0; static int g_grpOv = -1;
-struct OBox { float x0, y0, z0, x1, y1, z1; }; static std::vector<OBox> OCC;   // what blocks a bulb's light: the walls, piece by piece
-struct MatG { uint8_t o; explicit MatG(uint8_t m) : o(g_mat) { g_mat = m; } ~MatG() { g_mat = o; } };   // (what the next things are made of, till the end of the block)
+static J *LAY = nullptr;   // (while building for Godot: where the walls, windows and floors write themselves down)
+static std::shared_ptr<const std::string> s_lay; static std::shared_ptr<const std::vector<uint8_t>> s_crest; static uint32_t s_layVer = 0, s_crestVer = 0; static std::string s_crestKey;
+static std::string hx6(Col c) { char b[8]; snprintf(b, sizeof b, "#%02x%02x%02x", (int)std::min(255.f, std::max(0.f, c.r)), (int)std::min(255.f, std::max(0.f, c.g)), (int)std::min(255.f, std::max(0.f, c.b))); return b; }
+static J jnums(std::initializer_list<double> v) { J a = J::arr(); for (double x : v) a.push(x); return a; }
 static int lightGrp(int room);
 // texture coordinates for the grain (texture slot 7: a fine, near-white noise that every surface is multiplied by, so
 // paint, wood and fabric read as real materials): planar, along the face's own plane, about 2.5 ft a repeat
 static P3 g_curN = {0, 0, 1};
 static void vtx(P3 p, uint32_t c) { V3c v; v.x = p.x; v.y = p.y; v.z = p.z; v.c = c; float ax = std::fabs(g_curN.x), ay = std::fabs(g_curN.y), az = std::fabs(g_curN.z);
   if (az >= ax && az >= ay) { v.u = p.x * .4f; v.v = p.y * .4f; } else if (ax >= ay) { v.u = p.y * .4f; v.v = p.z * .4f; } else { v.u = p.x * .4f; v.v = p.z * .4f; }
-  OUT->push_back(v);
-  if (g_natAptOn) { NatAV a; a.p[0] = p.x; a.p[1] = p.y; a.p[2] = p.z; a.n[0] = g_curN.x; a.n[1] = g_curN.y; a.n[2] = g_curN.z; a.c = g_baseOn ? g_base.pack() : c; a.mat = g_mat;
-    P3 q = p + g_curN * .4f; a.grp = (uint8_t)(g_grpOv >= 0 ? g_grpOv : lightGrp(q.x < 0 || q.y < 0 || q.x > AX || q.y > AY ? 0 : homeRoomAt(q.x, q.y))); std::memset(a.vis, 0, sizeof a.vis); a.glow = g_glowOn ? 1 : 0; a.pad = 0;
-    (OUT == &AG ? NAG : NDY).push_back(a); } }
+  OUT->push_back(v); }
 static float FLATK = -1;   // >= 0: a flat face (walls, ceiling): one colour all over, times this (no light falloff, no blotches)
 // a flat quad a-b-c-d with normal n, split into tiles so the light falls off smoothly across it; glow: unlit
 static void quad(P3 a, P3 b, P3 c, P3 d, Col col, P3 n, float tile = 3, bool glow = false) {
   float lu = std::sqrt(dot3(b - a, b - a)), lv = std::sqrt(dot3(d - a, d - a)); int nu = std::max(1, std::min(10, (int)std::ceil(lu / tile))), nv = std::max(1, std::min(10, (int)std::ceil(lv / tile)));
-  if (glow || (FLATK >= 0 && !g_natAptOn)) nu = nv = 1;   // (Godot lights it per pixel: it needs the pieces, room by room) g_curN = n; g_base = col; g_baseOn = true; g_glowOn = glow;
+  if (glow || FLATK >= 0) nu = nv = 1; g_curN = n;
   Col flat = FLATK >= 0 ? Col(std::min(255.f, col.r * FLATK), std::min(255.f, col.g * FLATK), std::min(255.f, col.b * FLATK), 1) : col;
   auto at = [&](float u, float v) { P3 p = a + (b - a) * u + (d - a) * v + (c - b - (d - a)) * (u * v); return p; };
   for (int i = 0; i < nu; i++) for (int j = 0; j < nv; j++) {
     P3 q[4] = {at((float)i / nu, (float)j / nv), at((float)(i + 1) / nu, (float)j / nv), at((float)(i + 1) / nu, (float)(j + 1) / nv), at((float)i / nu, (float)(j + 1) / nv)};
     uint32_t k[4]; for (int m = 0; m < 4; m++) k[m] = glow ? col.pack() : FLATK >= 0 ? flat.pack() : litAt(col, q[m], n).pack();
-    if (g_natAptOn && g_grpOv < 0) { P3 m = (q[0] + q[2]) * .5f + n * .4f; g_grpOv = lightGrp(m.x < 0 || m.y < 0 || m.x > AX || m.y > AY ? 0 : homeRoomAt(m.x, m.y)); vtx(q[0], k[0]); vtx(q[1], k[1]); vtx(q[2], k[2]); vtx(q[0], k[0]); vtx(q[2], k[2]); vtx(q[3], k[3]); g_grpOv = -1; continue; }
     vtx(q[0], k[0]); vtx(q[1], k[1]); vtx(q[2], k[2]); vtx(q[0], k[0]); vtx(q[2], k[2]); vtx(q[3], k[3]); }
-  g_baseOn = g_glowOn = false;
 }
-static void vtxC(P3 p, Col base, uint32_t lit) { g_base = base; g_baseOn = true; vtx(p, lit); g_baseOn = false; }
 // a box; skip bit 1 drops the bottom (anything on the floor)
 static void box(float x0, float y0, float z0, float x1, float y1, float z1, Col c, float tile = 3, int skip = 1, bool glow = false) {
   if (x1 < x0) std::swap(x0, x1); if (y1 < y0) std::swap(y0, y1);
@@ -233,7 +227,7 @@ static void cyl(float cx, float cy, float z0, float z1, float r0, float r1, Col 
   for (int i = 0; i < n; i++) { float a0 = i * 6.2832f / n, a1 = (i + 1) * 6.2832f / n, am = (a0 + a1) / 2;
     P3 nn = nrm3({std::cos(am), std::sin(am), (r0 - r1) / std::max(.01f, z1 - z0)});
     quad({cx + std::cos(a0) * r0, cy + std::sin(a0) * r0, z0}, {cx + std::cos(a1) * r0, cy + std::sin(a1) * r0, z0}, {cx + std::cos(a1) * r1, cy + std::sin(a1) * r1, z1}, {cx + std::cos(a0) * r1, cy + std::sin(a0) * r1, z1}, c, nn, 9, glow);
-    if (lid) { uint32_t k = glow ? c.pack() : litAt(c, {cx, cy, z1}, {0, 0, 1}).pack(); g_curN = {0, 0, 1}; g_base = c; g_baseOn = true; g_glowOn = glow; vtx({cx, cy, z1}, k); vtx({cx + std::cos(a0) * r1, cy + std::sin(a0) * r1, z1}, k); vtx({cx + std::cos(a1) * r1, cy + std::sin(a1) * r1, z1}, k); g_baseOn = g_glowOn = false; } }
+    if (lid) { uint32_t k = glow ? c.pack() : litAt(c, {cx, cy, z1}, {0, 0, 1}).pack(); g_curN = {0, 0, 1}; vtx({cx, cy, z1}, k); vtx({cx + std::cos(a0) * r1, cy + std::sin(a0) * r1, z1}, k); vtx({cx + std::cos(a1) * r1, cy + std::sin(a1) * r1, z1}, k); } }
 }
 // a thin patch on a wall or floor (stains, holes, rugs): centre p, half sizes along u and v, facing n
 static void patch(P3 p, P3 u, P3 v, Col c, P3 n, bool glow = false) { P3 o = p + n * .03f; quad(o - u - v, o + u - v, o + u + v, o - u + v, c, n, 9, glow); }
@@ -245,8 +239,8 @@ struct Gap { float a, b, z0, z1; };
 static void wbox(float x0, float y0, float z0, float x1, float y1, float z1, bool bottom);
 static void wall(bool alongX, float fix, float from, float to, std::vector<Gap> gaps, Col) {
   std::sort(gaps.begin(), gaps.end(), [](const Gap &a, const Gap &b) { return a.a < b.a; });
-  auto piece = [&](float a, float b, float z0, float z1, bool coll) { if (b - a < .01f || z1 - z0 < .01f) return; MatG mg(AM_PAINT);
-    if (alongX) OCC.push_back({a, fix - WT, z0, b, fix + WT, z1}); else OCC.push_back({fix - WT, a, z0, fix + WT, b, z1});
+  if (LAY) { J w = J::obj(); w["x"] = alongX; w["f"] = fix; w["a"] = from; w["b"] = to; J g = J::arr(); for (auto &q : gaps) g.push(jnums({q.a, q.b, q.z0, q.z1})); w["g"] = g; (*LAY)["walls"].push(w); }
+  auto piece = [&](float a, float b, float z0, float z1, bool coll) { if (b - a < .01f || z1 - z0 < .01f) return;
     if (alongX) { wbox(a, fix - WT, z0, b, fix + WT, z1, z0 > 0); if (coll) solid(a, fix - WT, b, fix + WT, true); }
     else { wbox(fix - WT, a, z0, fix + WT, b, z1, z0 > 0); if (coll) solid(fix - WT, a, fix + WT, b, true); } };
   float cur = from;
@@ -255,8 +249,8 @@ static void wall(bool alongX, float fix, float from, float to, std::vector<Gap> 
 }
 // a window in an outer wall: frame, sill, the view (the city, a bit grimy through dirty glass)
 static void window(bool alongX, float fix, float a, float b, float z0, float z1, float out) {
-  if (s_nwin < 8) { float *w = s_win[s_nwin++]; w[0] = alongX ? 0.f : 1.f; w[1] = fix; w[2] = a; w[3] = b; w[4] = z0; w[5] = z1;
-    float in = fix < 1 ? 1.f : -1.f, m = (a + b) / 2; w[6] = (float)lightGrp(alongX ? homeRoomAt(m, fix + in) : homeRoomAt(fix + in, m)); }
+  if (LAY) { J w = J::obj(); w["x"] = alongX; w["f"] = fix; w["a"] = a; w["b"] = b; w["z0"] = z0; w["z1"] = z1; w["o"] = out; float in = fix < 1 ? 1.f : -1.f, m = (a + b) / 2;
+    w["r"] = alongX ? homeRoomAt(m, fix + in) : homeRoomAt(fix + in, m); (*LAY)["wins"].push(w); }
   Col fr = HX("#cfc6ad"), sky0 = HX("#9fb0bc"), sky1 = HX("#c9cfc8");
   float t = .12f;
   if (alongX) {
@@ -289,10 +283,12 @@ static void blob(float cx, float cy, float z, float r, float h, Col c, P3 n = {0
   float rr[16]; for (int i = 0; i < k; i++) rr[i] = r * (.65f + .5f * frand());
   P3 ctr = {cx, cy, z + h * (n.z < 0 ? -1 : 1)}; uint32_t cc = litAt(c, ctr, n).pack();
   for (int i = 0; i < k; i++) { float a0 = i * 6.2832f / k, a1 = (i + 1) * 6.2832f / k; P3 p0 = {cx + std::cos(a0) * rr[i], cy + std::sin(a0) * rr[i], z}, p1 = {cx + std::cos(a1) * rr[(i + 1) % k], cy + std::sin(a1) * rr[(i + 1) % k], z};
-    g_curN = n; vtxC(ctr, c, cc); vtxC(p0, shade(c, -.12), litAt(shade(c, -.12), p0, n).pack()); vtxC(p1, shade(c, -.12), litAt(shade(c, -.12), p1, n).pack()); }
+    g_curN = n; vtx(ctr, cc); vtx(p0, litAt(shade(c, -.12), p0, n).pack()); vtx(p1, litAt(shade(c, -.12), p1, n).pack()); }
 }
 static void floorRect(float x0, float y0, float x1, float y1, int type, bool kitchen = false, int slot = -1) {   // slot: whose colour
-  P3 up = {0, 0, 1}; MatG mg(type == 0 ? (kitchen ? AM_LINO : AM_CARPET) : type == 1 ? AM_VINYL : type == 2 ? AM_OAK : AM_MARBLE);
+  if (LAY) { J f = J::obj(); f["r"] = jnums({x0, y0, x1, y1}); f["t"] = type; f["k"] = kitchen; f["s"] = slot; std::string c; if (slot >= 0 && type > 0) { const auto &v = homeSwatches(slot, HOME.sel[slot]); int k = HOME.col[slot]; if (k >= 0 && k < (int)v.size()) c = v[(size_t)k].c; }
+    f["c"] = c; f["room"] = homeRoomAt((x0 + x1) / 2, (y0 + y1) / 2); (*LAY)["floors"].push(f); }
+  P3 up = {0, 0, 1};
   if (type == 0 && kitchen) {   // the kitchen's cracked linoleum
     for (float i = x0; i < x1 - .01f; i++) for (float j = y0; j < y1 - .01f; j++) { int a = (int)i, b = (int)j; Col t = ((a + b) & 1) ? HX("#b9b29c") : HX("#8f8a7c"); if (frand() < .12f) t = HX("#7a7262");
       quad({i, j, .01f}, {std::min(x1, i + 1), j, .01f}, {std::min(x1, i + 1), std::min(y1, j + 1), .01f}, {i, std::min(y1, j + 1), .01f}, vary(t, .06f), up, 9); }
@@ -322,7 +318,7 @@ static void floorRect(float x0, float y0, float x1, float y1, int type, bool kit
 // ---------------------------------------------------------------- the furniture you can upgrade
 // the coffee table in front of the couch (the top's height comes back: what's lying on it sits there)
 static float tableGeo(int v) {
-  MatG mg(v == 2 ? AM_METAL : AM_WOOD);
+ 
   const float x0 = 6.6f, y0 = 5.6f, x1 = 8.8f, y1 = 8.4f;
   if (v == 0) { Col tb = K(HS_TABLE, "#5c4a36"); box(x0, y0, 1.25f, x1, y1, 1.4f, tb, 3, 0); for (float x : {6.7f, 8.6f}) for (float y : {5.7f, 8.2f}) box(x, y, 0, x + .15f, y + .15f, 1.25f, tb, 9);
     cyl(7.9f, 6.3f, 1.4f, 1.405f, .28f, .28f, shade(tb, -.18f), 12); return 1.4f; }   // (a ring stain)
@@ -342,7 +338,7 @@ static float tableGeo(int v) {
   return 1.62f;
 }
 static void couchGeo(int v) {   // against nothing, facing west toward the TV; the seat front at x 10.4
-  MatG mg(v == 2 ? AM_LEATHER : AM_FABRIC);
+ 
   if (v == 0) { Col f = HX("#5b4a3a"), m = K(HS_COUCH, "#b49a4e");   // a futon: wood frame, a sagging mustard mattress
     box(10.4f, 3.6f, 0, 13.2f, 10.4f, .8f, f); box(10.5f, 3.7f, .8f, 13.1f, 10.3f, 1.35f, m, 2); box(12.6f, 3.6f, 1.2f, 13.3f, 10.4f, 3.0f, m, 2);
     box(11.4f, 6.2f, 1.33f, 12.2f, 7.8f, 1.37f, shade(m, -.22));   // the sag
@@ -367,7 +363,7 @@ static void couchGeo(int v) {   // against nothing, facing west toward the TV; t
 }
 static float entTop = 2.2f;   // where the TV stands
 static void entGeo(int v) {   // against the west wall, centred at y 7
-  MatG mg(v <= 1 ? AM_GLOSS : AM_WOOD);
+ 
   if (v == 0) { Col r = HX("#b0302c"), b = HX("#2f5a9a");   // two milk crates and a plank
     auto crate = [&](float y0, Col c) { box(.4f, y0, 0, 1.5f, y0 + 1.1f, 1.1f, c, 1); box(.5f, y0 + .1f, .1f, 1.4f, y0 + 1.0f, 1.12f, HX("#1a1a1a")); };
     crate(5.2f, r); crate(7.7f, b); box(.35f, 5.0f, 1.12f, 1.6f, 9.0f, 1.25f, K(HS_ENT, "#8a7352"), 2); entTop = 1.25f; solid(.25f, 5.0f, 1.6f, 9.0f); }
@@ -390,7 +386,7 @@ static void screenPic(float x, float y0, float y1, float z0, float z1, bool crt)
   bar(.4f, .43f, .45f, .55f, HX("#111")); bar(.6f, .62f, .6f, .7f, HX("#222")); bar(.03f, .3f, .86f, .96f, crt ? HX("#2a3a2a") : HX("#0b1220"));   // a skater, the puck, the score bug
 }
 static void tvGeo(int v) {
-  MatG mg(AM_GLOSS);
+ 
   float z = entTop, cy = 7; P3 hot;
   if (v == 0) { box(.45f, 5.9f, z, 1.6f, 8.1f, z + 1.5f, K(HS_TV, "#4a4a46")); screenPic(1.61f, 6.15f, 7.85f, z + .2f, z + 1.3f, true); hot = {1.6f, cy, z + .75f}; }
   else { float w = v == 1 ? 3.0f : v == 2 ? 4.7f : 6.2f, h = w * .5625f, z0 = v == 3 ? 3.6f : z + .5f, x = v == 3 ? .3f : .7f, d = v == 3 ? .12f : .18f;
@@ -402,7 +398,7 @@ static void tvGeo(int v) {
 
 // ---------------------------------------------------------------- the trophy shelf (every title, every career)
 static void cupMini(float x, float y, float z, bool calder) {
-  MatG mg(AM_METAL);
+ 
   if (!calder) { Col s = HX("#d9dee4"), d = HX("#9aa3ad");   // the Stanley Cup: tiered barrel, collar, bowl
     cyl(x, y, z, z + .12f, .2f, .2f, HX("#2a2a2a")); cyl(x, y, z + .12f, z + .4f, .18f, .16f, s); cyl(x, y, z + .4f, z + .5f, .16f, .13f, d); cyl(x, y, z + .5f, z + .66f, .1f, .06f, s);
     cyl(x, y, z + .66f, z + .78f, .07f, .14f, s); cyl(x, y, z + .78f, z + .8f, .14f, .14f, d); }
@@ -411,7 +407,7 @@ static void cupMini(float x, float y, float z, bool calder) {
     box(x - .2f, y - .02f, z + .38f, x - .16f, y + .02f, z + .5f, g); box(x + .16f, y - .02f, z + .38f, x + .2f, y + .02f, z + .5f, g); }
 }
 static void shelfGeo() {   // on the living-room face of the bedroom wall
-  MatG mg(AM_WOOD);
+ 
   float y1 = LY - WT, y0 = y1 - .85f, x0 = 3.0f, x1 = 9.4f; Col wd = HX("#6a5236");
   float zs[3] = {3.4f, 4.7f, 6.0f};
   for (float z : zs) { box(x0, y0, z - .1f, x1, y1, z, wd, 3, 0); box(x0 + .3f, y1 - .1f, z - .5f, x0 + .45f, y1, z - .1f, HX("#333")); box(x1 - .45f, y1 - .1f, z - .5f, x1 - .3f, y1, z - .1f, HX("#333")); }
@@ -423,7 +419,7 @@ static void shelfGeo() {   // on the living-room face of the bedroom wall
 
 // ---------------------------------------------------------------- the newer pieces: recliner, island, counter items, the jersey
 static void reclGeo(int v) {   // beside the couch, angled toward the TV
-  MatG mg(v >= 2 ? AM_LEATHER : AM_FABRIC);
+ 
   if (v == 0 || HOME.lvl < 1) return;
   Col c = K(HS_RECL, v == 1 ? "#7a5c3e" : v == 2 ? "#3a2a22" : "#2b2f36"); float x0 = 10.8f, y0 = 13.2f, x1 = 13.6f, y1 = 15.9f;
   box(x0, y0, 0, x1, y1, 1.5f, c, 2); box(x1 - .7f, y0, 1.5f, x1, y1, 3.6f, c, 2); box(x0, y0 - .35f, 0, x1 - .2f, y0, 2.3f, c); box(x0, y1, 0, x1 - .2f, y1 + .35f, 2.3f, c);
@@ -432,7 +428,7 @@ static void reclGeo(int v) {   // beside the couch, angled toward the TV
   solid(x0 - (v == 3 ? 1.3f : 0), y0 - .35f, x1, y1 + .35f); HOT.push_back({APT_SLOT + HS_RECL, {12.2f, 14.5f, 1.8f}, 7.5f});
 }
 static void isleGeo(int v) {   // the middle of the bigger kitchen
-  MatG mg(v == 1 ? AM_WOOD : AM_STONE);
+ 
   if (HOME.lvl < 1) return;
   bool big = HOME.lvl >= 2; float x0 = big ? 29.0f : 29.5f, x1 = big ? 38.5f : 34.5f, y0 = 5.2f, y1 = big ? 8.8f : 7.8f, mx = (x0 + x1) / 2, my = (y0 + y1) / 2;   // the penthouse's: a chef's island
   if (v == 0) { HOT.push_back({APT_SLOT + HS_ISLE, {mx, my, .5f}, 7.5f}); return; }
@@ -448,7 +444,7 @@ static void isleGeo(int v) {   // the middle of the bigger kitchen
   HOT.push_back({APT_SLOT + HS_ISLE, {mx, my, 3.2f}, 7.5f});
 }
 static void ctrItem(int id, float cx, float cy, float z) {   // small appliances on the east counter (facing west)
-  MatG mg(AM_GLOSS);
+ 
   int co = id >= 0 && id < 16 ? HOME.ctrCol[id] : -1; const char *body = nullptr; auto HX = [&](const char *h) { if (!body) body = h; return co >= 0 && co < (int)ctrSwatches().size() && !strcmp(h, body) ? hex(ctrSwatches()[(size_t)co].c) : hex(h); };   // the body (its first colour) in yours
   switch (id) {
     case 0: box(cx - .35f, cy - .5f, z, cx + .35f, cy + .5f, z + .65f, HX("#c9cdd2")); box(cx - .2f, cy - .35f, z + .65f, cx + .2f, cy - .05f, z + .67f, HX("#222")); box(cx - .2f, cy + .05f, z + .65f, cx + .2f, cy + .35f, z + .67f, HX("#222")); break;
@@ -482,7 +478,7 @@ static void letters(const std::string &s, float cx, float y, float zc, float px,
 struct ACrest { P3 c, r, u, n; float R; std::string key; }; static std::vector<ACrest> CRESTS;
 static int jerseyTeam = -1;
 static void jersey() {
-  MatG mg(AM_FABRIC);
+ 
   if (!CR) return; int t = C.me; jerseyTeam = t; Col pc = hex(teamCol(t)), sc = hex(teamStr(t)); float y = .135f;
   auto fq = [&](float x0, float z0, float x1, float z1, Col c, float dy) { quad({x0, y + dy, z0}, {x1, y + dy, z0}, {x1, y + dy, z1}, {x0, y + dy, z1}, c, {0, 1, 0}, 9); };
   auto sl = [&](float xa, float za, float xb, float zb, float xc, float zc2, float xd, float zd, Col c, float dy) { quad({xa, y + dy, za}, {xb, y + dy, zb}, {xc, y + dy, zc2}, {xd, y + dy, zd}, c, {0, 1, 0}, 9); };
@@ -496,9 +492,9 @@ static void jersey() {
   // the crest: the team's emblem, each layer a hair further out (facing +y, +x is the viewer's left: mirror x)
   if (!g_natAptOn && plat_gpu3d() && customLogoHas(C.L[(size_t)t].ab)) CRESTS.push_back({{3.5f, y + .03f, 4.55f}, {-1, 0, 0}, {0, 0, 1}, {0, 1, 0}, .44f, C.L[(size_t)t].ab});   // (your own logo, sharp)
   else if (const auto *LG = customLogoTris(C.L[(size_t)t].ab, 32, true)) { float R = .44f;   // (your own logo)
-    for (auto &e : *LG) for (int k = 2; k >= 0; k--) { P3 q = {3.5f - e.x[k] * R, y + .03f, 4.55f + e.y[k] * R}; vtxC(q, e.c[k], litAt(e.c[k], q, {0, 1, 0}).pack()); } }
+    for (auto &e : *LG) for (int k = 2; k >= 0; k--) { P3 q = {3.5f - e.x[k] * R, y + .03f, 4.55f + e.y[k] * R}; vtx(q, litAt(e.c[k], q, {0, 1, 0}).pack()); } }
   else { Col EC[ECN]; emblemCols(C.L[(size_t)t].ab, pc, sc, EC); const auto &tr = emblemTris(C.L[(size_t)t].ab); double n = (double)tr.size(); int i = 0; float R = .44f;
-    for (auto &e : tr) { float dy = .02f + .02f * (float)(i / n); for (int k = 2; k >= 0; k--) { P3 q = {3.5f - e.x[k] * R, y + dy, 4.55f + e.y[k] * R}; vtxC(q, EC[e.c], litAt(EC[e.c], q, {0, 1, 0}).pack()); } i++; } }
+    for (auto &e : tr) { float dy = .02f + .02f * (float)(i / n); for (int k = 2; k >= 0; k--) { P3 q = {3.5f - e.x[k] * R, y + dy, 4.55f + e.y[k] * R}; vtx(q, litAt(EC[e.c], q, {0, 1, 0}).pack()); } i++; } }
 }
 
 // ---------------------------------------------------------------- the whole place
@@ -539,16 +535,17 @@ static HDoor HD[APT_NHD] = {{14, 18.62f, -1}, {20, 18.62f, 1}, {19.4f, 19, 1, -1
 static P3 dShut(const HDoor &d) { return {d.cx, d.cy, 0}; }
 static P3 dOpen(const HDoor &d) { return {d.cy * d.side, -d.cx * d.side, 0}; }
 static const float DW = 2.76f, DH = 6.95f, DT = .14f;
+static void hdoorsJ(J &o) { J a = J::arr(); for (auto &d : HD) a.push(jnums({d.hx, d.hy, d.side, d.cx, d.cy})); o["doors"] = a; J s = jnums({DW, DH, DT}); o["doorSize"] = s; }
 // ---------------------------------------------------------------- the bathroom (every apartment: the end of the hall)
 static void bathGeo(int L) {
-  MatG mg(AM_TILE);
+ 
   const float x0 = 14 + WT, x1 = 20 - WT, y0 = BY + WT, y1 = AY - WT; P3 up = {0, 0, 1};
   // the floor: small tiles (yellowed in the starter, clean grey in the corner unit, marble up top)
   if (L == 2) floorRect(14, BY, 20, AY, 3);
   else for (float x = 14; x < 20 - .01f; x += .75f) for (float y = BY; y < AY - .01f; y += .75f) { int a = (int)(x / .75f), b = (int)(y / .75f);
     Col t = L == 0 ? (((a + b) & 1) ? HX("#cfc8b0") : HX("#b9b39a")) : (((a + b) & 1) ? HX("#d9dcdc") : HX("#c3c8ca")); if (L == 0 && frand() < .1f) t = HX("#9d9478");
     quad({x + .02f, y + .02f, .012f}, {std::min(20.f, x + .75f) - .02f, y + .02f, .012f}, {std::min(20.f, x + .75f) - .02f, std::min(AY, y + .75f) - .02f, .012f}, {x + .02f, std::min(AY, y + .75f) - .02f, .012f}, vary(t, .04f), up, 9); }
-  g_mat = AM_GLOSS; Col wh = L == 0 ? HX("#e4dcc4") : HX("#f4f4f2"), chrome = L == 2 ? HX("#c9a54a") : HX("#b8bcc0");
+  Col wh = L == 0 ? HX("#e4dcc4") : HX("#f4f4f2"), chrome = L == 2 ? HX("#c9a54a") : HX("#b8bcc0");
   if (L < 2) {   // a tub along the back wall, a shower curtain
     box(x0, y1 - 2.4f, 0, x1, y1, 1.9f, wh); box(x0 + .3f, y1 - 2.1f, 1.9f, x1 - .3f, y1 - .3f, 1.92f, L == 0 ? HX("#b8b096") : HX("#dde3e6"), 9, 0);
     if (L == 0) blob(x1 - 1.0f, y1 - 1.2f, 1.93f, .35f, 0, HX("#9a7a4a"));   // rust under the tap
@@ -576,7 +573,7 @@ static void bathGeo(int L) {
 }
 // ---------------------------------------------------------------- the bed (upgradeable everywhere)
 static void bedGeo(int v) {
-  MatG mg(AM_FABRIC);
+ 
   const float DY = LY - 14, bx0 = 1.0f, bx1 = 6.5f, by0 = 19.0f + DY, by1 = AY - WT - .05f;
   if (v == 0) { box(bx0, by0, 0, bx1, by0 + 6.7f, .9f, HX("#bdb6a2"), 2); box(1.4f, by0 + 5.3f, .9f, 4.0f, by0 + 6.4f, 1.3f, HX("#e1ddd0"), 2); box(1.1f, by0 + .2f, .9f, 6.2f, by0 + 3.8f, 1.05f, K(HS_BED, "#4a5a73"), 2); solid(bx0, by0, bx1, by0 + 6.7f); }
   else {
@@ -592,7 +589,7 @@ static void bedGeo(int v) {
 }
 // ---------------------------------------------------------------- the radio (X: the next song)
 static void radioGeo() {
-  MatG mg(AM_GLOSS);
+ 
   box(.4f, 1.0f, 0, 1.5f, 2.2f, 2.2f, HX("#6a5236")); solid(.35f, .95f, 1.55f, 2.25f);
   box(.5f, 1.12f, 2.2f, 1.35f, 2.08f, 2.85f, HX("#2b2d31"));
   for (float y : {1.36f, 1.84f}) { patch({1.35f, y, 2.5f}, {0, .19f, 0}, {0, 0, .19f}, HX("#15161a"), {1, 0, 0}); patch({1.36f, y, 2.5f}, {0, .08f, 0}, {0, 0, .08f}, HX("#55575e"), {1, 0, 0}); }
@@ -612,9 +609,9 @@ static void caveGeo() {
     quad({x + .16f, y + .6f, 4.5f}, {x + .16f, y - .6f, 4.5f}, {x + .16f, y - .6f, 4.65f}, {x + .16f, y + .6f, 4.65f}, ts, {1, 0, 0}, 9);
     if (CR && !g_natAptOn && plat_gpu3d() && customLogoHas(C.L[(size_t)C.me].ab)) CRESTS.push_back({{x + .17f, y, 5.3f}, {0, 1, 0}, {0, 0, 1}, {1, 0, 0}, .3f, C.L[(size_t)C.me].ab});
     else if (CR) if (const auto *LG = customLogoTris(C.L[(size_t)C.me].ab, 32, true)) { float R = .3f;   // (your own logo)
-      for (auto &e : *LG) for (int k = 0; k < 3; k++) { P3 q = {x + .17f, y + e.x[k] * R, 5.3f + e.y[k] * R}; vtxC(q, e.c[k], litAt(e.c[k], q, {1, 0, 0}).pack()); } }
+      for (auto &e : *LG) for (int k = 0; k < 3; k++) { P3 q = {x + .17f, y + e.x[k] * R, 5.3f + e.y[k] * R}; vtx(q, litAt(e.c[k], q, {1, 0, 0}).pack()); } }
     if (CR && !customLogoHas(C.L[(size_t)C.me].ab)) { Col EC[ECN]; emblemCols(C.L[(size_t)C.me].ab, tc, ts, EC); const auto &tr = emblemTris(C.L[(size_t)C.me].ab); double n = (double)tr.size(); int i = 0; float R = .3f;   // its emblem on the chest
-      for (auto &e : tr) { float dx = .16f + .015f * (float)(i / n); for (int k = 0; k < 3; k++) { P3 q = {x + dx, y + e.x[k] * R, 5.3f + e.y[k] * R}; vtxC(q, EC[e.c], litAt(EC[e.c], q, {1, 0, 0}).pack()); } i++; } } }
+      for (auto &e : tr) { float dx = .16f + .015f * (float)(i / n); for (int k = 0; k < 3; k++) { P3 q = {x + dx, y + e.x[k] * R, 5.3f + e.y[k] * R}; vtx(q, litAt(EC[e.c], q, {1, 0, 0}).pack()); } i++; } } }
   // your number, retired, hanging from the ceiling in your team's colours
   { float bx = (x0 + x1) / 2, by = 10.2f, bw = 2.2f; box(bx - bw, by - .2f, 5.2f, bx + bw, by + .2f, 8.6f, tc); box(bx - bw, by - .22f, 5.5f, bx + bw, by + .22f, 5.75f, ts); box(bx - bw, by - .22f, 8.1f, bx + bw, by + .22f, 8.3f, ts);   // (thick enough that each face hides the other's number)
     for (float x : {bx - bw + .3f, bx + bw - .3f}) box(x - .02f, by - .02f, 8.6f, x + .02f, by + .02f, CEIL, HX("#555"));
@@ -669,57 +666,34 @@ static void caveGeo() {
     else { box(x1 - 1.0f, y1 - 9.5f, 0, x1 - .1f, y1 - 8.0f, 1.8f, HX("#1d1d20")); } }
   HOT.push_back({APT_SLOT + HS_CAVE, {gx, y1 - 6.0f, 2.0f}, 7.5f});
 }
-// how much of each bulb reaches each vertex (Godot lights it per pixel: nat_apt.gd): the walls - each piece of them,
-// the lintels over the doorways included - in the way or not. (The doors themselves don't count: shut, light still
-// comes under and round them, near enough.)
-static bool occluded(P3 a, P3 b) {
-  P3 d = b - a;
-  for (const OBox &o : OCC) { float t0 = .002f, t1 = .985f; bool hit = true;
-    const float lo[3] = {o.x0 + .012f, o.y0 + .012f, o.z0 + .012f}, hi[3] = {o.x1 - .012f, o.y1 - .012f, o.z1 - .012f}, pa[3] = {a.x, a.y, a.z}, pd[3] = {d.x, d.y, d.z};
-    for (int k = 0; k < 3 && hit; k++) { if (std::fabs(pd[k]) < 1e-7f) { if (pa[k] <= lo[k] || pa[k] >= hi[k]) hit = false; continue; }
-      float u = (lo[k] - pa[k]) / pd[k], v = (hi[k] - pa[k]) / pd[k]; if (u > v) std::swap(u, v); t0 = std::max(t0, u); t1 = std::min(t1, v); if (t0 >= t1) hit = false; }
-    if (hit) return true; }
-  return false;
+// the apartment for Godot (scripts/apt): what's in it and how big it is, as words (the walls, windows, floors, ceilings,
+// holes and switches have written themselves down as they were built)
+static std::string roomPaint(int r) {
+  static const char *ORIG[HOME_NR] = {"#a29a86", "#b2a98d", "#8e8e99", "#9b9a88"}, *PAL[4] = {"", "#e9e5db", "#a3b79e", "#3a4966"};
+  if (r == ROOM_BATH) return hx6(HOME.sel[HS_BPAINT] ? K(HS_BPAINT, "#ecebe6") : HX(HOME.lvl == 0 ? "#c9c7b2" : HOME.lvl == 1 ? "#dfe6e4" : "#e9e4da"));
+  if (r == ROOM_CAVE) return hx6(HOME.sel[HS_CPAINT] ? K(HS_CPAINT, "#45484d") : HX("#34373d"));
+  if (r < 0 || r >= HOME_NR) return ORIG[0];
+  int v = HOME.sel[HS_PAINT + r]; return hx6(v ? K(HS_PAINT + r, PAL[v]) : HX(ORIG[r]));
 }
-static void aptVis(std::vector<NatAV> &v) {
-  for (size_t i = 0; i < v.size(); i++) { NatAV &a = v[i];
-    P3 p = {a.p[0] + a.n[0] * .06f, a.p[1] + a.n[1] * .06f, a.p[2] + a.n[2] * .06f};
-    for (int l = 0; l < s_nlamp; l++) { P3 L = {s_lamp[l][0], s_lamp[l][1], s_lamp[l][2]}; P3 d = L - p; float d2 = dot3(d, d);
-      if (d2 > 34 * 34) { a.vis[l] = 0; continue; }
-      int n = 0; static const float OF[4][2] = {{.3f, 0}, {-.3f, 0}, {0, .3f}, {0, -.3f}};   // (four points round the bulb: soft edges)
-      for (auto &o : OF) if (!occluded(p, L + P3{o[0], o[1], 0})) n++;
-      a.vis[l] = (uint8_t)(n * 255 / 4); } }
-}
-// the floor plan, 4 texels a foot (RGBA8): its shade - near a wall (R), or a wall or anything standing on the floor
-// (G) a little darker, under furniture darker still (the corners and the contact shadows Godot puts on the floors, the
-// walls' feet, the ceiling) - and how tall what stands there is (B)
-static std::shared_ptr<const std::vector<uint8_t>> s_ao; static int s_aoW = 0, s_aoH = 0;
-static void aptAO() {
-  const int PF = 4; s_aoW = (int)std::ceil(AX * PF); s_aoH = (int)std::ceil(AY * PF); std::vector<uint8_t> m((size_t)s_aoW * s_aoH * 2);
-  for (int j = 0; j < s_aoH; j++) for (int i = 0; i < s_aoW; i++) { float x = (i + .5f) / PF, y = (j + .5f) / PF, kw = 1, kf = 1;
-    for (const Rc &r : COL) { float dx = std::max({r.x0 - x, 0.f, x - r.x1}), dy = std::max({r.y0 - y, 0.f, y - r.y1}), d = std::sqrt(dx * dx + dy * dy);
-      if (r.wall) { float t = std::min(1.f, d / 1.6f); kw *= .62f + .38f * t * t * (3 - 2 * t); }
-      else { float t = std::min(1.f, d / 1.1f); float k = d <= 0 ? .5f : .7f + .3f * t * t * (3 - 2 * t); kf *= k; } }
-    float ow = std::min(1.f, std::max(0.f, x < WT || y < WT || x > AX - WT || y > AY - WT ? .62f : 1.f)); kw = std::min(kw, ow);
-    size_t o = ((size_t)j * s_aoW + i) * 2; m[o] = (uint8_t)(std::max(0.f, std::min(1.f, kw)) * 255); m[o + 1] = (uint8_t)(std::max(0.f, std::min(1.f, kw * kf)) * 255); }
-  // B: how tall what stands there is (of the ceiling's height; the walls full): what Godot casts the sun's and the bulbs'
-  // shadows from (a heightfield: marched toward the light). From the mesh: every triangle's footprint, a hair inside it
-  std::vector<float> hm((size_t)s_aoW * s_aoH, 0.f);
-  for (size_t t = 0; t + 2 < NAG.size(); t += 3) { const NatAV &a = NAG[t], &b = NAG[t + 1], &c = NAG[t + 2];
-    if (a.glow || a.mat == AM_BULB || a.mat == AM_CEIL) continue;
-    float zt = std::max({a.p[2], b.p[2], c.p[2]}); if (zt < .08f || std::min({a.p[2], b.p[2], c.p[2]}) > CEIL - .1f) continue;
-    P3 A = {a.p[0], a.p[1], a.p[2]}, B = {b.p[0], b.p[1], b.p[2]}, Cc = {c.p[0], c.p[1], c.p[2]}, G = (A + B + Cc) * (1 / 3.f);
-    A = A + (G - A) * .02f; B = B + (G - B) * .02f; Cc = Cc + (G - Cc) * .02f;
-    float la = std::sqrt(dot3(B - A, B - A)), lb = std::sqrt(dot3(Cc - A, Cc - A)); int nu = std::max(1, (int)(la / .12f)), nv = std::max(1, (int)(lb / .12f));
-    for (int u = 0; u <= nu; u++) for (int v = 0; v <= nv - u * nv / std::max(1, nu); v++) { float fu = (float)u / nu, fv = (float)v / nv; if (fu + fv > 1) continue;
-      P3 q = A + (B - A) * fu + (Cc - A) * fv; int ix = (int)std::floor(q.x * PF), iy = (int)std::floor(q.y * PF); if (ix < 0 || iy < 0 || ix >= s_aoW || iy >= s_aoH) continue;
-      float &h = hm[(size_t)iy * s_aoW + ix]; h = std::max(h, std::min(zt, CEIL)); } }
-  std::vector<uint8_t> o((size_t)s_aoW * s_aoH * 4);
-  for (size_t k = 0; k < hm.size(); k++) { o[k * 4] = m[k * 2]; o[k * 4 + 1] = m[k * 2 + 1]; o[k * 4 + 2] = (uint8_t)std::min(255.f, hm[k] / CEIL * 255 + .5f); o[k * 4 + 3] = 255; }
-  s_ao = std::make_shared<const std::vector<uint8_t>>(std::move(o));
+struct HDoor; static void hdoorsJ(J &o);
+static void aptLayout(J &o, int L, float DX, float DY, float dy0, float EX, float KB, float OX, float OY, const std::vector<Lamp> &bulbs) {
+  static const int LGRP[9] = {0, 1, 2, 3, 0, 4, 5, 5, 5};
+  o["lvl"] = L; J d = J::obj(); d["KX"] = KX; d["AX"] = AX; d["LY"] = LY; d["KY"] = KY; d["AY"] = AY; d["BY"] = BY; d["CEIL"] = CEIL; d["WT"] = WT; d["DX"] = DX; d["DY"] = DY; d["dy0"] = dy0;
+  d["EX"] = EX; d["KB"] = KB; d["OX"] = OX; d["OY"] = OY; d["entTop"] = entTop; d["tableTop"] = g_tableTop; o["dim"] = d;
+  J pt = J::arr(); for (int r = 0; r < 6; r++) pt.push(roomPaint(r)); o["paint"] = pt;
+  J fx = J::arr(); for (int r = 0; r < HOME_NR; r++) fx.push(HOME.sel[HS_WALL + r] != 0); o["fixed"] = fx;
+  J se = J::arr(), co = J::arr(); for (int k = 0; k < HOME_NS; k++) { se.push(HOME.sel[k]); const auto &v = homeSwatches(k, HOME.sel[k]); int c = HOME.col[k]; co.push(std::string(c >= 0 && c < (int)v.size() ? v[(size_t)c].c : "")); }
+  o["sel"] = se; o["col"] = co; o["junk"] = HOME.junk;
+  J ct = J::arr(); for (int k = 0; k < HOME_NCTR; k++) ct.push(HOME.ctr[k]); o["ctr"] = ct;
+  J cc = J::arr(); for (int k = 0; k < 16; k++) { int c = HOME.ctrCol[k]; cc.push(std::string(c >= 0 && c < (int)ctrSwatches().size() ? ctrSwatches()[(size_t)c].c : "")); } o["ctrCol"] = cc;
+  o["titles"] = CR ? C.titles : 0; o["calder"] = CR ? C.calder : 0;
+  J tm = J::obj(); if (CR) { tm["c0"] = teamCol(C.me); tm["c1"] = teamStr(C.me); tm["ab"] = C.L[(size_t)C.me].ab; tm["num"] = C.num; tm["nm"] = C.L[(size_t)C.me].n; } o["team"] = tm;
+  for (size_t i = 0; i < bulbs.size(); i++) o["bulbs"].push(jnums({bulbs[i].p.x, bulbs[i].p.y, bulbs[i].p.z, bulbs[i].k, (double)LGRP[std::min<size_t>(i, 8)]}));
+  hdoorsJ(o);
 }
 static void build() {
-  AG.clear(); COL.clear(); HOT.clear(); LAMPS.clear(); CRESTS.clear(); sd = 7; NAG.clear(); OCC.clear(); g_mat = AM_PLAIN; s_nwin = 0;
+  AG.clear(); COL.clear(); HOT.clear(); LAMPS.clear(); CRESTS.clear(); sd = 7;
+  J lay = J::obj(); if (g_natAptOn) { LAY = &lay; for (const char *k : {"walls", "wins", "floors", "ceils", "holes", "bulbs", "switches"}) lay[k] = J::arr(); }
   const int L = HOME.lvl; KX = L == 2 ? 44.f : L ? 40.f : 34.f; AX = L == 2 ? 58.f : KX; LY = L == 2 ? 20.f : L ? 18.f : 14.f; KY = L == 2 ? 16.f : L ? 14.f : 12.f; AY = LY + 12; BY = AY - 7;
   const float DX = KX - 34, DY = LY - 14, DK = KY - 12, dy0 = LY + 1.0f;
   HD[0].hx = 14; HD[1].hx = 20; HD[0].hy = HD[1].hy = dy0 + .12f; HD[2].hx = 19.4f; HD[2].hy = BY;
@@ -727,14 +701,14 @@ static void build() {
   if (L == 2) { LAMPS.push_back({{(KX + AX) / 2, 5, 8.4f}, .4f}); LAMPS.push_back({{(KX + AX) / 2, 15, 8.4f}, .45f}); LAMPS.push_back({{(KX + AX) / 2, 26, 8.4f}, .3f}); }
   static const int LGRP[9] = {0, 1, 2, 3, 0, 4, 5, 5, 5};   // each bulb's switch
   std::vector<Lamp> bulbs = LAMPS; std::vector<bool> bulbOn; { std::vector<Lamp> on; for (size_t i = 0; i < LAMPS.size(); i++) { bool o = LIT[LGRP[std::min<size_t>(i, 8)]]; bulbOn.push_back(o); if (o) on.push_back(LAMPS[i]); } LAMPS = on; }
-  s_nlamp = 0; for (size_t i = 0; i < bulbs.size() && i < 12; i++) { float *q = s_lamp[s_nlamp++]; q[0] = bulbs[i].p.x; q[1] = bulbs[i].p.y; q[2] = bulbs[i].p.z; q[3] = bulbs[i].k; q[4] = (float)LGRP[std::min<size_t>(i, 8)]; q[5] = bulbOn[i] ? 1.f : 0.f; }
   // floors, room by room
   floorRect(0, 0, 18, LY, HOME.sel[HS_FLOOR], false, HS_FLOOR); floorRect(18, KY, 20, LY, HOME.sel[HS_FLOOR], false, HS_FLOOR); floorRect(14, LY, 20, BY, HOME.sel[HS_FLOOR], false, HS_FLOOR);
   floorRect(18, 0, KX, KY, HOME.sel[HS_FLOOR + 1], true, HS_FLOOR + 1); floorRect(0, LY, 14, AY, HOME.sel[HS_FLOOR + 2], false, HS_FLOOR + 2); floorRect(20, KY, KX, AY, HOME.sel[HS_FLOOR + 3], false, HS_FLOOR + 3);
   if (L == 2) floorRect(KX, 0, AX, AY, 2);
   // the ceiling: flat, room by room (each as lit as its switch says), water-stained (less so up in the penthouse)
-  { MatG mg(AM_CEIL); struct CR4 { float x0, y0, x1, y1; int g; }; std::vector<CR4> cs = {{0, 0, 18, LY, 0}, {18, KY, 20, LY, 0}, {14, LY, 20, BY, 0}, {18, 0, KX, KY, 1}, {0, LY, 14, AY, 2}, {20, KY, KX, AY, 3}, {14, BY, 20, AY, 4}};
+  { struct CR4 { float x0, y0, x1, y1; int g; }; std::vector<CR4> cs = {{0, 0, 18, LY, 0}, {18, KY, 20, LY, 0}, {14, LY, 20, BY, 0}, {18, 0, KX, KY, 1}, {0, LY, 14, AY, 2}, {20, KY, KX, AY, 3}, {14, BY, 20, AY, 4}};
     if (L == 2) cs.push_back({KX, 0, AX, AY, 5});
+    if (LAY) for (auto &c : cs) { J q = J::obj(); q["r"] = jnums({c.x0, c.y0, c.x1, c.y1}); q["g"] = c.g; (*LAY)["ceils"].push(q); }
     for (auto &c : cs) { FLATK = LIT[c.g] ? .9f : .55f; quad({c.x0, c.y1, CEIL}, {c.x1, c.y1, CEIL}, {c.x1, c.y0, CEIL}, {c.x0, c.y0, CEIL}, HX("#e3ddd0"), {0, 0, -1}, 9); FLATK = -1; } }
   for (int i = 0; i < (L == 2 ? 2 : 7); i++) { float x = 2 + frand() * (KX - 4), y = 2 + frand() * (AY - 4), r = .6f + frand() * 1.4f; blob(x, y, CEIL - .02f, r, 0, vary(HX("#a3957a"), .1f), {0, 0, -1}); }
   // walls: the outside, then the rooms (wall() paints each face for the room it faces)
@@ -759,9 +733,10 @@ static void build() {
     {{KX - .27f, KY + 1.5f, 4.0f}, {-1, 0, 0}}, {{25.0f + DX, AY - .27f, 1.0f}, {0, -1, 0}}, {{20.27f, AY - 2.0f, 3.0f}, {1, 0, 0}}};
   for (auto &w : wp) { P3 q = w.p + w.n * .6f; int r = homeRoomAt(q.x, q.y); if (r >= HOME_NR || HOME.sel[HS_WALL + r]) continue;
     if (w.p.x > 19.9f && w.p.x < 20.5f && w.p.y < KY) continue;   // (no wall there: the kitchen is open)
+    if (LAY) { J h = J::obj(); h["p"] = jnums({w.p.x, w.p.y, w.p.z}); h["n"] = jnums({w.n.x, w.n.y, w.n.z}); h["room"] = r; (*LAY)["holes"].push(h); }
     P3 u = std::fabs(w.n.x) > .5f ? P3{0, 1, 0} : P3{1, 0, 0}; float k = wallK(w.p, w.n); Col pc = wallPaint(w.p, w.n);
     auto fan = [&](P3 c, float r, float jag, Col col, float lift, int nseg) {   // an irregular flat shape on the wall
-      P3 o = c + w.n * lift; g_curN = w.n; g_base = col; g_baseOn = true; uint32_t cc = Col(std::min(255.f, col.r * k), std::min(255.f, col.g * k), std::min(255.f, col.b * k), 1).pack(); float rr[24];
+      P3 o = c + w.n * lift; g_curN = w.n; uint32_t cc = Col(std::min(255.f, col.r * k), std::min(255.f, col.g * k), std::min(255.f, col.b * k), 1).pack(); float rr[24];
       for (int i = 0; i < nseg; i++) rr[i] = r * (1 - jag + jag * 2 * frand());
       for (int i = 0; i < nseg; i++) { float a0 = i * 6.2832f / nseg, a1 = (i + 1) * 6.2832f / nseg; vtx(o, cc); vtx(o + u * (std::cos(a0) * rr[i]) + P3{0, 0, std::sin(a0) * rr[i] * .85f}, cc); vtx(o + u * (std::cos(a1) * rr[(i + 1) % nseg]) + P3{0, 0, std::sin(a1) * rr[(i + 1) % nseg] * .85f}, cc); } };
     fan(w.p, .62f, .35f, shade(pc, .18), .012f, 18);                // paint flaking off around it (lighter, chalky)
@@ -769,17 +744,16 @@ static void build() {
     fan(w.p, .27f, .45f, HX("#2a2620"), .028f, 14);                 // the hole itself
     fan(w.p + P3{0, 0, .05f}, .14f, .4f, HX("#14110e"), .032f, 10);
     // a crack wandering off it: a thin jagged line
-    { P3 c = w.p; float ang = frand() * 6.2832f; uint32_t cc = Col(60 * k, 52 * k, 42 * k, 1).pack(); g_curN = w.n; g_base = Col(60, 52, 42, 1); g_baseOn = true;
+    { P3 c = w.p; float ang = frand() * 6.2832f; uint32_t cc = Col(60 * k, 52 * k, 42 * k, 1).pack(); g_curN = w.n;
       for (int s = 0; s < 7; s++) { ang += (frand() - .5f) * 1.2f; P3 dir = u * std::cos(ang) + P3{0, 0, std::sin(ang)}, side = u * -std::sin(ang) + P3{0, 0, std::cos(ang)}; float L = .22f + frand() * .18f, t = .018f - s * .002f;
         P3 a = c + dir * (s == 0 ? .3f : 0) + w.n * .02f, b = a + dir * L; vtx(a - side * t, cc); vtx(b - side * t * .7f, cc); vtx(b + side * t * .7f, cc); vtx(a - side * t, cc); vtx(b + side * t * .7f, cc); vtx(a + side * t, cc); c = b - w.n * .02f; } } }
   for (int i = 0; i < 9; i++) { float y = .27f, x = 1 + frand() * 32, z = 1 + frand() * 6; if ((x > 1 && x < 6.2f) || (x > 7 && x < 16) || (x > 23 && x < 30)) z = std::min(z, 2.6f); if (x > 1 && x < 6.2f) continue;
     int r = homeRoomAt(x, 1); if (r >= HOME_NR || HOME.sel[HS_WALL + r]) continue;   // scuffs: soft irregular smudges
-    float k = wallK({x, y, z}, {0, 1, 0}); Col sc = shade(wallPaint({x, y, z}, {0, 1, 0}), -.18); uint32_t cc = Col(sc.r * k, sc.g * k, sc.b * k, 1).pack(); g_curN = {0, 1, 0}; g_base = sc; g_baseOn = true; float L = .5f + frand(), hgt = .05f + frand() * .06f;
+    float k = wallK({x, y, z}, {0, 1, 0}); Col sc = shade(wallPaint({x, y, z}, {0, 1, 0}), -.18); uint32_t cc = Col(sc.r * k, sc.g * k, sc.b * k, 1).pack(); g_curN = {0, 1, 0}; float L = .5f + frand(), hgt = .05f + frand() * .06f;
     for (int s = 0; s < 6; s++) { float x0 = x + L * s / 6, x1 = x + L * (s + 1) / 6, h0 = hgt * std::sin(3.1416f * s / 6) + .01f, h1 = hgt * std::sin(3.1416f * (s + 1) / 6) + .01f;
       vtx({x0, y + .01f, z - h0}, cc); vtx({x1, y + .01f, z - h1}, cc); vtx({x1, y + .01f, z + h1}, cc); vtx({x0, y + .01f, z - h0}, cc); vtx({x1, y + .01f, z + h1}, cc); vtx({x0, y + .01f, z + h0}, cc); } }
-  g_baseOn = false;
   // the front door (and its jersey)
-  { MatG m2(AM_WOOD); box(2.05f, -.12f, 0, 4.95f, .12f, 7.15f, HX("#6b4a33"), 3, 0); } box(4.4f, .14f, 3.3f, 4.6f, .24f, 3.5f, HX("#c8a640")); box(3.3f, -.2f, 5.4f, 3.7f, -.14f, 5.6f, HX("#222"));
+  box(2.05f, -.12f, 0, 4.95f, .12f, 7.15f, HX("#6b4a33"), 3, 0); box(4.4f, .14f, 3.3f, 4.6f, .24f, 3.5f, HX("#c8a640")); box(3.3f, -.2f, 5.4f, 3.7f, -.14f, 5.6f, HX("#222"));
   jersey();
   solid(2, -.2f, 5, .3f); HOT.push_back({APT_DOOR, {3.5f, .2f, 3.6f}, 4.5f});
   blob(3.5f, 1.2f, .035f, 1.1f, 0, HX("#5a4a3c"));   // the doormat
@@ -788,16 +762,15 @@ static void build() {
     box(fx - WT - .05f, dy0 - .25f, 7.0f, fx + WT + .05f, dy0 + 3.25f, 7.45f, tr, 9, 0); }
   { Col tr = HX("#d7d0bd"); box(16.35f, BY - WT - .05f, 0, 16.7f, BY + WT + .05f, 7.45f, tr, 9); box(19.45f, BY - WT - .05f, 0, 19.8f, BY + WT + .05f, 7.45f, tr, 9); box(16.35f, BY - WT - .05f, 7.0f, 19.8f, BY + WT + .05f, 7.45f, tr, 9, 0); }
   // bare bulbs
-  for (size_t i = 0; i < bulbs.size(); i++) { const Lamp &Lm = bulbs[i]; box(Lm.p.x - .04f, Lm.p.y - .04f, Lm.p.z + .2f, Lm.p.x + .04f, Lm.p.y + .04f, CEIL, HX("#333")); if (g_natAptOn) { MatG m2(AM_BULB); g_grpOv = LGRP[std::min<size_t>(i, 8)]; cyl(Lm.p.x, Lm.p.y, Lm.p.z - .1f, Lm.p.z + .2f, .18f, .12f, HX("#fff2c2"), 8, true, false); g_grpOv = -1; }
-    else cyl(Lm.p.x, Lm.p.y, Lm.p.z - .1f, Lm.p.z + .2f, .18f, .12f, bulbOn[i] ? HX("#fff2c2") : HX("#8a877c"), 8, true, bulbOn[i]); }
+  for (size_t i = 0; i < bulbs.size(); i++) { const Lamp &Lm = bulbs[i]; box(Lm.p.x - .04f, Lm.p.y - .04f, Lm.p.z + .2f, Lm.p.x + .04f, Lm.p.y + .04f, CEIL, HX("#333")); cyl(Lm.p.x, Lm.p.y, Lm.p.z - .1f, Lm.p.z + .2f, .18f, .12f, bulbOn[i] ? HX("#fff2c2") : HX("#8a877c"), 8, true, bulbOn[i]); }
   // the light switches: a plate by each room's door (X flips it)
   { struct SW { int g; P3 p, n; }; std::vector<SW> sw = {{0, {5.7f, WT, 4.1f}, {0, 1, 0}}, {1, {29.6f + DX * .5f, KY - WT, 4.1f}, {0, -1, 0}}, {2, {14 - WT, dy0 + 3.7f, 4.1f}, {-1, 0, 0}},
       {3, {20 + WT, dy0 + 3.7f, 4.1f}, {1, 0, 0}}, {4, {15.9f, BY + WT, 4.1f}, {0, 1, 0}}};
     if (L == 2) sw.push_back({5, {KX + WT, KY + 8.7f, 4.1f}, {1, 0, 0}});
     for (auto &s : sw) { P3 u = std::fabs(s.n.x) > .5f ? P3{0, 1, 0} : P3{1, 0, 0}, o = s.p + s.n * .03f;
+      if (LAY) { J q = J::obj(); q["g"] = s.g; q["p"] = jnums({s.p.x, s.p.y, s.p.z}); q["n"] = jnums({s.n.x, s.n.y, s.n.z}); (*LAY)["switches"].push(q); }
       patch(o, u * .14f, {0, 0, .22f}, HX("#f1ede4"), s.n); bool on = LIT[s.g];
-      if (g_natAptOn) { MatG m2(AM_NUB); g_grpOv = s.g; patch(o + s.n * .02f, u * .04f, {0, 0, .07f}, HX("#ffffff"), s.n); g_grpOv = -1; }
-      else { P3 t = o + s.n * .02f + P3{0, 0, on ? .05f : -.05f}; patch(t, u * .04f, {0, 0, .07f}, on ? HX("#ffffff") : HX("#cfcac0"), s.n); }
+      { P3 t = o + s.n * .02f + P3{0, 0, on ? .05f : -.05f}; patch(t, u * .04f, {0, 0, .07f}, on ? HX("#ffffff") : HX("#cfcac0"), s.n); }
       HOT.push_back({APT_LIGHT + s.g, s.p + s.n * .1f, 4.5f}); } }
   // ---- living room: the TV wall, the couch, a coffee table, the shelf, the radio, the mess
   entGeo(HOME.sel[HS_ENT]); HOT.push_back({APT_SLOT + HS_ENT, {1.5f, 7, entTop - .3f}, 7.5f});
@@ -816,31 +789,31 @@ static void build() {
   shelfGeo();
   if (!(HOME.junk & 2)) { box(16.4f, .5f, 0, 17.6f, 1.6f, 1.5f, HX("#24302a")); box(17.0f, 1.8f, 0, 17.9f, 2.9f, 1.3f, HX("#2a352e")); solid(16.3f, .4f, 18, 3); HOT.push_back({APT_JUNK + 1, {17.2f, 1.7f, 1.2f}, 8}); }   // trash bags by the kitchen
   if (!(HOME.junk & 1)) { box(14.5f, LY - 2.5f, 0, 16.3f, LY - .6f, 1.6f, HX("#a07a4a")); box(14.8f, LY - 2.2f, 1.6f, 15.9f, LY - .9f, 2.6f, HX("#93703f")); solid(14.4f, LY - 2.6f, 16.4f, LY - .5f); HOT.push_back({APT_JUNK + 0, {15.4f, LY - 1.6f, 1.8f}, 8}); }   // moving boxes
-  g_mat = AM_WOOD;
+  
   // ---- kitchen: base cabinets and counters along the east and back walls, upper cabinets, fridge, stove, sink, table
   Col cab = L == 2 ? HX("#3d4a5a") : HX("#8d7a5a"), ct = L == 2 ? HX("#e9e6df") : HX("#8a8478"); const float EX = 31.5f + DX, KB = KY - .25f;
-  box(EX, 1.0f, 0, KX - .25f, KB, 3.0f, cab); { MatG m2(AM_STONE); box(EX - .15f, .9f, 3.0f, KX - .25f, KB, 3.15f, ct, 3, 0); } solid(EX - .1f, .9f, KX, KY);
-  box(22.6f, KB - 2.25f, 0, EX, KB, 3.0f, cab); { MatG m2(AM_STONE); box(22.5f, KB - 2.4f, 3.0f, EX, KB, 3.15f, ct, 3, 0); } solid(22.5f, KB - 2.45f, EX, KY);
+  box(EX, 1.0f, 0, KX - .25f, KB, 3.0f, cab); box(EX - .15f, .9f, 3.0f, KX - .25f, KB, 3.15f, ct, 3, 0); solid(EX - .1f, .9f, KX, KY);
+  box(22.6f, KB - 2.25f, 0, EX, KB, 3.0f, cab); box(22.5f, KB - 2.4f, 3.0f, EX, KB, 3.15f, ct, 3, 0); solid(22.5f, KB - 2.45f, EX, KY);
   for (int i = 0; i < 6; i++) { float y = 1.2f + i * 1.75f; if (y + 1.6f < KB - .1f) box(EX - .05f, y, .3f, EX + .02f, y + 1.6f, 2.7f, vary(L == 2 ? HX("#4a5868") : HX("#9a8664"), .05f)); }
   for (float x = 22.8f; x + 1.6f < EX; x += 1.75f) box(x, KB - 2.3f, .3f, x + 1.6f, KB - 2.23f, 2.7f, vary(L == 2 ? HX("#4a5868") : HX("#9a8664"), .05f));
   box(EX + 1, 1.0f, 5.0f, KX - .25f, KB, 7.6f, cab); box(22.6f, KB - .95f, 5.0f, EX, KB, 7.6f, cab);
   if (L < 2) box(EX + .92f, 1.2f, 5.6f, EX + 1.0f, 1.4f, 6.2f, HX("#a9a9a9"));   // a cabinet door hanging open
-  g_mat = AM_GLOSS; box(20.3f, KB - 2.45f, 0, 22.4f, KB, 6.2f, L == 2 ? HX("#c9ccd0") : HX("#d4d0c2")); box(20.25f, KB - 2.15f, 3.6f, 20.32f, KB - 2.0f, 5.0f, HX("#9a9a9a")); solid(20.2f, KB - 2.55f, 22.5f, KY);   // fridge
-  g_mat = AM_METAL; box(EX, 4.2f, 3.15f, EX + 2.1f, 6.6f, 3.2f, HX("#1d1d1f")); for (int i = 0; i < 4; i++) cyl(EX + .6f + (i % 2) * .9f, 4.8f + (i / 2) * 1.2f, 3.2f, 3.22f, .3f, .3f, HX("#3a3a3a"));
+  box(20.3f, KB - 2.45f, 0, 22.4f, KB, 6.2f, L == 2 ? HX("#c9ccd0") : HX("#d4d0c2")); box(20.25f, KB - 2.15f, 3.6f, 20.32f, KB - 2.0f, 5.0f, HX("#9a9a9a")); solid(20.2f, KB - 2.55f, 22.5f, KY);   // fridge
+  box(EX, 4.2f, 3.15f, EX + 2.1f, 6.6f, 3.2f, HX("#1d1d1f")); for (int i = 0; i < 4; i++) cyl(EX + .6f + (i % 2) * .9f, 4.8f + (i / 2) * 1.2f, 3.2f, 3.22f, .3f, .3f, HX("#3a3a3a"));
   box(EX - .15f, 4.2f, 3.6f, EX, 6.6f, 3.75f, HX("#2a2a2a"));
   box(26.0f, KB - 1.95f, 2.6f, 28.4f, KB - .55f, 3.16f, HX("#5d6166"), 9, 0); cyl(27.2f, KB - .35f, 3.15f, 4.0f, .06f, .05f, HX("#b0b0b0"));
-  g_mat = AM_GLOSS; if (!(HOME.junk & 16)) for (int i = 0; i < 4; i++) cyl(26.6f + i * .35f, KB - 1.45f, 3.16f, 3.4f + i * .05f, .25f, .25f, vary(HX("#d8d8d0"), .1f));   // dishes piled up
+  if (!(HOME.junk & 16)) for (int i = 0; i < 4; i++) cyl(26.6f + i * .35f, KB - 1.45f, 3.16f, 3.4f + i * .05f, .25f, .25f, vary(HX("#d8d8d0"), .1f));   // dishes piled up
   if (!(HOME.junk & 16)) HOT.push_back({APT_JUNK + 4, {27.2f, KB - 1.2f, 3.4f}, 7});
-  g_mat = AM_WOOD; Col tt = HX("#7a6a52"); box(23.0f, 3.0f, 2.4f, 26.5f, 6.0f, 2.55f, tt, 3, 0); for (float x : {23.1f, 26.3f}) for (float y : {3.1f, 5.8f}) box(x, y, 0, x + .1f, y + .1f, 2.4f, tt, 9);
-  g_mat = AM_METAL; for (float y : {2.2f, 6.2f}) { Col ch = HX("#5a5a5e"); bool s = y < 4; box(24.2f, y, 1.5f, 25.4f, y + .9f, 1.6f, ch); box(24.2f, s ? y : y + .8f, 1.6f, 25.4f, s ? y + .1f : y + .9f, 3.3f, ch);   // chairs: seat, back
+  Col tt = HX("#7a6a52"); box(23.0f, 3.0f, 2.4f, 26.5f, 6.0f, 2.55f, tt, 3, 0); for (float x : {23.1f, 26.3f}) for (float y : {3.1f, 5.8f}) box(x, y, 0, x + .1f, y + .1f, 2.4f, tt, 9);
+  for (float y : {2.2f, 6.2f}) { Col ch = HX("#5a5a5e"); bool s = y < 4; box(24.2f, y, 1.5f, 25.4f, y + .9f, 1.6f, ch); box(24.2f, s ? y : y + .8f, 1.6f, 25.4f, s ? y + .1f : y + .9f, 3.3f, ch);   // chairs: seat, back
     for (float lx : {24.25f, 25.27f}) for (float ly : {y + .05f, y + .77f}) box(lx, ly, 0, lx + .08f, ly + .08f, 1.5f, HX("#3d3d40"), 9); }   // and four legs each
   solid(23.0f, 2.2f, 26.5f, 7.1f);
-  g_mat = AM_WOOD;
+  
   // the counter: up to four small appliances, and the spot to look at in build mode
   { const float ys[HOME_NCTR] = {1.8f, 3.3f, 7.6f, 9.3f}; for (int k = 0; k < HOME_NCTR; k++) if (HOME.ctr[k] >= 0 && ys[k] + .8f < KB) ctrItem(HOME.ctr[k], EX + 1.0f, ys[k], 3.15f);
     HOT.push_back({APT_COUNTER, {EX + .9f, 3.0f, 3.4f}, 14}); }
   if (L >= 1) isleGeo(HOME.sel[HS_ISLE]);
-  g_mat = AM_PLAIN;
+  
   // ---- bedroom: the bed, a dresser, clothes
   bedGeo(HOME.sel[HS_BED]);
   box(9.5f, 24.4f + DY, 0, 13.5f, 25.75f + DY, 3.2f, HX("#6e5a44")); box(9.6f, 24.3f + DY, 2.2f, 13.4f, 24.4f + DY, 3.0f, HX("#5a4936")); solid(9.5f, 24.3f + DY, 13.5f, 25.8f + DY);
@@ -862,9 +835,7 @@ static void build() {
   // ---- the penthouse's man cave
   if (L == 2) caveGeo();
   // the GPU keeps it until something changes
-  if (g_natAptOn) { auto t0 = std::chrono::steady_clock::now(); aptVis(NAG); aptAO();
-    if (getenv("CHL_APTT")) fprintf(stderr, "CHL apartment: %d vertices, %d bulbs, %d wall pieces: lit in %.0f ms\n", (int)NAG.size(), s_nlamp, (int)OCC.size(), std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
-    s_geo = std::make_shared<const std::vector<NatAV>>(std::move(NAG)); NAG = {}; }
+  if (LAY) { aptLayout(lay, L, DX, DY, dy0, EX, KB, OX, OY, bulbs); s_lay = std::make_shared<const std::string>(lay.dump()); s_layVer++; LAY = nullptr; }
   aptVer++; aptOk = true;
 }
 
@@ -918,7 +889,7 @@ static void obox(P3 o, P3 u, P3 v, float lu, float lv, float z0, float z1, Col c
   quad(a + z, b + z, cc + z, dd + z, c, {0, 0, 1}, 9);
 }
 static void doorTris() {
-  DY.clear(); NDY.clear(); OUT = &DY;
+  DY.clear(); OUT = &DY;
   for (auto &d : HD) { P3 u = doorDir(d), v = {-u.y, u.x, 0}, h = {d.hx, d.hy, 0};
     obox(h + u * .02f, u, v, DW, DT, 0, DH, HX("#e6dfcf"));
     for (float k : {-1.f, 1.f}) obox(h + u * (DW - .45f) + v * (k * (DT / 2 + .06f)), u, v, .14f, .12f, 3.2f, 3.4f, HX("#b8b8b8"));   // the knobs
@@ -1000,7 +971,6 @@ static void grainTex() {
 bool aptReady() { return aptLoaded; }
 void aptLoad() { if (!aptOk) build(); aptLoaded = true; }
 void aptUnload() {
-  s_geo.reset(); s_doors.reset(); std::vector<NatAV>().swap(NAG); std::vector<NatAV>().swap(NDY);
   plat_draw3d_free((const void *)&AG); std::vector<V3c>().swap(AG); std::vector<Rc>().swap(COL); std::vector<Hot>().swap(HOT); std::vector<T2>().swap(Q); std::vector<V3c>().swap(DY); aptOk = aptLoaded = false; for (auto &d : HD) { d.a = d.tgt = 0; }
 }
 static void clipM(float *m) {
@@ -1020,16 +990,26 @@ static void crestDraw(const float *M) {
 void aptDraw() {
   if (CR && aptOk && jerseyTeam != C.me) aptOk = false;   // traded: a new jersey on the door
   if (!aptLoaded) return; if (!aptOk) build(); camSet();
-  if (g_natAptOn) {   // Godot draws it (nat_apt.gd): hand it what it needs
+  if (g_natAptOn) {   // Godot builds it (scripts/apt): hand it what it needs
     static const char *tv = getenv("CHL_APTVIEW"); if (tv) { double x, y, a, p; if (sscanf(tv, "%lf %lf %lf %lf", &x, &y, &a, &p) == 4) { aptView(x, y, a, p); camSet(); } }   // (tests: a view)
-    doorTris(); NatApt &A = g_natW.apt; A.on = true; A.ver = aptVer; A.geo = s_geo; A.ao = s_ao; A.aoW = s_aoW; A.aoH = s_aoH; A.size[0] = AX; A.size[1] = AY; A.size[2] = CEIL;
-    static float lastA[APT_NHD] = {-1, -1, -1}; bool moved = !s_doors; for (int i = 0; i < APT_NHD; i++) if (std::fabs((float)HD[i].a - lastA[i]) > 1e-4f) { moved = true; lastA[i] = (float)HD[i].a; }
-    if (moved) { aptVis(NDY); s_doors = std::make_shared<const std::vector<NatAV>>(NDY); s_dver++; }
-    A.doors = s_doors; A.dver = s_dver; clipM(A.M);
+    static const char *th = getenv("CHL_APTHOME"); static bool thDone = false;   // (tests: "lvl|sel,sel,...|junk|col,col,...|ctr,ctr,ctr,ctr|titles,calder" - the place as you'd have it)
+    if (th && !thDone) { thDone = true; std::vector<std::string> f; { std::string t = th; size_t a = 0; for (;;) { size_t b = t.find('|', a); f.push_back(t.substr(a, b == std::string::npos ? b : b - a)); if (b == std::string::npos) break; a = b + 1; } }
+      auto ints = [](const std::string &t) { std::vector<int> v; const char *c = t.c_str(); while (*c) { char *e; long n = strtol(c, &e, 10); if (e == c) { c++; continue; } v.push_back((int)n); c = e; } return v; };
+      if (f.size() > 0) { HOME.lvl = std::max(0, std::min(2, atoi(f[0].c_str()))); HOME.lvlOwn |= 1 << HOME.lvl; }
+      if (f.size() > 1) { auto v = ints(f[1]); for (size_t i = 0; i < v.size() && i < (size_t)HOME_NS; i++) { HOME.sel[i] = v[i]; HOME.own[i] |= 1 << v[i]; } }
+      if (f.size() > 2) HOME.junk = atoi(f[2].c_str());
+      if (f.size() > 3) { auto v = ints(f[3]); for (size_t i = 0; i < v.size() && i < (size_t)HOME_NS; i++) HOME.col[i] = v[i]; }
+      if (f.size() > 4) { auto v = ints(f[4]); for (size_t i = 0; i < v.size() && i < (size_t)HOME_NCTR; i++) HOME.ctr[i] = v[i]; }
+      if (f.size() > 5 && CR) { auto v = ints(f[5]); if (v.size() > 0) C.titles = v[0]; if (v.size() > 1) C.calder = v[1]; }
+      build(); }
+    NatApt &A = g_natW.apt; A.on = true; A.layVer = s_layVer; A.lay = s_lay;
+    if (CR) { std::string k = C.L[(size_t)C.me].ab + "|" + teamCol(C.me) + "|" + teamStr(C.me) + (customLogoHas(C.L[(size_t)C.me].ab) ? "|L" : "");   // (your crest: made again when you're traded, or change it)
+      if (k != s_crestKey || !s_crest) { s_crestKey = k; s_crest = teamCrestPx(C.L[(size_t)C.me].ab, hex(teamCol(C.me)), hex(teamStr(C.me)), hex(teamCol(C.me))); s_crestVer++; } }
+    A.crest = s_crest; A.crestVer = s_crestVer;
     A.eye[0] = AC.e.x; A.eye[1] = AC.e.y; A.eye[2] = AC.e.z; A.fwd[0] = AC.f.x; A.fwd[1] = AC.f.y; A.fwd[2] = AC.f.z;
-    A.nlamp = s_nlamp; std::memcpy(A.lamp, s_lamp, sizeof s_lamp); A.nwin = s_nwin; std::memcpy(A.win, s_win, sizeof s_win); A.lit = 0; for (int i = 0; i < APT_NLIGHT; i++) if (LIT[i]) A.lit |= 1 << i;
-    for (int i = 0; i < A.nlamp; i++) A.lamp[i][5] = LIT[(int)A.lamp[i][4]] ? 1.f : 0.f;
-    A.build = aptBuild; A.sit = Me.sit;
+    A.lit = 0; for (int i = 0; i < APT_NLIGHT; i++) if (LIT[i]) A.lit |= 1 << i;
+    for (int i = 0; i < APT_NHD; i++) A.door[i] = (float)HD[i].a;
+    A.build = aptBuild; A.sit = Me.sit; A.look = aptLook();
     ctx.flush(); if (g_guiFront) g_guiFront();   // (what the game draws over it from here on: in front of it; what it drew before, behind)
     return; }
   ctx.fill("#1a1712"); ctx.fillRect(0, 0, W, H); ctx.flush();
