@@ -36,6 +36,7 @@ var _lights := []                 # [OmniLight3D, group, full energy]
 var _xl := []                     # (the pieces' own lights: the same)
 var _fnt: Font
 var _expo := -1.0                 # (how much light: your eyes on the room you're in)
+var _room_k := PackedFloat32Array()   # (each room's: from how bright it's painted)
 var _lit := PackedFloat32Array([1, 1, 1, 1, 1, 1])
 var _sun: DirectionalLight3D
 var _env: Environment
@@ -131,9 +132,8 @@ func frame(a: PackedFloat32Array, dt: float) -> bool:
 		mats.set_on(g, _lit[g])
 	# your eyes getting used to the room: a white room needs less light than a dingy one (there's no tonemapping to
 	# catch it), so everything's light is scaled by how bright the walls of the room you're in are painted
-	var rr := room_at(ge.x, ge.y); var pc := Color(L.paint[rr]) if rr < (L.paint as Array).size() else Color(0.6, 0.6, 0.6)
-	var lum := 0.2126 * pow(pc.r, 2.2) + 0.7152 * pow(pc.g, 2.2) + 0.0722 * pow(pc.b, 2.2)
-	var want_k := clampf(0.36 / maxf(lum, 0.05), 0.5, 1.2)
+	var rr := room_at(ge.x, ge.y)
+	var want_k: float = _room_k[rr] if rr < _room_k.size() else 1.0
 	_expo = want_k if _expo < 0.0 or dt <= 0.0 else lerpf(_expo, want_k, 1.0 - exp(-dt * 1.8))
 	for l in _lights:
 		var ol: OmniLight3D = l[0]; ol.light_energy = l[2] * _lit[l[1]] * _expo; ol.visible = _lit[l[1]] > 0.004
@@ -221,6 +221,10 @@ func _rebuild() -> void:
 		for p in parts: _commit(root, p)
 		_pieces[n] = [w[0], root]
 	_hl_index()
+	_room_k.clear()
+	for c in L.paint:
+		var pc := Color(c); var lum := 0.2126 * pow(pc.r, 2.2) + 0.7152 * pow(pc.g, 2.2) + 0.0722 * pow(pc.b, 2.2)
+		_room_k.append(clampf(0.36 / maxf(lum, 0.05), 0.5, 1.2))
 	_lights_build()
 	_ao_build()
 	_look = -2
