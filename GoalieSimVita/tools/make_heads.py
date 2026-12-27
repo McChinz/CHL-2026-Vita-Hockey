@@ -500,31 +500,50 @@ def sd_helm_outer(P):
     cx, a, b, n = [np.interp(i, np.arange(701), _HPROF[:, k]) for k in range(4)]
     r = (np.abs((P[..., 0] - cx) / a) ** n + np.abs(P[..., 1] / b) ** n) ** (1 / n)
     return np.maximum((r - 1) * np.minimum(a, b) * .92, z - 1.09)
+def sd_rrect(x, y, cx, cy, hx, hy, r):         # a rounded rectangle in the plane (a vent's outline from above)
+    qx = np.abs(x - cx) - (hx - r); qy = np.abs(y - cy) - (hy - r)
+    return np.sqrt(np.maximum(qx, 0) ** 2 + np.maximum(qy, 0) ** 2) + np.minimum(np.maximum(qx, qy), 0) - r
 def sd_helmet(P):
-    """the shell (a little under an inch thick), open for the face, a hole over each ear, the rear adjuster, vents and a
-    ridge down the crown"""
-    x, y, z = P[..., 0], P[..., 1], P[..., 2]; th = np.degrees(np.arctan2(np.abs(y), x))
-    out = sd_helm_outer(P)
-    out = smin(out, sd_cap(sym(P), [.1, .0, .99], [-.3, 0, .93], .03), .03)                                   # the ridge over the crown
-    out = smin(out, sd_ell(P, [-.4, 0, .56], [.06, .17, .06]), .03)                                            # the rear adjuster
-    d = np.maximum(out, -(out + .032))                                                                          # (a shell)
-    d = smax(d, np.minimum(.655 - z, (64 - th) * .004), .01)                                                   # the face opening, above the brows
-    d = np.maximum(d, .37 - z + .06 * smooth01((th - 120) / 40))                                               # (its lower edge: over the ears, up at the back)
-    ear = np.sqrt(((x + .02) / .06) ** 2 + ((z - .47) / .075) ** 2) - 1
-    d = smax(d, -np.maximum(ear * .06, .2 - np.abs(y)), .006)                                                   # a hole over each ear
-    for xv in (.2, .05, -.1, -.25):                                                                              # the vents on top
-        for sg in (1, -1):
-            d = smax(d, -sd_cap(P, [xv, sg * .07, 1.1], [xv - .05, sg * .08, .9], .022), .006)
+    """a modern two-piece shell (as the NHL's Bauer and CCM lids): flatter over the crown, its brim jutting over the
+    visor, raised ribs along the top with slotted vents between them, the seam between the front and back halves down
+    each side, long and low at the back with a ledge over the neck and the adjuster in it, open for the face above the
+    brows, over the ears a black ear cover; a little under an inch thick"""
+    x, y, z = P[..., 0], P[..., 1], P[..., 2]; th = np.degrees(np.arctan2(np.abs(y), x)); ay = np.abs(y)
+    Q = P.copy(); Q[..., 0] = x * .97 + .01 * smooth01((.75 - z) / .3)
+    out = np.maximum(sd_helm_outer(Q), z - .9)                                           # the sides, then the crown: a broad, low dome
+    out = smin(out, sd_ell(P, [-.035, 0, .84], [.39, .35, .225]), .03)
+    top = smooth01((z - .8) / .12)
+    out = out - .013 * np.exp(-((ay - .118) / .022) ** 2) * top * smooth01((x + .36) / .1) # the ribs along the top
+    out = out - .009 * np.exp(-(y / .018) ** 2) * top                                       # (and down its middle)
+    front = smooth01((64 - th) / 12)
+    out = out - .02 * np.exp(-((z - .695) / .03) ** 2) * front                              # the brim over his brows
+    out = smin(out, sd_ell(P, [-.405, 0, .5], [.07, .2, .07]), .035)                      # the ledge over his neck, the adjuster in it
+    d = np.maximum(out, -(out + .032))                                                     # (a shell)
+    d = smax(d, np.minimum(.655 - z, (64 - th) * .004), .01)                              # the face opening, above the brows
+    d = np.maximum(d, .37 - z + .06 * smooth01((th - 120) / 40))                          # (its lower edge: over the ears, up at the back)
+    seam = np.abs(x + .045 + .07 * (z - .6)) - .014                                        # the seam between the halves, down each side
+    d = smax(d, -np.maximum(np.maximum(seam, -(out + .012)), np.maximum(.52 - z, z - .9)), .012)
+    vents = np.minimum.reduce([sd_rrect(x, y, cx, cy, .07, .021, .02) for cx, cy in ((.15, 0), (.15, .062), (.15, -.062), (-.13, .06), (-.13, -.06), (.01, .18), (.01, -.18))])
+    d = smax(d, -np.maximum(vents, .8 - z), .008)                                          # the vents: slots through the top (the liner dark in them)
     return d
+def sd_earcover(P):
+    """the black ear cover over each ear (a rounded plate, its vent holes), the chin strap from it down under the jaw"""
+    Q = sym(P); x, y, z = Q[..., 0], Q[..., 1], Q[..., 2]
+    plate = sd_ell(Q, [-.02, .375, .45], [.105, .035, .115])
+    plate = smax(plate, -sd_ell(Q, [-.02, .415, .45], [.06, .02, .07]), .01)            # (its dish)
+    strap = np.minimum(np.minimum(sd_cap(Q, [-.02, .36, .36], [.13, .31, .1], .011), sd_cap(Q, [.13, .31, .1], [.27, .15, -.015], .011)), sd_cap(Q, [.27, .15, -.015], [.3, 0, -.03], .011))
+    return np.minimum(plate, strap)
 def helmet_mesh(vox):
-    lo = np.array([-.55, -.48, .3]); hi = np.array([.55, .48, 1.15])
+    lo = np.array([-.55, -.48, -.08]); hi = np.array([.55, .48, 1.15])   # (down to the chin strap)
     xs, ys, zs = [np.arange(lo[i], hi[i], vox) for i in range(3)]
     G = np.stack(np.meshgrid(xs, ys, zs, indexing='ij'), -1)
-    V, F, _, _ = measure.marching_cubes(sd_helmet(G), 0, spacing=(vox, vox, vox)); V = V + lo
-    e = 1e-3; N = nrm(np.stack([sd_helmet(V + [e, 0, 0]) - sd_helmet(V - [e, 0, 0]), sd_helmet(V + [0, e, 0]) - sd_helmet(V - [0, e, 0]), sd_helmet(V + [0, 0, e]) - sd_helmet(V - [0, 0, e])], 1))
+    allf = lambda Q: np.minimum(sd_helmet(Q), sd_earcover(Q))
+    V, F, _, _ = measure.marching_cubes(allf(G), 0, spacing=(vox, vox, vox)); V = V + lo
+    e = 1e-3; N = nrm(np.stack([allf(V + [e, 0, 0]) - allf(V - [e, 0, 0]), allf(V + [0, e, 0]) - allf(V - [0, e, 0]), allf(V + [0, 0, e]) - allf(V - [0, 0, e])], 1))
     cen = V[F].mean(1); out = sd_helm_outer(cen)
-    mat = np.zeros(len(F), np.uint8); mat[out < -.012] = 1                                                      # 1 the inside (the dark liner)
-    ao = np.clip(1 - .5 * np.clip(.03 - sd_helmet(V + N * .03), 0, None) / .03, .55, 1)
+    mat = np.zeros(len(F), np.uint8); mat[out < -.012] = 1                                                      # 1 the inside (the dark liner), and the vents' and the seam's depths
+    mat[sd_earcover(cen) < sd_helmet(cen)] = 2                                                                   # 2 the black ear covers, the chin strap
+    ao = np.clip(1 - .5 * np.clip(.03 - allf(V + N * .03), 0, None) / .03, .55, 1)
     return V, N, F, mat, ao
 
 # the hand-sculpted face's features (where its painting and its dials expect them): BaseHuman's are warped onto these

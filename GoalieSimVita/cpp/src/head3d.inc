@@ -51,16 +51,9 @@ static EyeShape headEyeShape() {
   s.up += EQ[e][0]; s.dn -= EQ[e][1]; s.up = std::max(.006f, s.up); s.dn = std::max(.004f, s.dn);
   const float sz = (1 + .1f * (float)hShape(26)) * (g_head.er > 0 ? g_head.er / .05f : 1.f); s.hw *= sz; s.up *= sz; s.dn *= sz; return s; }   // (eye size; the table's for an eyeball of .05)
 
-// draws the sculpted head; false if there isn't one (drawHead then draws its own)
-static bool headHQ(const M3 &f, double H, Col skin, int kind, bool helmOn) {
-  if (!g_gpu || !g_hq || !headLoad()) return false;
-  const HeadMesh &M = g_head;
-  const double hpx = g_detK * H * C3.F / std::max(1.0, (double)dot(f.O - C3.e, C3.f));
-  if (!(g_portrait || g_hl.hiq || hpx > 22)) return false;
-  const int st = g_portrait || g_hl.hiq || hpx > 150 ? 1 : hpx > 60 ? 2 : 4;   // every point, every 2nd, every 4th
-  const int NT = M.NT, NP = M.NP, nt = NT / st, np = (NP - 1) / st + 1;
-  // this player's dials and expression, as weights on the head's offsets
-  float w[48] = {0};
+// this player's dials and expression, as weights on the head's offsets (g_hl: his look; also the Godot app's: natFace)
+static void headWeights(float *w) {
+  for (int k = 0; k < 48; k++) w[k] = 0;
   const int fc = std::max(0, std::min(NFACE - 1, g_hl.face)), ex = std::max(0, std::min(NEXPR - 1, g_hl.expr));
   static const float FN[NFACE] = {1, 1.12f, .94f, 1, 1.08f, 1, 1, 1, 1}, FL[NFACE] = {1, 1.1f, .95f, 1, .92f, 1, .95f, 1.05f, .98f};
   w[0] = (float)hShape(1); w[1] = (float)hShape(2); w[2] = (float)hShape(3); w[3] = (float)hShape(4) + (FN[fc] - 1) * 4; w[4] = (float)hShape(5) + (FN[fc] - 1) * 5;
@@ -73,6 +66,16 @@ static bool headHQ(const M3 &f, double H, Col skin, int kind, bool helmOn) {
   for (int k = 14; k <= 25; k++) w[2 + k] = (float)hShape(k);   // (the finer dials: eyes apart, cheekbones, brow ridge, face length, nose, mouth, forehead, gaunt, cleft)
   for (int k = 27; k <= 29; k++) w[1 + k] = (float)hShape(k);    // (fullness, heavy jaw, lip thickness: the pack's head offsets 28-30)
   if (g_hl.eye == 4) w[18] += .4f;
+}
+// draws the sculpted head; false if there isn't one (drawHead then draws its own)
+static bool headHQ(const M3 &f, double H, Col skin, int kind, bool helmOn) {
+  if (!g_gpu || !g_hq || !headLoad()) return false;
+  const HeadMesh &M = g_head;
+  const double hpx = g_detK * H * C3.F / std::max(1.0, (double)dot(f.O - C3.e, C3.f));
+  if (!(g_portrait || g_hl.hiq || hpx > 22)) return false;
+  const int st = g_portrait || g_hl.hiq || hpx > 150 ? 1 : hpx > 60 ? 2 : 4;   // every point, every 2nd, every 4th
+  const int NT = M.NT, NP = M.NP, nt = NT / st, np = (NP - 1) / st + 1;
+  float w[48]; headWeights(w); const int fc = std::max(0, std::min(NFACE - 1, g_hl.face));
   int act[48], na = 0; for (int k = 0; k < std::min(M.ND, 48); k++) if (std::fabs(w[k]) > .01f) act[na++] = k;
   const EyeShape es = headEyeShape();
   // the posed points: the head's own, plus the offsets, the eyes opened
@@ -199,9 +202,9 @@ static bool helmetHQ(const M3 &f, double H, Col helm) {
   const float hw = 1 + .05f * (float)hShape(13);
   static std::vector<V3> W, N; W.resize(L.v.size()); N.resize(L.v.size());
   for (size_t i = 0; i < L.v.size(); i++) { const V3 q = L.v[i], n = L.n[i]; W[i] = f.ap(V3{q.x, q.y * hw, q.z} * H); N[i] = norm(f.dir(V3{n.x, n.y / hw, n.z})); }
-  const Col liner(30, 32, 38, 1); float g0 = g_gloss;
+  const Col liner(30, 32, 38, 1), hwc(22, 24, 29, 1); float g0 = g_gloss;
   for (size_t t = 0; t < L.mat.size(); t++) { const uint32_t a = L.t[t * 3], b = L.t[t * 3 + 1], c = L.t[t * 3 + 2];
     const V3 nn = N[a] + N[b] + N[c]; if (!g_keep && dot(cross(W[b] - W[a], W[c] - W[a]), W[a] - C3.e) > 0) continue;
-    const bool in = L.mat[t] == 1; const Col &col = in ? liner : helm; g_gloss = in ? .05f : .85f;
+    const bool in = L.mat[t] == 1, hw2 = L.mat[t] == 2; const Col &col = in ? liner : hw2 ? hwc : helm; g_gloss = in ? .05f : hw2 ? .3f : .85f;   // (2: the black ear covers, the chin strap)
     striV(W[a], W[b], W[c], litV(col, lightAt(N[a]), L.ao[a] / 255.f), litV(col, lightAt(N[b]), L.ao[b] / 255.f), litV(col, lightAt(N[c]), L.ao[c] / 255.f), nn); }
   g_gloss = g0; return true; }

@@ -8,7 +8,7 @@ extends Node3D
 const FT := 0.3048
 const NatSkater := preload("res://scripts/nat_skater.gd")
 const Goalie := preload("res://scripts/goalie.gd")
-const SKF := 356
+const SKF := 396
 const GKF := 324
 
 var skaters := []

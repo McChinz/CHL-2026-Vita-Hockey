@@ -52,7 +52,7 @@ class GLB:
         s.j.setdefault('images', []).append({'bufferView': s.view(png_bytes), 'mimeType': 'image/png'})
         s.j.setdefault('samplers', [{'magFilter': 9729, 'minFilter': 9987, 'wrapS': 33071, 'wrapT': 33071}])
         s.j.setdefault('textures', []).append({'source': len(s.j['images']) - 1, 'sampler': 0}); return len(s.j['textures']) - 1
-    def mesh(s, name, P, N, F, col=None, uv=None, joints=None, weights=None, mat=0, uv2=None):
+    def mesh(s, name, P, N, F, col=None, uv=None, joints=None, weights=None, mat=0, uv2=None, targets=None):
         at = {'POSITION': s.acc(P.astype('<f4'), 5126, 'VEC3', target=34962, minmax=True), 'NORMAL': s.acc(N.astype('<f4'), 5126, 'VEC3', target=34962)}
         if col is not None: at['COLOR_0'] = s.acc(col.astype(np.uint8), 5121, 'VEC4', norm=True, target=34962)
         if uv is not None: at['TEXCOORD_0'] = s.acc(uv.astype('<f4'), 5126, 'VEC2', target=34962)
@@ -60,7 +60,12 @@ class GLB:
             if uv is None: at['TEXCOORD_0'] = s.acc(np.zeros((len(P), 2), '<f4'), 5126, 'VEC2', target=34962)
             at['TEXCOORD_1'] = s.acc(uv2.astype('<f4'), 5126, 'VEC2', target=34962)
         if joints is not None: at['JOINTS_0'] = s.acc(joints.astype(np.uint8), 5121, 'VEC4', target=34962); at['WEIGHTS_0'] = s.acc(weights.astype(np.uint8), 5121, 'VEC4', norm=True, target=34962)
-        s.j['meshes'].append({'name': name, 'primitives': [{'attributes': at, 'indices': s.acc(F.reshape(-1).astype('<u4'), 5125, 'SCALAR', target=34963), 'material': mat}]})
+        pr = {'attributes': at, 'indices': s.acc(F.reshape(-1).astype('<u4'), 5125, 'SCALAR', target=34963), 'material': mat}
+        m = {'name': name, 'primitives': [pr]}
+        if targets:   # (morph targets: Godot's blend shapes - [(name, dP, dN)])
+            pr['targets'] = [{'POSITION': s.acc(dp.astype('<f4'), 5126, 'VEC3', target=34962, minmax=True), 'NORMAL': s.acc(dn.astype('<f4'), 5126, 'VEC3', target=34962)} for _, dp, dn in targets]
+            m['weights'] = [0.0] * len(targets); m['extras'] = {'targetNames': [t[0] for t in targets]}
+        s.j['meshes'].append(m)
         return len(s.j['meshes']) - 1
     def save(s, path):
         while len(s.bin) % 4: s.bin += b'\0'
@@ -203,39 +208,54 @@ def read_helmet(path):
     return out
 
 def head_glb(path_bin, path_png, out, H, st=2):
-    """the head's grid (every st-th point), its skin picture; local units: x forward, y left, z up, scaled by H metres"""
+    """the head's grid (every st-th point), its skin picture; local units: x forward, y left, z up, scaled by H metres.
+    Each of the head's offsets (head.bin: the face's dials and expressions) is a blend shape (d0..), so every player's
+    head is his own (nat_skater.gd sets the weights the game sends); COLOR_0.r marks the eyes' lids (.5 his left, 1 his
+    right: the shader opens them to his eye's shape)"""
     b = open(path_bin, 'rb').read(); assert b[:4] == b'CHLH'; o = 4
     def rd(fmt):
         nonlocal o; v = struct.unpack_from(fmt, b, o); o += struct.calcsize(fmt); return v
-    ver, NT, NP, ND = rd('<4I'); c0 = rd('<3f'); eye = rd('<3f'); er, lr, hr = rd('<3f'); earO = rd('<3f'); rd('<4f'); rd('<4f')
-    sw, sh, ow, oh = rd('<4I'); rd('<%dH' % (18 * 4)); rd('<%dH' % (7 * 4))
+    ver, NT, NP, ND = rd('<4I'); c0 = rd('<3f'); eye = rd('<3f'); er, lr, hr = rd('<3f'); earO = rd('<3f'); hairBox = rd('<4f'); browBox = rd('<4f')
+    sw, sh, ow, oh = rd('<4I'); cell = rd('<%dH' % (18 * 4)); brow = rd('<%dH' % (7 * 4))
     nv = NT * NP; Pg = np.frombuffer(b, '<f4', nv * 3, o).reshape(NP, NT, 3); o += nv * 12
     ao = np.frombuffer(b, 'u1', nv, o).reshape(NP, NT); o += nv
-    ii = list(range(0, NP, st));
+    eyef = np.frombuffer(b, 'u1', nv, o).reshape(NP, NT); o += nv; dsc = struct.unpack_from('<f', b, o)[0]; o += 4
+    D = np.frombuffer(b, '<i2', nv * 3 * ND, o).reshape(ND, NP, NT, 3).astype(float) * dsc; o += nv * 3 * ND * 2
+    ii = list(range(0, NP, st))
     if ii[-1] != NP - 1: ii.append(NP - 1)
     jj = list(range(0, NT, st)); np_, nt = len(ii), len(jj)
-    P = Pg[np.ix_(ii, jj)].reshape(-1, 3).astype(float); AO = ao[np.ix_(ii, jj)].reshape(-1)
-    # the seam column repeats (u = 1) so the picture wraps cleanly
-    Pw = np.concatenate([P.reshape(np_, nt, 3), P.reshape(np_, nt, 3)[:, :1]], 1); AOw = np.concatenate([AO.reshape(np_, nt), AO.reshape(np_, nt)[:, :1]], 1)
+    def wrap(A):   # (the seam column repeats, u = 1, so the picture wraps cleanly)
+        A = A[np.ix_(ii, jj)]; return np.concatenate([A, A[:, :1]], 1).reshape((np_ * (nt + 1),) + A.shape[2:])
+    Pf = wrap(Pg).astype(float); AOw = wrap(ao); EF = wrap(eyef)
     su, sv = 1023. / sw, 1023. / sh; u = np.array([.5 / sw + (j / NT) * su for j in jj] + [.5 / sw + su]); v = np.array([.5 / sh + i / (NP - 1) * sv for i in ii])
-    UV = np.stack(np.meshgrid(u, v), -1).reshape(-1, 2); UV[:, 1] = UV[:, 1]          # (the picture's v runs bottom to top as the grid does)
-    W = nt + 1; Pf = Pw.reshape(-1, 3)
+    UV = np.stack(np.meshgrid(u, v), -1).reshape(-1, 2)
+    W = nt + 1
     F = []
     for i in range(np_ - 1):
         for j in range(nt):
             a, bq, c, d = i * W + j, i * W + j + 1, (i + 1) * W + j + 1, (i + 1) * W + j
             F += [(a, bq, c), (a, c, d)]
     F = np.array(F)
-    # normals from the faces, pointing out from the head's middle
-    Nn = np.zeros_like(Pf); fn = np.cross(Pf[F[:, 1]] - Pf[F[:, 0]], Pf[F[:, 2]] - Pf[F[:, 0]])
-    for k in range(3): np.add.at(Nn, F[:, k], fn)
-    Nn /= np.maximum(1e-12, np.linalg.norm(Nn, axis=1, keepdims=True))
-    if (np.einsum('ij,ij->i', Nn, Pf - np.array(c0)) < 0).mean() > .5: Nn = -Nn; F = F[:, ::-1]
+    def normals(P, F):
+        Nn = np.zeros_like(P); fn = np.cross(P[F[:, 1]] - P[F[:, 0]], P[F[:, 2]] - P[F[:, 0]])
+        for k in range(3): np.add.at(Nn, F[:, k], fn)
+        # (the seam: both copies of a point get the sum of their faces)
+        Nr = Nn.reshape(np_, nt + 1, 3); s_ = Nr[:, 0] + Nr[:, nt]; Nr[:, 0] = s_; Nr[:, nt] = s_
+        Nn = Nr.reshape(-1, 3); return Nn / np.maximum(1e-12, np.linalg.norm(Nn, axis=1, keepdims=True))
+    Nn = normals(Pf, F)
+    if (np.einsum('ij,ij->i', Nn, Pf - np.array(c0)) < 0).mean() > .5: F = F[:, ::-1]; Nn = normals(Pf, F)
+    targets = []
+    for k in range(ND):
+        dP = wrap(D[k]); Nk = normals(Pf + dP, F); targets.append(('d%d' % k, dP * H, Nk - Nn))
     G = GLB(); tex = G.image(open(path_png, 'rb').read())
-    uv2 = np.stack([np.zeros(len(Pf)), AOw.reshape(-1) / 255.], 1)
-    mi = G.mesh('head', Pf * H, Nn, F, uv=UV, uv2=uv2, mat=G.material('skin', tex=tex, rough=.55))
+    uv2 = np.stack([np.zeros(len(Pf)), AOw / 255.], 1)
+    col = np.zeros((len(Pf), 4), np.uint8); col[:, 0] = np.where(EF == 1, 128, np.where(EF == 2, 255, 0)); col[:, 3] = 255
+    mi = G.mesh('head', Pf * H, Nn, F, col=col, uv=UV, uv2=uv2, mat=G.material('skin', tex=tex, rough=.55), targets=targets)
     G.node({'name': 'head', 'mesh': mi}, root=True); G.save(out)
-    return {'eye': [x * H for x in eye], 'eye_r': er * H, 'c0': [x * H for x in c0]}
+    print('  head: %d points, %d blend shapes' % (len(Pf), ND))
+    return {'eye': [float(x) for x in eye], 'er': er, 'hr': hr, 'c0': [float(x) for x in c0], 'H': H, 'NT': NT, 'NP': NP, 'sw': sw, 'sh': sh, 'ow': ow, 'oh': oh,
+            'hairBox': [float(x) for x in hairBox], 'browBox': [float(x) for x in browBox], 'cell': [list(cell[i * 4:i * 4 + 4]) for i in range(18)],
+            'brow': [list(brow[i * 4:i * 4 + 4]) for i in range(7)], 'earO': [float(x) for x in earO]}
 
 if __name__ == '__main__':
     pack, proj = sys.argv[1], sys.argv[2]; od = os.path.join(proj, 'assets', 'models'); os.makedirs(od, exist_ok=True)
@@ -247,11 +267,13 @@ if __name__ == '__main__':
     rigid_glb(S['glove'], 1, os.path.join(od, 'glove.glb'), 'glove', SU, .55)
     rigid_glb(S['skate'], 1, os.path.join(od, 'skate.glb'), 'skate', SU, .35)
     HEADH = .47 * 1.6 * 1.25 * FT        # chin to crown, metres (sk_draw3d: HEADH x SKHEAD)
-    H = read_helmet(os.path.join(pack, 'helmet.bin')); rigid_glb(H, 1 if len(H) > 1 else 0, os.path.join(od, 'helmet.glb'), 'helmet', HEADH, .3)
-    eyes = head_glb(os.path.join(pack, 'head.bin'), os.path.join(pack, 'head_skin.png'), os.path.join(od, 'head.glb'), HEADH)
+    H = read_helmet(os.path.join(pack, 'helmet.bin')); rigid_glb(H, 0, os.path.join(od, 'helmet.glb'), 'helmet', HEADH, .3)   # (the finest: it's right by the camera in a close-up)
+    face = head_glb(os.path.join(pack, 'head.bin'), os.path.join(pack, 'head_skin.png'), os.path.join(od, 'head.glb'), HEADH)
+    eyes = {'eye': [x * HEADH for x in face['eye']], 'eye_r': face['er'] * HEADH, 'c0': [x * HEADH for x in face['c0']]}
+    import shutil; shutil.copy(os.path.join(pack, 'head_over.png'), os.path.join(td, 'head_over.png')); print('  assets/textures/head_over.png')
     # the skeleton's joints and bind frames, for the poser (game units, the game's axes: the poser works in those)
     rig = {'bones': BONES, 'parent': PARENT, 'bo': {bn: [float(x) for x in S['bo'][i]] for i, bn in enumerate(BONES)},
            'br': {bn: [[float(x) for x in S['br'][i][:, c]] for c in range(3)] for i, bn in enumerate(BONES)},
-           'J': {k: [float(x) for x in v] for k, v in S['J'].items()}, 'lean': S['lean'], 'pk': S['pk'], 'su': SU, 'headh': HEADH, 'eyes': eyes}
+           'J': {k: [float(x) for x in v] for k, v in S['J'].items()}, 'lean': S['lean'], 'pk': S['pk'], 'su': SU, 'headh': HEADH, 'eyes': eyes, 'face': face}
     dd = os.path.join(proj, 'data'); os.makedirs(dd, exist_ok=True)
     json.dump(rig, open(os.path.join(dd, 'skater_rig.json'), 'w'), indent=1); print('  data/skater_rig.json')

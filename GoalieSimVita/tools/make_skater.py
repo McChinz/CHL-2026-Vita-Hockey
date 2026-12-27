@@ -91,10 +91,12 @@ def sd_loftz(Q, keys):
 
 # the jersey (chest frame: z up the spine from just above the hips): straight and fairly loose to the hem, the chest
 # protector under it, square over the shoulder pads, in to the collar
-JERSEY = [(-.3, -.03, .335, .47, 2.6), (-.12, -.03, .325, .455, 2.6), (.15, -.02, .3, .42, 2.5), (.45, -.005, .305, .43, 2.5), (.72, .02, .33, .46, 2.6),
-          (.95, .01, .325, .49, 2.8), (1.1, 0, .29, .5, 3.0), (1.22, 0, .23, .41, 2.6), (1.3, .005, .18, .26, 2.3), (1.38, .01, .155, .185, 2.1), (1.47, .015, .14, .158, 2.0)]   # (up to a neck guard: like the PS2 games, no bare neck)
+# (an NHL player in his gear is big up top: the pads square his shoulders well out past his own, the sweater hangs
+# from them roomy and straight - not fitted to him)
+JERSEY = [(-.3, -.03, .35, .5, 2.6), (-.12, -.03, .34, .485, 2.6), (.15, -.02, .315, .45, 2.5), (.45, -.005, .32, .46, 2.5), (.72, .02, .345, .495, 2.7),
+          (.95, .01, .34, .535, 3.0), (1.1, 0, .305, .55, 3.2), (1.22, 0, .24, .45, 2.7), (1.3, .005, .185, .27, 2.3), (1.38, .01, .155, .185, 2.1), (1.47, .015, .14, .158, 2.0)]   # (up to a neck guard: like the PS2 games, no bare neck)
 # the breezers' girdle (pelvis frame, z up from the hip joints): narrow at the crotch, widest over the hip pads
-PANTS = [(-.44, -.02, .22, .26, 2.2), (-.36, -.01, .3, .41, 2.5), (-.18, 0, .34, .47, 2.8), (.05, 0, .335, .47, 2.8), (.28, 0, .31, .44, 2.6)]
+PANTS = [(-.44, -.02, .23, .27, 2.2), (-.36, -.01, .32, .44, 2.5), (-.18, 0, .36, .5, 2.8), (.05, 0, .355, .5, 2.8), (.28, 0, .325, .46, 2.6)]
 
 PADN = []
 def parts(S):
@@ -104,17 +106,17 @@ def parts(S):
     Oc, Rc = F['CHEST']; Op, Rp = F['PELVIS']
     add('jersey', 'CHEST', lambda P: sd_loftz(loc(P, Oc, Rc), JERSEY))
     add('jersey', 'CHEST', lambda P: np.maximum(sd_loftz(loc(P, Oc, Rc), JERSEY), 1.2 - loc(P, Oc, Rc)[..., 2]), True)   # (the collar and neck guard)
-    add('jersey', 'CHEST', lambda P: sd_ell(loc(P, Oc, Rc), [-.07, 0, .95], [.27, .41, .28]))                        # the upper back over the pads
-    add('jersey', 'CHEST', lambda P: sd_ell(loc(P, Oc, Rc), [.1, 0, .78], [.25, .37, .22]), True)                        # the chest protector
+    add('jersey', 'CHEST', lambda P: sd_ell(loc(P, Oc, Rc), [-.08, 0, .96], [.29, .46, .3]))                        # the upper back over the pads
+    add('jersey', 'CHEST', lambda P: sd_ell(loc(P, Oc, Rc), [.11, 0, .78], [.27, .4, .23]), True)                        # the chest protector
     for sg in (1, -1):
-        add('jersey', 'CHEST', lambda P, sg=sg: sd_ell(loc(P, Oc, Rc), [0, .44 * sg, 1.1], [.24, .18, .14]), True)     # the shoulder caps
+        add('jersey', 'CHEST', lambda P, sg=sg: sd_ell(loc(P, Oc, Rc), [0, .48 * sg, 1.13], [.28, .22, .17]), True)     # the shoulder caps
     add('pants', 'PELVIS', lambda P: sd_loftz(loc(P, Op, Rp), PANTS))
     for nm in 'LR':
         sg = 1 if nm == 'L' else -1
-        add('pants', 'PELVIS', lambda P, sg=sg: sd_ell(loc(P, Op, Rp), [0, .4 * sg, -.08], [.25, .12, .22]), True)  # hip pads
+        add('pants', 'PELVIS', lambda P, sg=sg: sd_ell(loc(P, Op, Rp), [0, .42 * sg, -.08], [.27, .14, .24]), True)  # hip pads
         Ot, Rt = F['THIGH_' + nm]; Os, Rs = F['SHIN_' + nm]
         # the breezer leg: from the hip to just above the knee, a little wider at the hem; the thigh guard in front
-        add('pantleg', 'THIGH_' + nm, lambda P, Ot=Ot, Rt=Rt, sg=sg: np.maximum(sd_cone(loc(P, Ot, Rt), [0, 0, .02 * sg], [.64, 0, .025 * sg], .265, .25), loc(P, Ot, Rt)[..., 0] - .64))
+        add('pantleg', 'THIGH_' + nm, lambda P, Ot=Ot, Rt=Rt, sg=sg: np.maximum(sd_cone(loc(P, Ot, Rt), [0, 0, .02 * sg], [.64, 0, .025 * sg], .29, .275), loc(P, Ot, Rt)[..., 0] - .64))
         add('pantleg', 'THIGH_' + nm, lambda P, Ot=Ot, Rt=Rt: sd_ell(loc(P, Ot, Rt), [.34, -.07, 0], [.28, .1, .2]), True) # (its y: toward the front of the leg)
         # the sock over the shin guard: under the breezer, over the knee cap, the shin shell, the calf, into the boot
         add('sock', 'THIGH_' + nm, lambda P, Ot=Ot, Rt=Rt: sd_cone(loc(P, Ot, Rt), [.52, 0, 0], [1.0, 0, 0], .2, .205))
@@ -124,17 +126,17 @@ def parts(S):
         add('sock', 'SHIN_' + nm, lambda P, Os=Os, Rs=Rs: sd_ell(loc(P, Os, Rs), [.3, .065, 0], [.25, .12, .14]))     # the calf
         # the sleeve: over the shoulder cap, the elbow pad (a cap round the point of the elbow), tapering to the cuff
         Ou, Ru = F['UARM_' + nm]; Of, Rf = F['FARM_' + nm]
-        add('sleeve', 'UARM_' + nm, lambda P, Ou=Ou, Ru=Ru: sd_cone(loc(P, Ou, Ru), [.04, 0, 0], [.68, 0, 0], .2, .175))
-        add('sleeve', 'UARM_' + nm, lambda P, Ou=Ou, Ru=Ru: sd_ell(loc(P, Ou, Ru), [.4, .05, 0], [.2, .09, .13]))      # (loose under the arm)
-        add('sleeve', 'FARM_' + nm, lambda P, Of=Of, Rf=Rf: sd_ell(loc(P, Of, Rf), [.0, -.065, 0], [.14, .12, .15]), True)    # the elbow pad, behind the joint
-        add('sleeve', 'FARM_' + nm, lambda P, Of=Of, Rf=Rf: np.maximum(sd_cone(loc(P, Of, Rf), [0, 0, 0], [.42, 0, 0], .168, .145), loc(P, Of, Rf)[..., 0] - .42))
+        add('sleeve', 'UARM_' + nm, lambda P, Ou=Ou, Ru=Ru: sd_cone(loc(P, Ou, Ru), [.04, 0, 0], [.68, 0, 0], .22, .19))
+        add('sleeve', 'UARM_' + nm, lambda P, Ou=Ou, Ru=Ru: sd_ell(loc(P, Ou, Ru), [.4, .06, 0], [.22, .1, .15]))      # (loose under the arm)
+        add('sleeve', 'FARM_' + nm, lambda P, Of=Of, Rf=Rf: sd_ell(loc(P, Of, Rf), [.0, -.07, 0], [.16, .13, .17]), True)    # the elbow pad, behind the joint
+        add('sleeve', 'FARM_' + nm, lambda P, Of=Of, Rf=Rf: np.maximum(sd_cone(loc(P, Of, Rf), [0, 0, 0], [.42, 0, 0], .18, .155), loc(P, Of, Rf)[..., 0] - .42))
     return P_
 
 # ------------------------------------------------------------------ the body underneath: BaseHuman, posed into the bind pose
 BODY = None
 # how far the kit stands off his skin (game units): the jersey over the pads, the sleeves over the elbow pads, the
 # breezers (big), the socks over the shin guards
-T_TORSO, T_UARM, T_FARM, T_THIGH, T_SHIN = .075, .075, .06, .14, .075
+T_TORSO, T_UARM, T_FARM, T_THIGH, T_SHIN = .095, .095, .07, .16, .08
 def kit(P, S):
     """his skin pushed out by the kit's thickness, cut off at the collar, the cuffs (into the gloves) and the boots"""
     sd, i0, w, I = BODY.query(P)
@@ -143,7 +145,7 @@ def kit(P, S):
     th, ca = bsum('thigh'), bsum(('calf', 'foot', 'toes')); ua, fa = bsum('upperarm'), bsum(('lowerarm', 'hand', 'thumb', 'index', 'middle', 'ring', 'pinky'))
     F = bone_frames(S); Oc, Rc = F['CHEST']; P2 = P.reshape(-1, 3); zc = loc(P2, Oc, Rc)[:, 2]
     hang = smooth01((.35 - zc) / .55)                                          # (the jersey hangs loose from the belly down, over the breezers)
-    t = pw[:, 0] * (T_TORSO + .1 * hang) + (ua * T_UARM + fa * T_FARM) + (th * (T_THIGH - .05 * hang) + ca * T_SHIN)
+    t = pw[:, 0] * (T_TORSO + .13 * hang) + (ua * T_UARM + fa * T_FARM) + (th * (T_THIGH - .05 * hang) + ca * T_SHIN)
     g = sd.reshape(-1) - t
     g = np.maximum(g, loc(P2, Oc, Rc)[:, 2] - 1.4)                              # (the neck and head: the collar's, and the game's head)
     for nm in 'LR':

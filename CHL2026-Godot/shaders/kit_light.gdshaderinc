@@ -33,6 +33,32 @@ float knit(vec3 m, vec3 w, float vD) {
 	return 1.0 - 0.045 * f * (0.5 + 0.5 * a);
 }
 
+// the cloth's folds (r: the bind pose, metres - X his left, Y up from his skates, Z forward): a height field over the
+// fabric, a few millimetres deep, and the way it bends the light. The sweater hangs from the shoulder pads in long soft
+// folds down to its hem, bunches round his middle above the breezers, crumples a little everywhere; the breezers'
+// nylon in a few broad creases. fold_n: the bent normal (bump mapping from the field's screen gradients)
+float fhash(vec3 p) { return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
+float fnoise(vec3 p) {
+	vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+	return mix(mix(mix(fhash(i), fhash(i + vec3(1, 0, 0)), f.x), mix(fhash(i + vec3(0, 1, 0)), fhash(i + vec3(1, 1, 0)), f.x), f.y),
+		mix(mix(fhash(i + vec3(0, 0, 1)), fhash(i + vec3(1, 0, 1)), f.x), mix(fhash(i + vec3(0, 1, 1)), fhash(i + vec3(1, 1, 1)), f.x), f.y), f.z);
+}
+float folds(vec3 r, bool pants) {
+	float w1 = fnoise(r * 3.2) * 6.0, w2 = fnoise(r * 7.0 + 3.1) * 3.0;
+	if (pants) return 0.012 * sin(r.y * 26.0 + r.x * 8.0 + w1) * fnoise(r * 2.0 + 9.0);
+	float hang = smoothstep(1.45, 0.95, r.y);                                    // (loosest from the chest down)
+	float drape = 0.012 * sin(r.x * 34.0 + r.z * 20.0 + w1) * hang * (0.35 + 0.65 * fnoise(r * 2.4));
+	float bunch = 0.009 * sin(r.y * 75.0 + w2 + r.x * 6.0) * exp(-pow((r.y - 0.98) / 0.1, 2.0));
+	float crumple = 0.004 * (fnoise(r * 20.0) - 0.5) + 0.0018 * (fnoise(r * 50.0) - 0.5);
+	return drape + bunch + crumple;
+}
+vec3 fold_n(vec3 n, vec3 wp, float h, float k) {
+	vec3 dpx = dFdx(wp), dpy = dFdy(wp); float hx = dFdx(h), hy = dFdy(h);
+	vec3 r1 = cross(dpy, n), r2 = cross(n, dpx); float det = dot(dpx, r1);
+	vec3 g = sign(det) * (hx * r1 + hy * r2);
+	return normalize(abs(det) * n - g * k);
+}
+
 // a goalie's pads: the stitched channels down them (m: the gear's own space)
 float channels(vec3 m) {
 	float q = abs(fract(m.y * 15.0) - 0.5); float w = fwidth(m.y * 15.0) + 1e-4;

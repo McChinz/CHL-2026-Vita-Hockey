@@ -1275,6 +1275,16 @@ static void headFeatures(const M3 &f, double H, const std::vector<Ring> &R, cons
     up = .0016; dn = .0026 * (1 - .4 * std::fabs(x)); c0 = ln; c1 = ln; });
 }
 #include "head3d.inc"
+// the Godot app's head for this NatSk: the weights and the eyes as headHQ works them out for g_hl (his look)
+static void natFace(NatSk &n) {
+  float w[48]; headWeights(w); for (int k = 0; k < 31; k++) n.fw[k] = w[k];
+  const EyeShape es = headEyeShape(); n.eyeS[0] = es.hw; n.eyeS[1] = es.up; n.eyeS[2] = es.dn; n.eyeS[3] = es.tilt; n.eyeS[4] = es.hood; n.eyeS[5] = .011f * w[16];
+  n.face = g_hl.face; n.brow = g_hl.brow; n.eyeC = g_hl.eyeC; n.hair = g_hl.hair; natC(n.hairC, g_hl.hc); }
+// ... for someone the game doesn't draw a head for itself (the benches, the officials): his look from his name
+static void natFaceOf(NatSk &n, const std::string &nm) {
+  const HeadLook keep = g_hl; const Look L = lookOf(nm);
+  g_hl = HeadLook(); g_hl.face = L.face; g_hl.hair = L.hair; g_hl.brow = L.brow; g_hl.build = L.build; g_hl.expr = L.expr; g_hl.eye = L.eye; g_hl.eyeC = L.eyeC;
+  g_hl.hc = hairCol(L.hairC); g_hl.shape = skHash(nm + "#shape") | 1u; natFace(n); g_hl = keep; }
 static void drawHead(const M3 &f, V3 neckBase, Col skin, int kind, Col helm, Col acc, Col acc2, double hk = 1) {
   const double H = HEADH * hk * (1 + .025 * hShape(0)); const bool fine = g_lod > .62; float g0 = g_gloss; const TexR *lt0 = g_limbTex; g_limbTex = nullptr; g_gloss = .1f;
   { double br = .05 * hShape(8), wm = .035 * hShape(9); skin = Col((float)std::min(255.0, skin.r * (1 + br + wm)), (float)std::min(255.0, skin.g * (1 + br)), (float)std::min(255.0, skin.b * (1 + br - wm)), skin.a); }
@@ -1617,7 +1627,7 @@ static void drawSkater3_(Skater *p) {
   // head: on a neck, held up and looking at the play however far he leans
   { M3 hf = pitch(moveTo(torH, {.03 * s, 0, (s3 ? 1.41 : 1.5) * s}), -lean * .7); hf.O = tor.ap({.03 * s, 0, (s3 ? 1.41 : 1.5) * s}); g_limbTex = nullptr;   // (the new skater: his head down on his shoulders, in the collar - no long bare neck)
     if (idle) { double a = .3 * std::sin(iT * .37) + .08 * std::sin(iT * 1.13), c = std::cos(a), sn = std::sin(a); V3 X = hf.X, Y = hf.Y; hf.X = X * c + Y * sn; hf.Y = Y * c - X * sn; }   // (looking round)
-    g_hl.face = p->face; g_hl.hair = p->hair; g_hl.brow = p->brow; g_hl.build = p->build; g_hl.expr = p->expr; g_hl.eye = p->eye; g_hl.eyeC = p->eyeC; g_hl.hc = hairCol(p->hairC); g_hl.shape = g_prevBody ? g_previewShape : (g_meLookOn && SK && p == SK->user) ? 0u : skHash(p->nm + "#shape") | 1u; if (g_natSk) natM3(g_natSk->head, hf); else drawHead(hf, tor.ap({0, 0, 1.36 * s}), K.skin, 0, K.helm, K.stripe, K.trim, SKHEAD); g_hl = HeadLook(); }
+    g_hl.face = p->face; g_hl.hair = p->hair; g_hl.brow = p->brow; g_hl.build = p->build; g_hl.expr = p->expr; g_hl.eye = p->eye; g_hl.eyeC = p->eyeC; g_hl.hc = hairCol(p->hairC); g_hl.shape = g_prevBody ? g_previewShape : (g_meLookOn && SK && p == SK->user) ? 0u : skHash(p->nm + "#shape") | 1u; if (g_natSk) { natM3(g_natSk->head, hf); natFace(*g_natSk); } else drawHead(hf, tor.ap({0, 0, 1.36 * s}), K.skin, 0, K.helm, K.stripe, K.trim, SKHEAD); g_hl = HeadLook(); }
   g_gloss = .1f;
   // the stick: hands low on his stick side, the blade on the ice ahead (raised on a wind-up, out on a poke)
   // (a shot fake: the stick comes up and back like a real shot, then stops - fakeA runs .32 s)
@@ -2102,7 +2112,7 @@ static void natBench() {
           gr[j] = base.ap({.25 * s, sy * .62 * s, hipZ + 2.35 * s + bob * .3}); } }
       natPose(P, base, hipZ, lean, Kn, An, gr, s);
       sk3Draw(nullptr, P, K, s, false, 0);
-      natHead(nk, P, s, cheer ? 0.0 : natLook(P.tor, puck) * .8);
+      natHead(nk, P, s, cheer ? 0.0 : natLook(P.tor, puck) * .8); natFaceOf(nk, q->nm);
       // his stick, leaning on the boards in front of him (the blade on the floor)
       const V3 top{(float)(px + .35 * s), (float)(yb + .35), (float)(SK_BH + .25)}, blade{(float)(px + .1 * s), (float)(yb + 1.9), .1f};
       natV(nk.top, top); natV(nk.blade, blade); natV(nk.sd, norm(blade - top)); nk.side = 1; nk.s = (float)s; nk.bladeYaw = (float)(-PI / 2 + .35);
@@ -2130,7 +2140,7 @@ static void natOffi(const Ref &r, int kind, int num) {
   gr[0] = t.ap({.15 * s, .62 * s, (.25 + up * 1.9) * s}); gr[1] = t.ap({.15 * s, -.6 * s, .25 * s});
   natPose(P, b, hipZ, .16, Kn, An, gr, s);
   sk3Draw(nullptr, P, K, s, false, 0);
-  natHead(n, P, s, natLook(P.tor, V3{(float)SK->puck.x, (float)SK->puck.y, 1}) * .6);
+  natHead(n, P, s, natLook(P.tor, V3{(float)SK->puck.x, (float)SK->puck.y, 1}) * .6); natFaceOf(n, "Official #" + std::to_string(num));
   natV(n.top, P.tor.O); natV(n.blade, P.tor.O); natV(n.sd, V3{0, 0, -1}); n.side = 1; n.s = (float)s; n.bladeYaw = 0;
   if (!n.ok) g_natW.sk.pop_back(); g_natSk = nullptr; }
 

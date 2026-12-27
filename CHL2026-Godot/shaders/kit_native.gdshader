@@ -81,6 +81,15 @@ void fragment() {
 			if (pants) m = mat_nylon(); else if (sock) m = mat_knit(); else m = mat_jersey();
 			float kf = pants ? 1.0 : knit(vm, wp, vD);
 			c *= kf;
+			if (rest_uv > 0.5 && kind == 0) {   // (the cloth's folds: the light bent by them, their valleys a little darker)
+				float fr = 1.0 - smoothstep(18.0, 60.0, vD);
+				if (fr > 0.0) {
+					// (the folds' field in feet: the bind pose's metres scaled as the game scales him, about 2.1x... a fold is a fold)
+					float h = folds(vrest, pants) * fr;
+					n = fold_n(n, wp, h * 3.28, 1.0);
+					c *= 1.0 - 0.14 * clamp(-h / 0.012, 0.0, 1.0);
+				}
+			}
 			if (rest_uv > 0.5 && !pants && !sock) c = kit_jersey(c, vrest, rdx, rdy, kind == 6);
 		}
 		else if (kind == 1) { if (slot == 3) m = mat_leather(); else m = mat_nylon(); }

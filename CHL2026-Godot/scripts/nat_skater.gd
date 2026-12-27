@@ -20,6 +20,16 @@ var _helmet: Node3D
 var _box := []                     # the shaft, the knob's tape (then the blade: _blade)
 var _blade: MeshInstance3D        # the blade, curved, taped heel to toe (blade_mesh)
 var _visor: MeshInstance3D        # his visor (visor_mesh), on most
+var _face_mi: MeshInstance3D      # his head (the pack's, its blend shapes his dials): head_nat.gdshader
+var _face_m: ShaderMaterial
+var _eyes := []                   # his eyeballs
+var _eye_m: ShaderMaterial
+var _hair_mi: MeshInstance3D      # his hair under the helmet (hair_mesh: one per style, shared)
+var _hair_m: ShaderMaterial
+var _face_key := PackedFloat32Array()
+var _skin := Color8(242, 199, 155)
+const HEAD_SH := preload("res://shaders/head_nat.gdshader")
+const HEAD_OVER := preload("res://assets/textures/head_over.png")
 const VISOR_SH := preload("res://shaders/visor_nat.gdshader")
 var _mats := {}
 var _cols := PackedFloat32Array()
@@ -80,10 +90,7 @@ func _ready() -> void:
 	for k in 2: _skate.append(_add("res://assets/models/skate.glb", "skate"))
 	_helmet = _add("res://assets/models/helmet.glb", "helmet")
 	_head = load("res://assets/models/head.glb").instantiate(); add_child(_head); unculled(_head)
-	for mi in _head.find_children("*", "MeshInstance3D", true, false):
-		var sm: Material = (mi as MeshInstance3D).mesh.surface_get_material(0); var hm := mat(null, 0.1, Color.WHITE, 4)
-		if sm is BaseMaterial3D and (sm as BaseMaterial3D).albedo_texture: setp(hm, "tex", (sm as BaseMaterial3D).albedo_texture); setp(hm, "use_tex", 1.0)
-		(mi as MeshInstance3D).material_override = hm
+	_face_setup()
 	var gm: Array = (_glove[0] as Node3D).find_children("*", "MeshInstance3D", true, false)
 	if gm.size() > 0:
 		var gmi: MeshInstance3D = gm[0]; var bb: AABB = gmi.mesh.get_aabb(); var tr: Transform3D = (_glove[0] as Node3D).global_transform.affine_inverse() * gmi.global_transform if gmi.is_inside_tree() else gmi.transform
@@ -168,6 +175,167 @@ static func hand_mesh() -> ArrayMesh:
 	g.ell(t0, Vector3(0.024, 0.016, 0.016), 3, 6, W); g.tube(t0, t1, 0.014, 0.0115, 6, W); g.ell(t1, Vector3(0.0115, 0.0115, 0.0115), 2, 6, W); g.tube(t1, t2, 0.011, 0.009, 6, W); g.ell(t2, Vector3(0.009, 0.009, 0.009), 2, 6, W)
 	_hand = g.mesh(); return _hand
 
+# ---------------------------------------------------------------- his face
+# The pack's sculpted head (make_heads.py; export_godot.py head_glb) as the game's own headHQ draws it, his own: the
+# blend shapes his dials and expression (the game's weights), his eyes opened to their shape, his skin's tone, his
+# stubble or beard, his marks and brows (the overlay picture's cells), eyeballs in his irises' colour, and his hair
+# where it shows under the helmet. The game sends it all (chl_game.cpp world(): NatSk fw, eyeS, face, brow, eyeC, hair).
+static var FACE := {}
+static func face_data() -> Dictionary:
+	if FACE.is_empty():
+		var f := FileAccess.open("res://data/skater_rig.json", FileAccess.READ)
+		if f: var j: Variant = JSON.parse_string(f.get_as_text()); if typeof(j) == TYPE_DICTIONARY and (j as Dictionary).has("face"): FACE = j.face
+	return FACE
+
+func _face_setup() -> void:
+	var F := face_data()
+	for mi in _head.find_children("*", "MeshInstance3D", true, false): _face_mi = mi
+	if not _face_mi or F.is_empty(): return
+	var sm: Material = _face_mi.mesh.surface_get_material(0)
+	var skin_tex: Texture2D = (sm as BaseMaterial3D).albedo_texture if sm is BaseMaterial3D else null
+	var Hm: float = F.H; var sw: float = F.sw; var sh: float = F.sh
+	var mk := func(part: int) -> ShaderMaterial:
+		var m := ShaderMaterial.new(); m.shader = HEAD_SH; m.set_shader_parameter("part", part); m.set_shader_parameter("H", Hm)
+		if skin_tex: m.set_shader_parameter("tex", skin_tex)
+		m.set_shader_parameter("over", HEAD_OVER); m.set_shader_parameter("over_size", Vector2(F.ow, F.oh))
+		m.set_shader_parameter("eye_c", Vector3(F.eye[0], F.eye[1], F.eye[2])); m.set_shader_parameter("c0", Vector3(F.c0[0], F.c0[1], F.c0[2])); m.set_shader_parameter("hr", F.hr)
+		m.set_shader_parameter("grid", Vector4(0.5 / sw, 0.5 / sh, 1023.0 / sw, 1023.0 / sh))
+		m.set_shader_parameter("hair_box", Vector4(F.hairBox[0], F.hairBox[1], F.hairBox[2], F.hairBox[3])); m.set_shader_parameter("brow_box", Vector4(F.browBox[0], F.browBox[1], F.browBox[2], F.browBox[3]))
+		var r: ShaderMaterial = m.duplicate(); r.set_shader_parameter("mirror", 1.0); m.next_pass = r
+		return m
+	_face_m = mk.call(0); _face_mi.material_override = _face_m
+	_eye_m = mk.call(1)
+	var sp := SphereMesh.new(); sp.radius = float(F.er) * Hm; sp.height = sp.radius * 2.0; sp.radial_segments = 16; sp.rings = 10
+	for k in 2:
+		var e := MeshInstance3D.new(); e.mesh = sp; e.material_override = _eye_m; _head.add_child(e); unculled(e); _eyes.append(e)
+	_hair_m = mk.call(2); _hair_mi = MeshInstance3D.new(); _hair_mi.material_override = _hair_m; _head.add_child(_hair_mi); unculled(_hair_mi)
+
+# his face from this frame's record (o: NatSk fw): only when it changes
+func _face(a: PackedFloat32Array, o: int) -> void:
+	if not _face_m: return
+	var t := a.slice(o, o + 39)
+	if t == _face_key: return
+	_face_key = t; var F := face_data(); var Hm: float = F.H
+	# (his build a little gentler than the game's own cartoon of it, the expression as it is: real faces, no caricatures)
+	var wk := PackedFloat32Array(); wk.resize(31)
+	for k in 31: wk[k] = t[k] * (0.85 if k >= 9 and k <= 14 else 0.62)
+	# (and an athlete's: leaner in the cheeks and under the jaw, the cheekbones showing)
+	wk[0] -= 0.25; wk[2] -= 0.35; wk[17] += 0.25; wk[26] += 0.35; wk[28] -= 0.5
+	for k in mini(31, _face_mi.get_blend_shape_count()): _face_mi.set_blend_shape_value(k, wk[k])
+	var lk := int(t[37]); var fc := lk % 16; var bs := (lk / 16) % 16; var ec := (lk / 256) % 16; var st := (lk / 4096) % 16
+	var hc := int(t[38]); var hcol := Color8(hc % 256, (hc / 256) % 256, (hc / 65536) % 256)
+	var sw: float = F.sw; var sh: float = F.sh
+	var tint := Vector3(_skin.r / (242.0 / 255.0), _skin.g / (199.0 / 255.0), _skin.b / (155.0 / 255.0))
+	setp(_face_m, "tint", tint); setp(_hair_m, "tint", tint)
+	setp(_face_m, "eyes", Vector4(t[31], t[32] * 0.82, t[33] * 0.85, t[34])); setp(_face_m, "hood", t[35])   # (a little less wide open than the game's own: up close, real eyes)
+	const HASB := [true, true, false, true, true, true, true, true, false]; const HASM := [false, true, false, true, true, true, true, false, true]
+	var cell: Array = F.cell; var brow: Array = F.brow; fc = clampi(fc, 0, 8); bs = clampi(bs, 0, 6); ec = clampi(ec, 0, 6)
+	var cv := func(c: Array) -> Vector4: return Vector4(c[0], c[1], c[2], c[3])
+	setp(_face_m, "beard_cell", cv.call(cell[fc]) if HASB[fc] else Vector4.ZERO)
+	setp(_face_m, "mark_cell", cv.call(cell[9 + fc]) if HASM[fc] else Vector4.ZERO)
+	setp(_face_m, "brow_cell", cv.call(brow[bs]))
+	# (the seven brows: thick and straight, thin, arched, low and heavy, light, bushy, a scar through one... as weights)
+	const BS := [Vector4(1.0, 0.35, 0.92, 0.0), Vector4(0.7, 0.6, 0.85, 0.002), Vector4(0.9, 1.1, 0.9, 0.003), Vector4(1.2, 0.2, 0.95, -0.004),
+		Vector4(0.8, 0.5, 0.6, 0.001), Vector4(1.35, 0.5, 0.95, -0.002), Vector4(1.0, 0.7, 0.9, 0.0)]
+	setp(_face_m, "brow_s", BS[bs])
+	var h3 := Vector3(hcol.r, hcol.g, hcol.b)
+	setp(_face_m, "beard_col", h3 * 0.7); setp(_face_m, "brow_col", h3 * 0.7 + Vector3(30, 22, 16) / 255.0 * 0.3)
+	setp(_eye_m, "iris_cell", Vector4((1024 + (ec % 4) * 128) / sw, (512 + (ec / 4) * 128) / sh, 128.0 / sw, 128.0 / sh))
+	var E := Vector3(F.eye[0], F.eye[1], F.eye[2])
+	for k in 2:
+		var sg := 1.0 if k == 0 else -1.0
+		(_eyes[k] as Node3D).position = Vector3(E.x, (E.y + t[36]) * sg, E.z) * Hm
+	# his hair: its style's mesh, his dials on it too; a buzz cut shows his skin through it
+	var hm := hair_mesh(st, _face_mi.mesh as ArrayMesh)
+	_hair_mi.mesh = hm; _hair_mi.visible = hm != null
+	if hm:
+		for k in mini(31, hm.get_blend_shape_count()): _hair_mi.set_blend_shape_value(k, wk[k])
+		var hcl := hcol.lerp(_skin, 0.4) if st == 1 else hcol
+		setp(_hair_m, "hair_col", Vector3(hcl.r, hcl.g, hcl.b)); setp(_hair_m, "hair_st", st)
+
+# where the hair starts (head units up from the chin) at th degrees round from the middle of his face, by style - the
+# game's own (sk_draw3d.cpp hairLine): low at the back, over the ears at the sides; FLOW and LONG down over the collar
+const H_SHORT := 0; const H_BUZZ := 1; const H_BALD := 2; const H_FLOW := 3; const H_CURLY := 4; const H_LONG := 5; const H_DREADS := 6; const H_BRAIDS := 7
+static func hair_line(th: float, st: int) -> float:
+	var a := absf(th); var front := 0.84 if st == H_BUZZ or st == H_BRAIDS else 0.82
+	var l := front + 0.03 * cos(th / 58.0 * PI) if a < 58.0 else (front - (a - 58.0) / 24.0 * 0.25 if a < 82.0 else (front - 0.25 - (a - 82.0) / 22.0 * 0.3 if a < 104.0 else 0.26))
+	if st == H_FLOW and a > 96.0: l = minf(l, 0.26 - minf(1.0, (a - 96.0) / 44.0) * 0.36)
+	if st == H_LONG:
+		if a > 92.0: l = minf(l, 0.2 - minf(1.0, (a - 92.0) / 40.0) * 0.55)
+		elif a > 66.0: l = minf(l, 0.6 - (a - 66.0) / 26.0 * 0.45)
+	if st == H_CURLY and a < 58.0: l -= 0.015
+	return l
+
+# a style's hair, as a shell over the head's own grid where it shows below the helmet (it runs out to nothing at the
+# hairline, so it sits on the scalp there; under the helmet's rim it thins away), FLOW and LONG hanging on down past
+# the head's foot over the collar; the head's blend shapes carried over, so it fits every player's own head
+static var _hairs := {}
+static func hair_mesh(st: int, head: ArrayMesh) -> ArrayMesh:
+	if st == H_BALD or head == null: return null
+	if _hairs.has(st): return _hairs[st]
+	var F := face_data(); var Hm: float = F.H; var NT: int = F.NT; var NP: int = F.NP; var sw: float = F.sw; var sh: float = F.sh
+	var A := head.surface_get_arrays(0); var V: PackedVector3Array = A[Mesh.ARRAY_VERTEX]; var N: PackedVector3Array = A[Mesh.ARRAY_NORMAL]; var U: PackedVector2Array = A[Mesh.ARRAY_TEX_UV]
+	var BS := head.surface_get_blend_shape_arrays(0)
+	var T: float = {H_BUZZ: 0.012, H_BRAIDS: 0.014, H_SHORT: 0.032, H_FLOW: 0.045, H_CURLY: 0.07, H_DREADS: 0.04, H_LONG: 0.05}.get(st, 0.035)
+	var zcap := 0.47
+	# the grid: each point's row and column from its picture coordinates
+	var at := {}; var rows := 0; var cols := 0
+	for vi in V.size():
+		var gu := (U[vi].x - 0.5 / sw) / (1023.0 / sw); var gv := (U[vi].y - 0.5 / sh) / (1023.0 / sh)
+		var j := int(round(gu * NT)); var i := int(round(gv * (NP - 1)))
+		at[Vector2i(i, j)] = vi; rows = maxi(rows, i); cols = maxi(cols, j)
+	var ri := []; var cj := []
+	for k in at.keys(): if not ri.has(k.x): ri.append(k.x)
+	for k in at.keys(): if not cj.has(k.y): cj.append(k.y)
+	ri.sort(); cj.sort()
+	var pv := PackedVector3Array(); var pn := PackedVector3Array(); var pu := PackedVector2Array(); var src := PackedInt32Array(); var off := PackedVector3Array()
+	var idx := {}   # (row index in ri, col index in cj) -> new vertex
+	var add := func(key: Vector2i, vi: int, p: Vector3, n: Vector3) -> void:
+		idx[key] = pv.size(); pv.append(p); pn.append(n); pu.append(U[vi]); src.append(vi); off.append(p - V[vi])
+	for a in ri.size():
+		for b in cj.size():
+			var key := Vector2i(ri[a], cj[b]); if not at.has(key): continue
+			var vi: int = at[key]; var z := V[vi].z / Hm; var th := rad_to_deg(atan2(V[vi].y, V[vi].x))   # (the true angle round: the grid's columns are closer over the face)
+			var l := hair_line(th, st)
+			if z < l - 0.04 or z > zcap + 0.02: continue   # (a row past the line: the shader cuts the hairline itself, cleanly)
+			var k := clampf((z - l) / 0.09, 0.0, 1.0); k = k * k * (3.0 - 2.0 * k)
+			var thick := (0.004 + (T - 0.004) * k) * (1.0 - smoothstep(zcap - 0.1, zcap, z))
+			add.call(Vector2i(a, b), vi, V[vi] + N[vi] * (thick * Hm), N[vi])
+	# FLOW and LONG: on down from the head's foot at the back, over the collar
+	var hang := 0
+	for b in cj.size():
+		var key := Vector2i(ri[0], cj[b])
+		if not at.has(key): continue
+		var th := rad_to_deg(atan2(V[at[key]].y, V[at[key]].x)); var l := hair_line(th, st)
+		if l >= -0.02 or not idx.has(Vector2i(0, b)): continue
+		var vi: int = at[key]; var n0 := Vector3(N[vi].x, N[vi].y, 0.0).normalized(); var depth := -0.02 - l + 0.03
+		var nr := clampi(int(ceil(depth / 0.06)), 1, 5); hang = maxi(hang, nr)
+		for r in nr:
+			var dz := depth * float(r + 1) / nr
+			var p := V[vi] + n0 * ((T * 0.8 + 0.015 * (r + 1)) * Hm) + Vector3(-0.025 * (r + 1), 0.0, -dz) * Hm
+			add.call(Vector2i(-1 - r, b), vi, p, n0)
+	var I := PackedInt32Array(); var nb := cj.size()
+	for a in range(-hang, ri.size() - 1):
+		for b in nb:
+			var b2 := (b + 1) % nb
+			var q := [Vector2i(a, b), Vector2i(a, b2), Vector2i(a + 1, b2), Vector2i(a + 1, b)]
+			var ok := true
+			for e in q: if not idx.has(e): ok = false
+			if not ok: continue
+			I.append_array([idx[q[0]], idx[q[2]], idx[q[1]], idx[q[0]], idx[q[3]], idx[q[2]]])
+	if I.is_empty(): _hairs[st] = null; return null
+	var arr := []; arr.resize(Mesh.ARRAY_MAX); arr[Mesh.ARRAY_VERTEX] = pv; arr[Mesh.ARRAY_NORMAL] = pn; arr[Mesh.ARRAY_TEX_UV] = pu; arr[Mesh.ARRAY_INDEX] = I
+	var bsa := []
+	for k in BS.size():
+		var bv: PackedVector3Array = BS[k][Mesh.ARRAY_VERTEX]; var bn: PackedVector3Array = BS[k][Mesh.ARRAY_NORMAL]
+		var sv := PackedVector3Array(); var sn := PackedVector3Array(); sv.resize(pv.size()); sn.resize(pv.size())
+		for q in pv.size(): sv[q] = bv[src[q]] + off[q]; sn[q] = bn[src[q]]
+		var e := []; e.resize(Mesh.ARRAY_MAX); e[Mesh.ARRAY_VERTEX] = sv; e[Mesh.ARRAY_NORMAL] = sn; bsa.append(e)
+	var m := ArrayMesh.new(); m.blend_shape_mode = head.blend_shape_mode
+	for k in BS.size(): m.add_blend_shape(head.get_blend_shape_name(k))
+	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr, bsa)
+	_hairs[st] = m; return m
+
 # the kit: the jersey's 31 parts, glove, stripe, trim, helmet, skin (only rebuilt when it changes)
 func _colors(a: PackedFloat32Array, o: int) -> void:
 	var c := a.slice(o, o + 108)
@@ -177,7 +345,8 @@ func _colors(a: PackedFloat32Array, o: int) -> void:
 	setp(_mats["body"], "pal", pal(C.slice(0, 31)))
 	var glove: Color = C[31]; var lum := glove.r * 0.299 + glove.g * 0.587 + glove.b * 0.114
 	setp(_mats["glove"], "pal", pal([glove, C[32] if lum > 0.7 else C[33], C[32], Color8(176, 150, 112)]))
-	setp(_mats["helmet"], "pal", pal([C[34], Color8(30, 32, 38)]))
+	setp(_mats["helmet"], "pal", pal([C[34], Color8(30, 32, 38), Color8(22, 24, 29)]))   # (the shell, its liner, the black ear covers and strap)
+	_skin = C[35]; if _face_m: _face_key = PackedFloat32Array()   # (his skin: the face is painted again)
 
 # a box: its centre and half sizes in a frame (the game's: o, x, y, z)
 func _place(mi: MeshInstance3D, o: Vector3, x: Vector3, y: Vector3, z: Vector3, c: Vector3, h: Vector3) -> void:
@@ -220,6 +389,7 @@ func apply(a: PackedFloat32Array, o: int) -> void:
 	_blade.transform = Transform3D(Basis(g(bx) * (FT * s), g(by) * (FT * s * (1.0 if side >= 0.0 else -1.0)), g(Vector3(0, 0, 1)) * FT), g(bo) * FT)
 	_colors(a, o + 218)
 	_sweater(a, o + 326)
+	if a.size() >= o + 392: _face(a, o + 353)
 
 # a sweater's number and name (nm: its letters' codes, 0 past the end) as kit_jersey.gdshaderinc reads them: the
 # name as the sheet's glyphs (10-35: A-Z), < 0 past its end

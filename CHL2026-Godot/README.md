@@ -154,6 +154,21 @@ installs over the last. No data pack: the models are inside the APK.
     real score, period and clock in the teams' colours with their crests, GOAL! for a goal, the welcome for the intro
     (`scripts/nat_board.gd`, `shaders/board_nat.gdshader`: the game now sends the score, the clock and the period);
     championship banners and retired numbers in the rafters over each end; steel trusses under the roof.
+- **Faces and bodies** (Dec 2026, toward EA's NHL look):
+  - *Every player his own face*, as the game's own sculpted head draws it (`head3d.inc headHQ`): the head's 31 offsets
+    are blend shapes in `head.glb` (`export_godot.py head_glb`), weighted per player by his build and expression
+    (`sk_draw3d.cpp natFace` sends them in NatSk, with his eyes' shape, face, brows, irises and hair) - leaner than the
+    game's own, as athletes are; his eyes opened to their shape (the lids roll in behind real eyeballs, his irises'
+    colour), lashes and lids drawn exactly where they fall, his brows grown over each eye by style, his skin's own tone
+    with a mottle, a flush, pores and the shadow of his beard, his stubble, beard or freckles, the helmet's brim shading
+    his forehead (`shaders/head_nat.gdshader`); and his hair where it shows under the helmet, cut along its own hairline,
+    FLOW and LONG down over the collar (`nat_skater.gd hair_mesh`).
+  - *A modern helmet* (`make_heads.py sd_helmet`): a broad, low two-piece shell with its seam, ribs and slotted vents
+    over the crown, a brim over the visor, the ledge and adjuster at the back, black ear covers and a chin strap.
+  - *Bigger in his gear* (`make_skater.py`): the pads square his shoulders well out past his own, the sweater hangs from
+    them roomy and straight, fuller sleeves and elbow pads, bigger breezers; the cloth folds - long soft folds from the
+    chest to the hem, bunched round his middle, crumpled a little everywhere, the breezers' broad creases
+    (`kit_light.gdshaderinc folds`).
 - Colours: the game's own (Godot's Compatibility renderer works in the screen's colours, as the game's GL always did),
   so the picture matches the C++ app.
 - `tests/arena_test.tscn` draws the arena on its own from any camera (see the script for its options); with
