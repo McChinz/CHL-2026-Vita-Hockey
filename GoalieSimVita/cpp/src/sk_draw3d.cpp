@@ -1088,15 +1088,54 @@ static const double SKHEAD = 1.25;       // a skater's head beside his padded sh
 // the look of the next head drawn: face picture, hair (geometry, in his own colour), helmet off (the creator), finer mesh
 // shape: a per-player number that sets the build of the head - jaw, chin, cheeks, nose, ears, a shade of skin - so no two
 // players with the same face picture look alike (0: the plain, middle-of-the-road head)
-static struct HeadLook { int face = 0, hair = 0, brow = 0, build = 0, expr = 0, eye = 0, eyeC = 0; Col hc = Col(58, 40, 28); bool noHelm = false, hiq = false; uint32_t shape = 0; } g_hl;
+static struct HeadLook { int face = 0, hair = 0, brow = 0, build = 0, expr = 0, eye = 0, eyeC = 0, her = 0, herW = 100; Col hc = Col(58, 40, 28); bool noHelm = false, hiq = false; uint32_t shape = 0; } g_hl;
 // the build of the face: each structure (Look::build) sets the dials, and a player's own number nudges them about
 // (dials: 0 size, 1 jaw width, 2 chin length, 3 cheeks, 4 nose length, 5 nose prominence, 6 nose width, 7 ears,
 // 8 skin lighter/darker, 9 skin warmer/cooler, 10 squareness, 11 chin width, 12 ears out, 13 head width)
-static const int NDIAL = 30;
+static const int NDIAL = 40;
+// heritage: the bones of a face as they run in families - each a nudge on the dials, the player's own number still
+// spread round it (wide: within a family faces differ more than between them), the family's own features held a
+// little closer. A mixed heritage sits between; the league's European majority is a mix of the European families by
+// each player's own number (heritage 0), never by his name
+// (dials 30 on: 30 a low nose bridge, 31 wide nostrils, 32 a flat midface, 33 the mouth forward, 34 the chin forward,
+// 35 cheek width (the cheekbones' arches), 36 full lids, 37 a round nose tip, 38 an eye fold (the inner corner's,
+// the crease low), 39 the eyes' tilt)
+enum { HP_W, HP_NORD, HP_SLAV, HP_MED, HP_MIDE, HP_AFR, HP_EAS, HP_SEA, HP_SAS, HP_IND, NHPROF };
+static const float *herProf(int p) {
+  struct KV { int k; float v; };
+  static float T[NHPROF][NDIAL]; static bool done = false;
+  if (!done) { done = true;
+    static const std::vector<KV> P[NHPROF] = {
+      {},   // western and central European: the head as sculpted
+      {{17, .45f}, {6, -.35f}, {30, -.45f}, {5, .2f}, {16, .5f}, {36, -.45f}, {29, -.35f}, {33, -.25f}, {34, .35f}, {1, .15f}, {15, .15f}, {23, .25f}, {4, .1f}, {13, -.15f}, {19, .1f}},   // northern: long, a high narrow nose, deep-set under a strong brow, thin lips, a strong chin
+      {{13, .35f}, {35, .55f}, {15, .5f}, {4, -.3f}, {19, .45f}, {32, .25f}, {26, -.2f}, {1, .35f}, {10, .3f}, {29, -.1f}, {37, .35f}, {17, -.15f}, {36, .15f}, {39, .1f}},   // eastern: broad at the cheekbones, a shorter, turned-up nose, a square jaw
+      {{4, .15f}, {5, .25f}, {18, .35f}, {30, -.4f}, {29, .25f}, {13, -.2f}, {26, .2f}, {36, -.35f}, {16, .25f}, {34, .1f}, {19, -.2f}, {14, -.1f}},   // southern: a longer, higher nose with a hump, bigger eyes set deep, fuller lips
+      {{5, .35f}, {18, .45f}, {4, .25f}, {19, -.3f}, {30, -.5f}, {16, .45f}, {36, -.45f}, {29, .3f}, {17, .25f}, {13, -.2f}, {26, .15f}, {22, .1f}, {34, .1f}},   // Middle Eastern: a strong, high, arched nose, deep eyes under a heavy brow
+      {{30, 1.05f}, {31, 1.1f}, {6, .55f}, {5, -.4f}, {37, .6f}, {19, .25f}, {29, 1.0f}, {33, .85f}, {21, .4f}, {34, -.25f}, {16, -.15f}, {23, -.4f}, {14, .3f}, {26, .15f}, {22, .25f}, {15, .2f}, {36, .25f}, {1, .1f}, {4, -.25f}, {20, .2f}},   // African: a low bridge and a broad nose, full lips, the mouth forward, a rounder brow
+      {{30, .95f}, {32, .95f}, {35, .65f}, {15, .4f}, {5, -.45f}, {6, .3f}, {31, .45f}, {37, .35f}, {16, -.6f}, {36, 1.0f}, {23, -.2f}, {14, .45f}, {38, 1.0f}, {39, .45f}, {26, -.1f}, {17, -.1f}, {13, .4f}, {34, -.2f}, {33, .3f}, {29, .2f}, {1, .2f}, {10, .15f}, {4, -.15f}},   // East Asian: a low bridge, a flat midface, broad cheekbones, full lids with the fold, tilted eyes
+      {{30, .85f}, {31, .75f}, {6, .4f}, {37, .45f}, {32, .55f}, {5, -.35f}, {38, .65f}, {39, .25f}, {36, .65f}, {29, .55f}, {33, .45f}, {14, .35f}, {17, -.3f}, {13, .3f}, {15, .3f}, {16, -.4f}, {34, -.2f}, {35, .35f}, {4, -.25f}},   // Southeast Asian: a low, broad nose, fuller lips, a shorter face, a softer fold
+      {{5, .15f}, {4, .1f}, {18, .15f}, {30, -.2f}, {6, .2f}, {31, .25f}, {29, .4f}, {26, .3f}, {36, -.1f}, {16, .1f}, {17, .2f}, {13, -.2f}, {34, -.1f}, {15, .1f}, {33, .2f}, {19, -.3f}, {37, .2f}},   // South Asian: a longer nose, its tip down, big eyes, fuller lips
+      {{35, .8f}, {15, .8f}, {13, .4f}, {17, .1f}, {30, .1f}, {5, .3f}, {18, .35f}, {6, .3f}, {32, .4f}, {36, .5f}, {38, .35f}, {39, .2f}, {16, .1f}, {1, .5f}, {10, .4f}, {29, .2f}, {33, .1f}, {34, .1f}, {26, -.15f}, {31, .2f}}};   // Indigenous: broad, high cheekbones, a strong jaw, a straight or arched nose, full lids
+    for (int q = 0; q < NHPROF; q++) for (const KV &e : P[q]) T[q][e.k] = e.v; }
+  return T[std::max(0, std::min(NHPROF - 1, p))]; }
+// this player's heritage on every dial (g_hl: his heritage, how strongly, his own number for the European mix)
+static void herDials(float *o) {
+  for (int k = 0; k < NDIAL; k++) o[k] = 0;
+  const uint32_t sh = g_hl.shape ? g_hl.shape : 0x5bd1e995u; auto hv = [&](uint32_t salt) { uint32_t h = (sh ^ salt) * 2654435761u; h ^= h >> 16; h *= 2246822519u; h ^= h >> 13; return (h % 1000) / 1000.0f; };
+  float eu[NDIAL] = {};
+  { const float r = hv(0x1234567u) * 100; const int a = r < 40 ? HP_W : r < 62 ? HP_NORD : r < 84 ? HP_SLAV : HP_MED;
+    int b = (int)(hv(0x7654321u) * 4) % 4; if (b == a) b = (b + 1) % 4;   // (and a little of another)
+    const float wa = .55f + .45f * hv(0x2468ACEu), wb = .15f + .25f * hv(0x13579BDu); const float *A = herProf(a), *B = herProf(b);
+    for (int k = 0; k < NDIAL; k++) eu[k] = A[k] * wa + B[k] * wb; }
+  static const int PRIM[NHER] = {HP_W, HP_NORD, HP_SLAV, HP_MED, HP_MIDE, HP_AFR, HP_EAS, HP_SEA, HP_SAS, HP_IND, HP_AFR, HP_EAS, HP_SEA, HP_IND};
+  static const float PW[NHER] = {0, 1, 1, 1, 1, 1, 1, 1, 1, 1, .55f, .5f, .5f, .5f};
+  const int h = std::max(0, std::min(NHER - 1, g_hl.her)); const float a = PW[h] * clamp(g_hl.herW, 0, 100) / 100.f; const float *P = herProf(PRIM[h]);
+  for (int k = 0; k < NDIAL; k++) o[k] = P[k] * a + eu[k] * (1 - a); }
 static inline double hShape(int k) {
   // (dials 14 on shape only the sculpted head (Android): 14 eyes apart, 15 cheekbones, 16 brow ridge, 17 face length,
   // 18 nose hump, 19 nose tip up, 20 flat nose, 21 mouth width, 22 upper lip length, 23 forehead slope, 24 gaunt,
-  // 25 chin cleft, 26 eye size, 27 fullness (weight: jowls, under the chin), 28 heavy jaw, 29 lip thickness)
+  // 25 chin cleft, 26 eye size, 27 fullness (weight: jowls, under the chin), 28 heavy jaw, 29 lip thickness; 30 on: the
+  // heritage's, above)
   static const float BP[NBUILD][NDIAL] = {{0},
     //  size  jaw   chin  chk   nlen  nprm  nwid  ears  skL   skW   sq    chW   earO  hdW     eyeA  chB   brow  fLen  hump  tipU  flat  mthW  uLip  fhd   gnt   clft  eye   full  hJaw  lips
     {0,     .9f,  -.1f, 0,    0,    0,    0,    0,    0,    0,    1,    .7f,  0,    .2f,    0,    .2f,  .4f,  0,    0,    0,    0,    .1f,  0,    0,    0,    .2f,  0,    0,    .6f,  0},      // square
@@ -1111,8 +1150,13 @@ static inline double hShape(int k) {
     {.1f,   .8f,  0,    .2f,  -.2f, 0,    1,    .3f,  0,    0,    .8f,  .6f,  .5f,  .5f,    0,    .2f,  1.1f, 0,    0,    0,    1.2f, .3f,  0,    0,    0,    0,    -.5f, .2f,  .8f,  .3f},    // boxer
     {.2f,   1,    -.2f, 1,    0,    0,    .3f,  0,    0,    0,    .2f,  .4f,  0,    .6f,    0,    -.3f, .3f,  -.2f, 0,    0,    .2f,  .2f,  0,    0,    -1,   .3f,  0,    1.2f, .5f,  .3f}};   // heavyset
   if (k < 0 || k >= NDIAL) return 0;
-  double v = BP[std::max(0, std::min(NBUILD - 1, g_hl.build))][k];
-  if (g_hl.shape) { uint32_t h = (g_hl.shape ^ (uint32_t)(k * 0x9E3779B9u)) * 2246822519u; h ^= h >> 15; h *= 3266489917u; h ^= h >> 13; v += ((h % 2001) / 1000.0 - 1) * (k == 8 || k == 9 ? 1 : k >= 14 ? .75 : .65); }   // (wide: every player his own face)
+  float hd[NDIAL]; herDials(hd);
+  double v = BP[std::max(0, std::min(NBUILD - 1, g_hl.build))][k] + hd[k];
+  if (g_hl.shape) { uint32_t h = (g_hl.shape ^ (uint32_t)(k * 0x9E3779B9u)) * 2246822519u; h ^= h >> 15; h *= 3266489917u; h ^= h >> 13;
+    double amp = k == 8 || k == 9 ? 1 : k == 38 ? .12 : k >= 30 ? (k == 39 ? .35 : .45) : k == 4 || k == 5 || k == 18 ? .45 : k >= 14 ? .75 : .65;   // (the nose a little less: big noses read as cartoons)
+    amp *= 1 - .35 * std::min(1.0, (double)std::fabs(hd[k]));   // (a family's own features held a little closer)
+    v += ((h % 2001) / 1000.0 - 1) * amp; }   // (wide: every player his own face)
+  if (k == 38) v = std::max(0.0, v);   // (a fold, or none)
   return clamp(v, -1.4, 1.4); }
 // hair: a shell just outside the skull, cut along the hairline (low at the back, over the ears at the sides); FLOW and
 // LONG hang down behind the neck. Under a helmet only what shows below it is drawn
@@ -1276,15 +1320,34 @@ static void headFeatures(const M3 &f, double H, const std::vector<Ring> &R, cons
 }
 #include "head3d.inc"
 // the Godot app's head for this NatSk: the weights and the eyes as headHQ works them out for g_hl (his look)
-static void natFace(NatSk &n) {
-  float w[48]; headWeights(w); for (int k = 0; k < 31; k++) n.fw[k] = w[k];
-  const EyeShape es = headEyeShape(); n.eyeS[0] = es.hw; n.eyeS[1] = es.up; n.eyeS[2] = es.dn; n.eyeS[3] = es.tilt; n.eyeS[4] = es.hood; n.eyeS[5] = .011f * w[16];
+// k: his size (the game's: s / SCL) - with his weight, how heavy he is for his height, which shows in his face too:
+// fuller cheeks and jowls on a heavy man, a lean one's hollows under the cheekbones (as nat_skater.gd _build does his body)
+static void natFace(NatSk &n, double k = 1) {
+  float w[48]; headWeights(w); const EyeShape es = headEyeShape();
+  // (as the Godot app's head has them: his own number's spread and his face's structure a little gentler than the
+  // game's cartoon of them - real faces, no caricatures - his heritage's bones as they are, his expression nearly so)
+  float hd[NDIAL]; herDials(hd);
+  static const int DI[39] = {1, 2, 3, 4, 5, 6, 10, 11, 13, -1, -1, -1, -1, -1, -1, -1, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37};
+  for (int q = 0; q < 39; q++) { const float hq = DI[q] >= 0 ? hd[DI[q]] : 0; n.fw[q] = q >= 9 && q <= 14 ? w[q] * .85f : (w[q] - hq) * .66f + hq; }
+  const double ht = 72.6 * (1 + (k - 1) / 1.4), heavy = clamp((n.wt - (192 + (ht - 72.6) * 6.5)) / 22, -1.2, 1.4);
+  n.fw[28] += (float)(heavy * (heavy > 0 ? .5 : .3)); n.fw[2] += (float)(heavy * .22); if (heavy < 0) n.fw[26] += (float)(-heavy * .25);
+  n.eyeS[0] = es.hw; n.eyeS[1] = es.up; n.eyeS[2] = es.dn; n.eyeS[3] = es.tilt; n.eyeS[4] = es.hood; n.eyeS[5] = .011f * w[16]; n.eyeS[6] = es.fold; n.eyeS[7] = es.full;
   n.face = g_hl.face; n.brow = g_hl.brow; n.eyeC = g_hl.eyeC; n.hair = g_hl.hair; natC(n.hairC, g_hl.hc); }
 // ... for someone the game doesn't draw a head for itself (the benches, the officials): his look from his name
-static void natFaceOf(NatSk &n, const std::string &nm) {
+static void natFaceOf(NatSk &n, const std::string &nm, double k = 1) {
   const HeadLook keep = g_hl; const Look L = lookOf(nm);
-  g_hl = HeadLook(); g_hl.face = L.face; g_hl.hair = L.hair; g_hl.brow = L.brow; g_hl.build = L.build; g_hl.expr = L.expr; g_hl.eye = L.eye; g_hl.eyeC = L.eyeC;
-  g_hl.hc = hairCol(L.hairC); g_hl.shape = skHash(nm + "#shape") | 1u; natFace(n); g_hl = keep; }
+  g_hl = HeadLook(); g_hl.face = L.face; g_hl.hair = L.hair; g_hl.brow = L.brow; g_hl.build = L.build; g_hl.expr = L.expr; g_hl.eye = L.eye; g_hl.eyeC = L.eyeC; g_hl.her = L.her; g_hl.herW = L.herW;
+  g_hl.hc = hairCol(L.hairC); g_hl.shape = skHash(nm + "#shape") | 1u; natFace(n, k); g_hl = keep; }
+// (tests: chl_host facedump - a player's face as the Godot app gets it; her < 0: his own heritage)
+void sk3FaceDump(FILE *o, const std::string &nm, int her, int herW, int skin, float wt, double k) {
+  Look L = lookOf(nm); if (her >= 0) { L.her = her; L.herW = herW; } if (skin >= 0) L.skin = skin;
+  if (her >= 4 || L.skin >= 2) { L.hairC = 0; L.eyeC = 1; }   // (a test's: dark hair and eyes with a darker skin, as lookOf gives them)
+  lookOverride(nm, &L); NatSk n; n.wt = wt; natFaceOf(n, nm, k); lookOverride(nm, nullptr);
+  const Col sk = skinTone(L.skin);
+  fprintf(o, "{\"nm\": \"%s\", \"her\": %d, \"herW\": %d, \"skin\": [%d, %d, %d], \"wt\": %.1f, \"k\": %.3f, \"fw\": [", nm.c_str(), L.her, L.herW, (int)sk.r, (int)sk.g, (int)sk.b, wt, k);
+  for (int q = 0; q < 39; q++) fprintf(o, "%s%.4f", q ? ", " : "", n.fw[q]);
+  fprintf(o, "], \"eyeS\": ["); for (int q = 0; q < 8; q++) fprintf(o, "%s%.5f", q ? ", " : "", n.eyeS[q]);
+  fprintf(o, "], \"look\": %d, \"hairC\": %d}\n", n.face + 16 * n.brow + 256 * n.eyeC + 4096 * n.hair, n.hairC[0] + 256 * n.hairC[1] + 65536 * n.hairC[2]); }
 static void drawHead(const M3 &f, V3 neckBase, Col skin, int kind, Col helm, Col acc, Col acc2, double hk = 1) {
   const double H = HEADH * hk * (1 + .025 * hShape(0)); const bool fine = g_lod > .62; float g0 = g_gloss; const TexR *lt0 = g_limbTex; g_limbTex = nullptr; g_gloss = .1f;
   { double br = .05 * hShape(8), wm = .035 * hShape(9); skin = Col((float)std::min(255.0, skin.r * (1 + br + wm)), (float)std::min(255.0, skin.g * (1 + br)), (float)std::min(255.0, skin.b * (1 + br - wm)), skin.a); }
@@ -1632,7 +1695,7 @@ static void drawSkater3_(Skater *p) {
   // head: on a neck, held up and looking at the play however far he leans
   { M3 hf = pitch(moveTo(torH, {.03 * s, 0, (s3 ? 1.41 : 1.5) * s}), -lean * .7); hf.O = tor.ap({.03 * s, 0, (s3 ? 1.41 : 1.5) * s}); g_limbTex = nullptr;   // (the new skater: his head down on his shoulders, in the collar - no long bare neck)
     if (idle) { double a = .3 * std::sin(iT * .37) + .08 * std::sin(iT * 1.13), c = std::cos(a), sn = std::sin(a); V3 X = hf.X, Y = hf.Y; hf.X = X * c + Y * sn; hf.Y = Y * c - X * sn; }   // (looking round)
-    g_hl.face = p->face; g_hl.hair = p->hair; g_hl.brow = p->brow; g_hl.build = p->build; g_hl.expr = p->expr; g_hl.eye = p->eye; g_hl.eyeC = p->eyeC; g_hl.hc = hairCol(p->hairC); g_hl.shape = g_prevBody ? g_previewShape : (g_meLookOn && SK && p == SK->user) ? 0u : skHash(p->nm + "#shape") | 1u; if (g_natSk) { natM3(g_natSk->head, hf); natFace(*g_natSk); } else drawHead(hf, tor.ap({0, 0, 1.36 * s}), K.skin, 0, K.helm, K.stripe, K.trim, SKHEAD); g_hl = HeadLook(); }
+    g_hl.face = p->face; g_hl.hair = p->hair; g_hl.brow = p->brow; g_hl.build = p->build; g_hl.expr = p->expr; g_hl.eye = p->eye; g_hl.eyeC = p->eyeC; g_hl.her = p->her; g_hl.herW = p->herW; g_hl.hc = hairCol(p->hairC); g_hl.shape = g_prevBody ? g_previewShape : (g_meLookOn && SK && p == SK->user) ? 0u : skHash(p->nm + "#shape") | 1u; if (g_natSk) { natM3(g_natSk->head, hf); natFace(*g_natSk, s / SCL); } else drawHead(hf, tor.ap({0, 0, 1.36 * s}), K.skin, 0, K.helm, K.stripe, K.trim, SKHEAD); g_hl = HeadLook(); }
   g_gloss = .1f;
   // the stick: hands low on his stick side, the blade on the ice ahead (raised on a wind-up, out on a poke)
   // (a shot fake: the stick comes up and back like a real shot, then stops - fakeA runs .32 s)
@@ -2119,7 +2182,7 @@ static void natBench() {
           gr[j] = base.ap({.25 * s, sy * .62 * s, hipZ + 2.35 * s + bob * .3}); } }
       natPose(P, base, hipZ, lean, Kn, An, gr, s);
       sk3Draw(nullptr, P, K, s, false, 0);
-      natHead(nk, P, s, cheer ? 0.0 : natLook(P.tor, puck) * .8); natFaceOf(nk, q->nm);
+      natHead(nk, P, s, cheer ? 0.0 : natLook(P.tor, puck) * .8); natFaceOf(nk, q->nm, s / SCL);
       // his stick, leaning on the boards in front of him (the blade on the floor)
       const V3 top{(float)(px + .35 * s), (float)(yb + .35), (float)(SK_BH + .25)}, blade{(float)(px + .1 * s), (float)(yb + 1.9), .1f};
       natV(nk.top, top); natV(nk.blade, blade); natV(nk.sd, norm(blade - top)); nk.side = 1; nk.s = (float)s; nk.bladeYaw = (float)(-PI / 2 + .35);
@@ -2752,7 +2815,7 @@ void sk3Portrait(std::vector<PortTri> &out, Col jersey, Col stripe, Col skin, bo
     static const Pose GPOSE[4] = {GP_NONE, GP_LO, GP_HI, GP_DIVE};
     int pp = pose % 4; if (pp) { g.hasAn = true; g.an.p = GPOSE[pp]; g.an.s = (pose / 4) % 2 ? 1 : -1; g.an.t = .3; g.an.i = .2; g.an.h = 5; g.an.o = .3; }
     drawGoalie3(g, 0); }
-  else { Skater p; p.team = 0; p.x = 0; p.y = 0; p.ang = yaw; p.nm = nm; p.sh = rightShot ? 'R' : 'L'; p.skin = skin; { Look L = lookOf(nm); p.face = L.face; p.hair = L.hair; p.hairC = L.hairC; p.brow = L.brow; p.build = L.build; p.expr = L.expr; p.eye = L.eye; p.eyeC = L.eyeC; }
+  else { Skater p; p.team = 0; p.x = 0; p.y = 0; p.ang = yaw; p.nm = nm; p.sh = rightShot ? 'R' : 'L'; p.skin = skin; { Look L = lookOf(nm); p.face = L.face; p.hair = L.hair; p.hairC = L.hairC; p.brow = L.brow; p.build = L.build; p.expr = L.expr; p.eye = L.eye; p.eyeC = L.eyeC; p.her = L.her; p.herW = L.herW; }
     switch (pose % 5) { case 0: p.vx = std::cos(yaw) * 26; p.vy = std::sin(yaw) * 26; p.ph = 1.2; break;   // flying up the ice
       case 1: p.wind = .85; p.windT = .6; break;                                                       // loading up a slapper
       case 2: p.vx = std::cos(yaw) * 18; p.vy = std::sin(yaw) * 18; p.ph = 3.0; p.dash = .3; break;    // the first explosive strides
@@ -2791,7 +2854,7 @@ static void natStill(const HeroSpec &hs, int pose, float turn, double hx, double
     int pp = pose % 4; if (pp) { g.hasAn = true; g.an.p = GPOSE[pp]; g.an.s = (pose / 4) % 2 ? 1 : -1; g.an.t = .3; g.an.i = .2; g.an.h = 5; g.an.o = .3; }
     drawGoalie3(g, 0); }
   else { Skater p; p.team = 0; p.x = hx; p.y = hy; p.ang = yaw; p.nm = hs.nm; p.sh = hs.right ? 'R' : 'L'; p.skin = hs.skin; p.num = hs.num >= 0 ? hs.num : -1;
-    { Look L = lookOf(hs.nm); p.face = L.face; p.hair = L.hair; p.hairC = L.hairC; p.brow = L.brow; p.build = L.build; p.expr = L.expr; p.eye = L.eye; p.eyeC = L.eyeC; }
+    { Look L = lookOf(hs.nm); p.face = L.face; p.hair = L.hair; p.hairC = L.hairC; p.brow = L.brow; p.build = L.build; p.expr = L.expr; p.eye = L.eye; p.eyeC = L.eyeC; p.her = L.her; p.herW = L.herW; }
     switch (pose % 5) { case 0: p.vx = std::cos(yaw) * 26; p.vy = std::sin(yaw) * 26; p.ph = 1.2; break;
       case 1: p.wind = .85; p.windT = .6; break;
       case 2: p.vx = std::cos(yaw) * 18; p.vy = std::sin(yaw) * 18; p.ph = 3.0; p.dash = .3; break;
@@ -2869,7 +2932,7 @@ void sk3SkaterPreview(double cx, double by, double hgt, const Look &L, Col jerse
   for (auto &b : GB) b.clear(); GA.clear(); GL_HEAD.clear(); GL_HEADO.clear();
   Col skin = skinTone(L.skin); Kit K = g_prevKit ? *g_prevKit : portKit(jersey, stripe, skin, 1); K.skin = skin; g_kitOv = &K;   // (your sweater: the yoke cut)
   Skater p; p.team = 0; p.x = 0; p.y = 0; p.ang = yaw; p.nm = nm; p.sh = rightShot ? 'R' : 'L'; p.skin = skin; p.num = num;
-  p.face = L.face; p.hair = L.hair; p.hairC = L.hairC; p.brow = L.brow; p.build = L.build; p.expr = L.expr; p.eye = L.eye; p.eyeC = L.eyeC;
+  p.face = L.face; p.hair = L.hair; p.hairC = L.hairC; p.brow = L.brow; p.build = L.build; p.expr = L.expr; p.eye = L.eye; p.eyeC = L.eyeC; p.her = L.her; p.herW = L.herW;
   double it0 = g_idleT; g_idleT = t; g_prevBody = true; drawSkater3(&p); g_prevBody = false; g_idleT = it0; g_kitOv = nullptr;
   GB[5].clear();   // (no ice under him here)
   if (gpu) { ctx.flush(); float M[16]; clipMatrix(M); int tp = 1 + g_plod; if (clip) plat_clip3d(clip[0], clip[1], clip[2], clip[3]);
@@ -2918,7 +2981,7 @@ void sk3HeadPreview(double cx, double cy, double hgt, const Look &L, float yaw, 
     const Kit KB = portKit(jersey, hex("#ffffff"), hex("#e0a878"), 1);   // (the creator's sweater, as on the next screen: his shoulders are its yoke)
     blob(tor, {-.05 * H, 0, .74 * H}, {.36 * H, .9 * H, .34 * H}, KB.yoke, 6, 14, .7f);
     blob(tor, {.0, 0, 1.04 * H}, {.2 * H, .25 * H, .07 * H}, shade(KB.collar, -.3), 4, 10); g_gloss = g0; }
-  g_hl = HeadLook(); g_hl.face = L.face; g_hl.hair = L.hair; g_hl.brow = L.brow; g_hl.build = L.build; g_hl.expr = L.expr; g_hl.eye = L.eye; g_hl.eyeC = L.eyeC; g_hl.hc = hairCol(L.hairC); g_hl.noHelm = !helmet; g_hl.hiq = true; g_hl.shape = g_previewShape;
+  g_hl = HeadLook(); g_hl.face = L.face; g_hl.hair = L.hair; g_hl.brow = L.brow; g_hl.build = L.build; g_hl.expr = L.expr; g_hl.eye = L.eye; g_hl.eyeC = L.eyeC; g_hl.her = L.her; g_hl.herW = L.herW; g_hl.hc = hairCol(L.hairC); g_hl.noHelm = !helmet; g_hl.hiq = true; g_hl.shape = g_previewShape;
   Col hc = lum(jersey) > .78 ? hex("#f1f4f8") : shade(jersey, -.12);
   drawHead(hf, hf.ap({-.06 * H, 0, -.3 * H}), skin, 0, hc, jersey, jersey);
   g_hl = HeadLook();

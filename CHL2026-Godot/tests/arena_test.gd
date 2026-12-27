@@ -4,6 +4,7 @@
 # net: a goal in the far net that long ago (its bulge); bottle: its water bottle in the air there
 # ledk=K: the boards' LED ads showing their run's Kth (nat_arena.gd PLAYLIST); wipe=FT,AT: a change FT ft round from AT
 # world=PATH: a frame of a game (game.gd dump=PATH) - its players, goalies and arena - seen from this camera
+# nohelm=1: the skaters' helmets off (their faces, for a look at them)
 # post=1: through the game's broadcast look (broadcast.gd: glow, depth of field on what's nearest the middle, grade)
 # cam: the eye and what it looks at, in the game's feet (the broadcast camera sits about 38 ft behind the play, 26 up).
 extends Node3D
@@ -33,6 +34,7 @@ var _n := 0
 var world := PackedFloat32Array()   # (world=PATH: a frame of a game - its players - from game.gd dump=)
 var natives: Node3D
 var world_path := ""
+var nohelm := false
 
 func _ready() -> void:
 	for a in OS.get_cmdline_user_args():
@@ -55,6 +57,7 @@ func _ready() -> void:
 			"ledk": ledk = int(v[0])
 			"wipe": wipe_ft = float(v[0]); led_at = float(v[1]) if v.size() > 1 else 0.0
 			"post": post = int(v[0]) == 1
+			"nohelm": nohelm = int(v[0]) == 1
 	var holder: Node = self
 	if post:   # (the 3D in its own picture, as the game has it, and the look over it)
 		var sv := SubViewport.new(); sv.size = Vector2i(960, 544); sv.transparent_bg = true; sv.msaa_3d = Viewport.MSAA_4X; sv.own_world_3d = true
@@ -110,6 +113,8 @@ func _process(_dt: float) -> void:
 		if cel >= 0: w[o + 19] = cel
 		if phase != 3: w[o + 18] = phase
 		natives.update(w)
+		if nohelm:
+			for n in natives.skaters: (n._helmet as Node3D).visible = false
 		if look: look.frame(true, natives.focus, 1.0)
 		if _n == 7:
 			await RenderingServer.frame_post_draw

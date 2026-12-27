@@ -173,7 +173,20 @@ installs over the last. No data pack: the models are inside the APK.
   shows on a broadcast: the game poses him to it, `sk_draw3d.cpp drawSkater3_` - his blade stays on the puck), his
   body filled out by his weight for that height and his own frame - heavy through the middle and the thighs, broad and
   square at the shoulder pads, or lean all over (`kit_native.gdshader build`, `nat_skater.gd _build`); his head a
-  little less different than his height; his own stance, some low and bent over, some up tall.
+  little less different than his height; his own stance, some low and bent over, some up tall. A lean or narrow
+  player's kit is a size smaller: each part (sweater, shoulder pads, sleeves, breezers) taken in by a share of its own
+  thickness so it keeps its shape (`skater.glb` COLOR_0: each point's distance from its bone, `kit_native.gdshader slim`)
+  - never shrink-wrapped.
+- **Faces built on their own bones**: every player has a heritage (`sk_draw3d.cpp herProf` / `herDials`): European
+  (the league's majority, each a mix of the northern, eastern, southern and western families by his own number),
+  northern, eastern or southern European, Middle Eastern, African, East Asian, Southeast Asian, South Asian, Indigenous,
+  or a mix of one with European. Each is a set of nudges on the face's dials: how high the nose's bridge stands, how
+  broad its base and tip, how flat or deep the face is side on, how far the mouth and chin come forward, how wide the
+  cheekbones sit, how full or deep-set the lids are, the fold at the eye's inner corner and a low crease
+  (`head_nat.gdshader lid_edges`), the eyes' tilt. His own number still spreads round it: within a family faces differ
+  more than between them. The head has eight new blend shapes for these (`human_head.py` 31-38); his weight for his
+  height shows in his face too (fuller, or leaner under the cheekbones). Players listed in `sk_core.cpp KNOWN_LOOK`
+  have their own; the creator has a HERITAGE row; `looks.txt` takes `heritage=` and `blend=` (0-100).
 - Colours: the game's own (Godot's Compatibility renderer works in the screen's colours, as the game's GL always did),
   so the picture matches the C++ app.
 - `tests/arena_test.tscn` draws the arena on its own from any camera (see the script for its options); with

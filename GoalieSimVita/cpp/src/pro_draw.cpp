@@ -92,7 +92,7 @@ static void drawNew() {
   // right: every choice
   panel(rx, top, rw, sh, .62); topLine(rx, top, rw, hex("#f26b5b"));
   T("CUSTOMIZE", rx + .025 * U, top + .035 * U, .02, "#94a3b8", AL_LEFT, 800);
-  double ry = top + .06 * U, bh2 = .07 * U, gap = .006 * U, rh = std::min(.068 * U, (bot - ry - 2 * bh2 - .06 * U) / 9 - gap);
+  double ry = top + .06 * U, bh2 = .07 * U, gap = .006 * U, rh = std::min(.068 * U, (bot - ry - 2 * bh2 - .06 * U) / 10 - gap);
   auto row = [&](const char *lab, const std::string &key, const std::string &val, Col sw, bool swatch) {
     double x = rx + .012 * U, w = rw - .024 * U; glass(x, ry, w, rh, .45); T(lab, x + .018 * U, ry + rh / 2, .0175, "#cbd5e1", AL_LEFT, 800);
     double bw = std::min(.06 * U, rh * 1.1), bx1 = x + w - .01 * U - bw, bx0 = x + w * .42;
@@ -105,6 +105,7 @@ static void drawNew() {
     ry += rh + gap; };
   row("SKIN", "skin", "TONE " + istr(pendLook.skin + 1), skinTone(pendLook.skin), true);
   row("FACE", "face", faceName(pendLook.face), Col(0, 0, 0), false);
+  row("HERITAGE", "her", herName(pendLook.her), Col(0, 0, 0), false);
   row("STRUCTURE", "build", buildName(pendLook.build), Col(0, 0, 0), false);
   row("HAIR", "hair", hairName(pendLook.hair), Col(0, 0, 0), false);
   row("HAIR COLOUR", "hairc", hairCName(pendLook.hairC), hairCol(pendLook.hairC), true);
@@ -1548,7 +1549,7 @@ bool proTap(const std::string &id) {
   if (id == "pfinish") { screen = "proinfo"; mFocus = trimS(pname).empty() ? "pname" : "pgo"; return true; }
   if (id == "pinfoback") { screen = "pronew"; mFocus = "pfinish"; return true; }
   if (id == "pname") { proNameEdit(); return true; }
-  if (id == "prand") { Look o = pendLook; pendLook = lookOf("R" + istr(rand()) + istr((int)std::fmod(now(), 9973.0))); (void)o; return true; }
+  if (id == "prand") { const std::string nm = "R" + istr(rand()) + istr((int)std::fmod(now(), 9973.0)); pendLook = lookOf(nm); lookRandomHeritage(pendLook, skHash(nm + "#her")); return true; }
   if (pre(id, "cturn:")) { cTurn += atoi(id.c_str() + 6) * PI / 4; return true; }
   if (id == "chelm") { cHelm = !cHelm; return true; }
   if (pre(id, "pnum:")) { int d = atoi(id.c_str() + 5); pendNum = ((pendNum - 1 + d) % 99 + 99) % 99 + 1; return true; }
@@ -1557,7 +1558,7 @@ bool proTap(const std::string &id) {
   if (id == "psh:L" || id == "psh:R") { pendSh = id[4]; return true; }
   if (pre(id, "look:")) { size_t c = id.find(':', 5); std::string k = id.substr(5, c - 5); int d = atoi(id.c_str() + c + 1);
     auto cyc = [&](int &v, int n) { v = ((v + d) % n + n) % n; };
-    if (k == "skin") cyc(pendLook.skin, NSKIN); else if (k == "face") cyc(pendLook.face, NFACE); else if (k == "hair") cyc(pendLook.hair, NHAIR); else if (k == "hairc") cyc(pendLook.hairC, NHAIRC); else if (k == "brow") cyc(pendLook.brow, NBROW); else if (k == "build") cyc(pendLook.build, NBUILD); else if (k == "expr") cyc(pendLook.expr, NEXPR); else if (k == "eye") cyc(pendLook.eye, NEYE); else if (k == "eyec") cyc(pendLook.eyeC, NEYEC);
+    if (k == "skin") cyc(pendLook.skin, NSKIN); else if (k == "face") cyc(pendLook.face, NFACE); else if (k == "hair") cyc(pendLook.hair, NHAIR); else if (k == "hairc") cyc(pendLook.hairC, NHAIRC); else if (k == "brow") cyc(pendLook.brow, NBROW); else if (k == "build") cyc(pendLook.build, NBUILD); else if (k == "expr") cyc(pendLook.expr, NEXPR); else if (k == "eye") cyc(pendLook.eye, NEYE); else if (k == "eyec") cyc(pendLook.eyeC, NEYEC); else if (k == "her") { cyc(pendLook.her, NHER); pendLook.herW = 100; }
     return true; }
   if (id == "pgo") { std::string nm = trimS(pname); if (nm.empty()) { mFocus = "pname"; return true; } proNew(nameTarget, nm, pendNum, pendDiff, pendPos, pendSh, &pendLook); setLast("pro", nameTarget); screen = "draft"; draftT0 = now(); return true; }
   if (!CR) return false;

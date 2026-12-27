@@ -24,6 +24,7 @@ uniform vec3 c0 = vec3(0.0, 0.0, 0.45);   // the head's middle (its rays)
 uniform float hr = 0.049;                 // (how far behind the eyeball the opened lid sinks)
 uniform vec4 eyes = vec4(0.056, 0.02, 0.0135, 0.0);   // his eyes' opening: half width, up, down, the outer corner's tilt
 uniform float hood = 0.0;
+uniform vec2 lid = vec2(0.0);             // his heritage's lids: x the inner corner's fold (and a low, soft crease), y how full the lids are (< 0: deep-set)
 uniform vec4 grid = vec4(0.000326, 0.000488, 0.666, 0.999);   // the picture's grid: u, v of point 0, the grid's span in u, v
 uniform vec4 hair_box = vec4(0.0);        // the grid's box the beard's and marks' cells cover
 uniform vec4 brow_box = vec4(0.0);
@@ -47,12 +48,20 @@ varying float vglow;
 varying float vlid;
 varying float vao;
 
+// his eye's opening at u (out from its middle, head units; uh: in half widths, < 0 toward his nose): its upper and lower
+// edges. A fold over the inner corner shortens the opening on that side and brings the upper lid down over it
+vec2 lid_edges(float u, float uh) {
+	float ue = uh < 0.0 ? uh * (1.0 + 0.22 * lid.x) : uh, k = max(0.0, 1.0 - ue * ue);
+	float top = eyes.y * pow(k, 0.7) * (1.0 - 0.2 * uh) + eyes.w * u - hood * 0.004 - lid.x * 0.003 * smoothstep(0.2, -0.9, uh);
+	return vec2(top, -eyes.z * pow(k, 0.8) + eyes.w * 0.6 * u);
+}
+
 void vertex() {
 	vec3 p = VERTEX / H; vec3 nn = NORMAL; vlid = -1.0;
 	if (part == 0 && COLOR.r > 0.25) {   // (an eye's lids: open them to his shape)
 		float sg = COLOR.r > 0.75 ? -1.0 : 1.0; vec3 EC = vec3(eye_c.x, eye_c.y * sg, eye_c.z);
-		float u = (p.y - EC.y) * sg, v = p.z - EC.z, uh = u / eyes.x, k = max(0.0, 1.0 - uh * uh);
-		float top = eyes.y * pow(k, 0.7) * (1.0 - 0.2 * uh) + eyes.w * u - hood * 0.004, bot = -eyes.z * pow(k, 0.8) + eyes.w * 0.6 * u;
+		float u = (p.y - EC.y) * sg, v = p.z - EC.z, uh = u / eyes.x;
+		vec2 tb = lid_edges(u, uh); float top = tb.x, bot = tb.y;
 		float inn = min(top - v, v - bot); float s = clamp(inn / 0.0075 + 0.5, 0.0, 1.0); s = s * s * (3.0 - 2.0 * s);
 		if (p.x < EC.x) s = 0.0;
 		if (s > 0.0) {
@@ -133,7 +142,10 @@ void fragment() {
 		} else {
 			vec2 g = (UV - grid.xy) / grid.zw;
 			c = texture(tex, UV).rgb * tint;
-			c = mix(vec3(dot(c, vec3(0.3, 0.55, 0.15))), c, 0.84);   // (the picture's a little too orange for skin under arena light)
+			// (the picture's a little too orange for skin under arena light - but dark skin keeps its warmth and richness,
+			// and shows the light's sheen more: greyed down it reads as mud)
+			float dk = 1.0 - smoothstep(0.3, 0.75, dot(tint, vec3(0.3, 0.55, 0.15)));
+			c = mix(vec3(dot(c, vec3(0.3, 0.55, 0.15))), c, 0.84 + 0.2 * dk) * (1.0 + 0.1 * dk);
 			// no skin is one flat colour: a faint mottle, warmer and cooler; where he shaves, the shadow of the beard
 			float mt = vnoise(vm * 9.0) - 0.5; c *= vec3(1.0 + mt * 0.07, 1.0 + mt * 0.035, 1.0 - mt * 0.02);
 			float jaw = smoothstep(0.34, 0.22, vm.z) * smoothstep(0.1, 0.24, vm.x) + smoothstep(0.33, 0.29, vm.z) * smoothstep(0.24, 0.2, vm.z) * smoothstep(0.3, 0.36, vm.x);
@@ -147,14 +159,15 @@ void fragment() {
 			// crease above the upper lid, the socket a little darker round it
 			{
 				float sg = vm.y > 0.0 ? 1.0 : -1.0; vec3 EC = vec3(eye_c.x, eye_c.y * sg, eye_c.z);
-				float u = (vm.y - EC.y) * sg, vv = vm.z - EC.z, uh = u / eyes.x, k = max(0.0, 1.0 - uh * uh);
-				float top = eyes.y * pow(k, 0.7) * (1.0 - 0.2 * uh) + eyes.w * u - hood * 0.004, bot = -eyes.z * pow(k, 0.8) + eyes.w * 0.6 * u;
+				float u = (vm.y - EC.y) * sg, vv = vm.z - EC.z, uh = u / eyes.x;
+				vec2 tb = lid_edges(u, uh); float top = tb.x, bot = tb.y;
+				float fo = clamp(lid.x, 0.0, 1.0), ue = uh < 0.0 ? uh * (1.0 + 0.22 * lid.x) : uh;   // (with a fold: the crease low and soft, the lashes tucked under it at the inner corner)
 				float near = step(EC.x - 0.03, vm.x) * (1.0 - smoothstep(1.05, 1.35, abs(uh)));
 				float aw = fwidth(vv) + 1e-4;
-				float lash = (1.0 - smoothstep(0.0, 0.0045 + aw, vv - top)) * smoothstep(-aw, aw * 0.5, vv - top + 0.001) * smoothstep(1.08, 0.7, abs(uh)) * near;
-				float rim = (1.0 - smoothstep(0.0, 0.0028 + aw, bot - vv)) * smoothstep(-aw, aw * 0.5, bot - vv + 0.0008) * smoothstep(1.0, 0.6, abs(uh)) * near;
-				float crease = exp(-pow((vv - top - 0.016 - 0.004 * hood) / 0.004, 2.0)) * smoothstep(1.1, 0.4, abs(uh)) * near;
-				float sock = exp(-(uh * uh * 0.55 + pow(vv / 0.05, 2.0))) * near;
+				float lash = (1.0 - smoothstep(0.0, 0.0045 + aw, vv - top)) * smoothstep(-aw, aw * 0.5, vv - top + 0.001) * smoothstep(1.08, 0.7, abs(ue)) * near;
+				float rim = (1.0 - smoothstep(0.0, 0.0028 + aw, bot - vv)) * smoothstep(-aw, aw * 0.5, bot - vv + 0.0008) * smoothstep(1.0, 0.6, abs(ue)) * near;
+				float crease = exp(-pow((vv - top - 0.016 + 0.0085 * fo - 0.004 * hood) / (0.004 + 0.001 * fo), 2.0)) * smoothstep(1.1, 0.4, abs(uh)) * near * (1.0 - 0.65 * fo);
+				float sock = exp(-(uh * uh * 0.55 + pow(vv / 0.05, 2.0))) * near * (1.0 - 0.45 * clamp(lid.y, 0.0, 1.0) + 0.35 * clamp(-lid.y, 0.0, 1.0));
 				c *= 1.0 - 0.14 * sock - 0.12 * crease;
 				c = mix(c, vec3(0.588, 0.36, 0.33) * tint, rim * 0.7);
 				c = mix(c, vec3(0.06, 0.045, 0.04), lash * 0.92);
@@ -182,7 +195,7 @@ void fragment() {
 			c *= 1.0 + (gr * 0.08 + pr * 0.05) * fine;
 			// a soft sheen where skin is oily: the forehead, the nose, the cheekbones
 			float oily = smoothstep(0.2, 0.42, vm.x) * smoothstep(0.42, 0.55, vm.z) * (1.0 - smoothstep(0.78, 0.9, vm.z));
-			m.spec = 0.1 + 0.16 * oily; m.power = 18.0 + 22.0 * oily;
+			m.spec = 0.1 + 0.16 * oily + 0.1 * dk * (0.4 + oily); m.power = 18.0 + 22.0 * oily;
 		}
 		vec3 x = player_light(c, n, v, wp, ao, m);
 		if (mirror > 0.5) x = chl_refl_h(x, -vw.z, 11.0);

@@ -184,7 +184,11 @@ func _build(wt: float, bld: float, k: float) -> void:
 	if key == _bkey: return
 	_bkey = key
 	var ht := 72.6 * (1.0 + (k - 1.0) / 1.4); var heavy := clampf((wt - (192.0 + (ht - 72.6) * 6.5)) / 22.0, -1.2, 1.4); var broad := (bld - 0.5) * 2.0
-	setp(_mats["body"], "build", Vector4(0.006 + heavy * 0.04, broad * 0.045 + heavy * 0.012, heavy * 0.022 + broad * 0.016, heavy * 0.034 + broad * 0.01))
+	# (heavier or broader: filled out by so many centimetres; lighter or narrower: his kit a size smaller - each part taken in
+	# by a share of its own thickness, the sweater and pads still standing off him, never shrink-wrapped)
+	var hp := maxf(heavy, 0.0); var bp := maxf(broad, 0.0); var ln := maxf(-heavy, 0.0); var nr := maxf(-broad, 0.0)
+	setp(_mats["body"], "build", Vector4(0.006 + hp * 0.036, bp * 0.03 + hp * 0.008, hp * 0.015 + bp * 0.01, hp * 0.03 + bp * 0.008))   # (the shoulder caps count as both pads and arm: kept short of balloons)
+	setp(_mats["body"], "slim", Vector4(ln * 0.06 + nr * 0.02, ln * 0.07 + nr * 0.11, ln * 0.045 + nr * 0.02, ln * 0.045))
 
 # ---------------------------------------------------------------- his face
 # The pack's sculpted head (make_heads.py; export_godot.py head_glb) as the game's own headHQ draws it, his own: the
@@ -224,21 +228,23 @@ func _face_setup() -> void:
 # his face from this frame's record (o: NatSk fw): only when it changes
 func _face(a: PackedFloat32Array, o: int) -> void:
 	if not _face_m: return
-	var t := a.slice(o, o + 39)
+	var t := a.slice(o, o + 51)   # (353-391: the offsets 0-30, the eyes, the look; 394-401: the offsets 31-38; 402-403: the eyes' fold, the lids' fullness)
 	if t == _face_key: return
 	_face_key = t; var F := face_data(); var Hm: float = F.H
-	# (his build a little gentler than the game's own cartoon of it, the expression as it is: real faces, no caricatures)
-	var wk := PackedFloat32Array(); wk.resize(31)
-	for k in 31: wk[k] = t[k] * (0.85 if k >= 9 and k <= 14 else 0.62)
+	# (the game's weights as this head wants them - natFace: his own spread gentler, his heritage's bones as they are)
+	var wk := PackedFloat32Array(); wk.resize(39)
+	for k in 31: wk[k] = t[k]
+	for k in 8: wk[31 + k] = t[41 + k]   # (his heritage's bones: the bridge, the nostrils, the midface, mouth and chin, the cheekbones' width, the lids, the tip)
 	# (and an athlete's: leaner in the cheeks and under the jaw, the cheekbones showing)
-	wk[0] -= 0.25; wk[2] -= 0.35; wk[17] += 0.25; wk[26] += 0.35; wk[28] -= 0.5
-	for k in mini(31, _face_mi.get_blend_shape_count()): _face_mi.set_blend_shape_value(k, wk[k])
+	wk[0] -= 0.25; wk[2] -= 0.35; wk[17] += 0.25; wk[26] += 0.35; wk[28] -= 0.5; wk[4] -= 0.12
+	for k in mini(39, _face_mi.get_blend_shape_count()): _face_mi.set_blend_shape_value(k, wk[k])
 	var lk := int(t[37]); var fc := lk % 16; var bs := (lk / 16) % 16; var ec := (lk / 256) % 16; var st := (lk / 4096) % 16
 	var hc := int(t[38]); var hcol := Color8(hc % 256, (hc / 256) % 256, (hc / 65536) % 256)
 	var sw: float = F.sw; var sh: float = F.sh
 	var tint := Vector3(_skin.r / (242.0 / 255.0), _skin.g / (199.0 / 255.0), _skin.b / (155.0 / 255.0))
 	setp(_face_m, "tint", tint); setp(_hair_m, "tint", tint)
 	setp(_face_m, "eyes", Vector4(t[31], t[32] * 0.82, t[33] * 0.85, t[34])); setp(_face_m, "hood", t[35])   # (a little less wide open than the game's own: up close, real eyes)
+	setp(_face_m, "lid", Vector2(t[49], t[50]))   # (the inner corner's fold and a low crease; the lids' fullness)
 	const HASB := [true, true, false, true, true, true, true, true, false]; const HASM := [false, true, false, true, true, true, true, false, true]
 	var cell: Array = F.cell; var brow: Array = F.brow; fc = clampi(fc, 0, 8); bs = clampi(bs, 0, 6); ec = clampi(ec, 0, 6)
 	var cv := func(c: Array) -> Vector4: return Vector4(c[0], c[1], c[2], c[3])
@@ -260,7 +266,7 @@ func _face(a: PackedFloat32Array, o: int) -> void:
 	var hm := hair_mesh(st, _face_mi.mesh as ArrayMesh)
 	_hair_mi.mesh = hm; _hair_mi.visible = hm != null
 	if hm:
-		for k in mini(31, hm.get_blend_shape_count()): _hair_mi.set_blend_shape_value(k, wk[k])
+		for k in mini(39, hm.get_blend_shape_count()): _hair_mi.set_blend_shape_value(k, wk[k])
 		var hcl := hcol.lerp(_skin, 0.4) if st == 1 else hcol
 		setp(_hair_m, "hair_col", Vector3(hcl.r, hcl.g, hcl.b)); setp(_hair_m, "hair_st", st)
 

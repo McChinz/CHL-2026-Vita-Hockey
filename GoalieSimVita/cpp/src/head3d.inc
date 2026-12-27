@@ -42,13 +42,16 @@ static bool headLoad() {
   M.ok = true; return true; }
 
 // the eye's opening (in the eye's own frame: u across, outward from the nose; v up from its middle), by shape and expression
-struct EyeShape { float hw, up, dn, tilt, hood, deep; };
+struct EyeShape { float hw, up, dn, tilt, hood, deep, fold = 0, full = 0; };   // fold: the inner corner's fold and a low crease; full: the lid's fullness (dial 36)
 static EyeShape headEyeShape() {
   static const EyeShape ES[NEYE] = {{.056f, .02f, .0135f, 0, 0, 0}, {.054f, .025f, .017f, 0, 0, 0}, {.058f, .0145f, .0105f, 0, 0, 0}, {.056f, .0155f, .014f, 0, 1, 0},
                                     {.055f, .018f, .013f, 0, 0, 1}, {.056f, .02f, .013f, .09f, 0, 0}, {.056f, .02f, .013f, -.08f, 0, 0}};   // (open enough to read the eyes at a distance)
   static const float EQ[NEXPR][2] = {{0, 0}, {0, .006f}, {.001f, .003f}, {-.004f, 0}, {-.006f, .002f}, {-.002f, 0}};   // (upper lid down, lower lid up)
   EyeShape s = ES[std::max(0, std::min(NEYE - 1, g_hl.eye))]; const int e = std::max(0, std::min(NEXPR - 1, g_hl.expr));
-  s.up += EQ[e][0]; s.dn -= EQ[e][1]; s.up = std::max(.006f, s.up); s.dn = std::max(.004f, s.dn);
+  s.up += EQ[e][0]; s.dn -= EQ[e][1];
+  // his heritage's (and his own): the fold, the tilt, the fullness of the lids
+  s.fold = (float)hShape(38); s.full = (float)hShape(36); s.tilt += .045f * (float)hShape(39);
+  s.up = std::max(.006f, s.up); s.dn = std::max(.004f, s.dn);
   const float sz = (1 + .1f * (float)hShape(26)) * (g_head.er > 0 ? g_head.er / .05f : 1.f); s.hw *= sz; s.up *= sz; s.dn *= sz; return s; }   // (eye size; the table's for an eyeball of .05)
 
 // this player's dials and expression, as weights on the head's offsets (g_hl: his look; also the Godot app's: natFace)
@@ -65,6 +68,7 @@ static void headWeights(float *w) {
   w[12] += .18f;   // (and everyone a little focused: a slack, level brow is what reads as a mannequin)
   for (int k = 14; k <= 25; k++) w[2 + k] = (float)hShape(k);   // (the finer dials: eyes apart, cheekbones, brow ridge, face length, nose, mouth, forehead, gaunt, cleft)
   for (int k = 27; k <= 29; k++) w[1 + k] = (float)hShape(k);    // (fullness, heavy jaw, lip thickness: the pack's head offsets 28-30)
+  for (int k = 30; k <= 37; k++) w[1 + k] = (float)hShape(k);    // (the heritage's bones: low bridge, wide nostrils, flat midface, mouth forward, chin forward, cheek width, full lids, round tip - 31-38)
   if (g_hl.eye == 4) w[18] += .4f;
 }
 // draws the sculpted head; false if there isn't one (drawHead then draws its own)

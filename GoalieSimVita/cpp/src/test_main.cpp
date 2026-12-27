@@ -122,6 +122,12 @@ int main(int argc, char **argv) {
       printf("   after %d frames: benchRun %d uBench %d st %.0f li %d phase %d onIce %d\n", t, (int)SK->benchRun, (int)SK->uBench, SK->user->st, SK->T[0].li, (int)SK->phase, (int)onTeam(0, SK->user));
       skQuit(); state = ST_MENU; if (pm) proDelete(1); }
     return 0; }
+  if (mode == "facedump") {   // chl_host facedump OUT.json NAME[:HERITAGE[:BLEND[:SKIN[:WEIGHT[:SIZE]]]]] ...: each player's face as the Godot app gets it
+    extern void sk3FaceDump(FILE *, const std::string &, int, int, int, float, double); leagueInit(); FILE *o = fopen(argc > 2 ? argv[2] : "faces.json", "w"); if (!o) return 1;
+    for (int i = 3; i < argc; i++) { std::string a = argv[i]; std::vector<std::string> f; size_t p = 0; while (true) { size_t c = a.find(':', p); f.push_back(a.substr(p, c == std::string::npos ? std::string::npos : c - p)); if (c == std::string::npos) break; p = c + 1; }
+      auto num = [&](size_t j, double d) { return j < f.size() && !f[j].empty() ? atof(f[j].c_str()) : d; };
+      sk3FaceDump(o, f[0], (int)num(1, -1), (int)num(2, 100), (int)num(3, -1), (float)num(4, 195), num(5, 1)); }
+    fclose(o); return 0; }
   if (mode == "kitdump") { extern void sk3KitDump(FILE *); leagueInit(); FILE *o = fopen(argc > 2 ? argv[2] : "kits.json", "w"); if (!o) return 1; sk3KitDump(o); fclose(o); return 0; }   // chl_host kitdump OUT.json: every club's kits (the Godot build's sweaters)
   if (mode == "vis") {   // chl_host vis DIR [frames...]: a quick game as you'd see it (the CPU playing for you) - the faceoff, then play at the given frames (default 300 700 1200 1800)
     std::string dir = argc > 2 ? argv[2] : "."; g_rng.s = getenv("CHL_VSEED") ? atoi(getenv("CHL_VSEED")) : 21; ::mode = "quick";
@@ -937,7 +943,7 @@ int main(int argc, char **argv) {
     state = ST_MENU; ::mode = "quick"; screen = "settings"; F(5); SH("s1_settings");
     ::mode = "pro"; screen = "main"; proDelete(1); return 0; }
   if (mode == "lookof") {   // chl_host lookof NAME: the look the game gives a player (with any looks.txt lines applied)
-    Look L = lookOf(argc > 2 ? argv[2] : "x"); printf("skin %d face %s hair %s haircol %s brows %s structure %s expr %s eyes %s eyecol %s\n", L.skin + 1, faceName(L.face), hairName(L.hair), hairCName(L.hairC), browName(L.brow), buildName(L.build), exprName(L.expr), eyeName(L.eye), eyeCName(L.eyeC)); return 0; }
+    Look L = lookOf(argc > 2 ? argv[2] : "x"); printf("skin %d face %s hair %s haircol %s brows %s structure %s expr %s eyes %s eyecol %s heritage %s (%d%%)\n", L.skin + 1, faceName(L.face), hairName(L.hair), hairCName(L.hairC), browName(L.brow), buildName(L.build), exprName(L.expr), eyeName(L.eye), eyeCName(L.eyeC), herName(L.her), L.herW); return 0; }
   if (mode == "kits") {   // chl_host kits DIR: every club's sweater, standing - eight clubs a page, at home (top) and on the road
     std::string dir = argc > 2 ? argv[2] : "."; state = ST_MENU; screen = "modes"; leagueInit(); for (int i = 0; i < 2; i++) { frameStep(true); plat_end_frame(); }
     const int per = 8; const int nt = (int)TDP.size();

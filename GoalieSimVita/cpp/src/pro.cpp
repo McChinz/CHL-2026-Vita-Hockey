@@ -1415,7 +1415,7 @@ void proSave() {
       J hp = J::arr(), hd = J::arr(); for (int k = 0; k < HM_NP; k++) { hp.push(C.hmPend[k]); hd.push(C.hmDoor[k]); } o["hmp"] = hp; o["hmd"] = hd;
       o["hmc"] = C.hmCents; o["hmo"] = C.hmOpened; o["hmb"] = C.hmBest; o["hma"] = C.hmArrived; }
     { J tg = J::arr(); for (auto &g : C.tgoals) { J x = J::arr(); x.push(g.from); for (int v : {g.k, g.tg, g.pr, g.games, g.left, g.xp, g.cash, g.st, g.season}) x.push(v); x.push(g.ch); tg.push(x); } o["tg"] = tg; }
-    o["lk"] = iv({C.look.skin, C.look.face, C.look.hair, C.look.hairC, C.look.brow, C.look.build, C.look.expr, C.look.eye, C.look.eyeC});
+    o["lk"] = iv({C.look.skin, C.look.face, C.look.hair, C.look.hairC, C.look.brow, C.look.build, C.look.expr, C.look.eye, C.look.eyeC, C.look.her, C.look.herW});
     o["tx"] = tx; J ch = J::obj(); for (auto &c : C.chem) ch[c.first] = std::round(c.second * 10) / 10; o["chem"] = ch; }
   auto brJ = [](const std::vector<std::vector<PSeries>> &B) { J br = J::arr(); for (auto &r : B) { J rr = J::arr(); for (auto &s : r) rr.push(iv({s.a, s.b, s.wa, s.wb, s.w})); br.push(rr); } return br; };
   o["br"] = brJ(C.br); o["obr"] = brJ(C.obr); o["ochamp"] = C.ochamp;
@@ -1462,7 +1462,7 @@ void proLoadSlot(int i) {
     C.hmCents = o("hmc").i(); C.hmOpened = o("hmo").i(); C.hmBest = o("hmb").i(-1); C.hmArrived = o("hma").i(); }
   C.tgoals.clear(); for (size_t k = 0; k < o("tg").size(); k++) { const J &x = o("tg")[k]; if (x.size() < 11) continue; TGoal g; g.from = x[0].str();
     int *f[9] = {&g.k, &g.tg, &g.pr, &g.games, &g.left, &g.xp, &g.cash, &g.st, &g.season}; for (int q = 0; q < 9; q++) *f[q] = x[(size_t)q + 1].i(); g.ch = x[10].num(); C.tgoals.push_back(g); }
-  { std::vector<int> lk = vi(o("lk")); C.look = lookOf(C.nm); if (lk.size() >= 4) { C.look.skin = lk[0]; C.look.face = lk[1]; C.look.hair = lk[2]; C.look.hairC = lk[3]; } if (lk.size() >= 7) { C.look.brow = lk[4]; C.look.build = lk[5]; C.look.expr = lk[6]; } if (lk.size() >= 9) { C.look.eye = lk[7]; C.look.eyeC = lk[8]; } /* (older saves: the name's own brows, build, expression) */ lookOverride(C.nm, &C.look); }
+  { std::vector<int> lk = vi(o("lk")); C.look = lookOf(C.nm); if (lk.size() >= 4) { C.look.skin = lk[0]; C.look.face = lk[1]; C.look.hair = lk[2]; C.look.hairC = lk[3]; } if (lk.size() >= 7) { C.look.brow = lk[4]; C.look.build = lk[5]; C.look.expr = lk[6]; } if (lk.size() >= 9) { C.look.eye = lk[7]; C.look.eyeC = lk[8]; } if (lk.size() >= 11) { C.look.her = std::max(0, std::min(NHER - 1, lk[9])); C.look.herW = std::max(0, std::min(100, lk[10])); } /* (older saves: the name's own brows, build, expression) */ lookOverride(C.nm, &C.look); }
   C.chem.clear(); { const J &ch = o("chem"); for (size_t k = 0; k < ch.k.size(); k++) C.chem[ch.k[k]] = ch.a[k].num(); }
   auto brL = [&](const J &B, std::vector<std::vector<PSeries>> &out) { for (size_t k = 0; k < B.size(); k++) { std::vector<PSeries> r; const J &rr = B[k]; for (size_t j = 0; j < rr.size(); j++) { std::vector<int> v = vi(rr[j]); if (v.size() < 5) continue; PSeries s; s.a = v[0]; s.b = v[1]; s.wa = v[2]; s.wb = v[3]; s.w = v[4]; r.push_back(s); } out.push_back(r); } };
   brL(o("br"), C.br); brL(o("obr"), C.obr); C.ochamp = o("ochamp").i(-1);

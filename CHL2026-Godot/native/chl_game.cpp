@@ -244,7 +244,7 @@ Dictionary ChlGame::portraits() {
 static PackedFloat32Array natFloats(const NatWorld &W) {
   PackedFloat32Array a;
   if (!W.on) { a.resize(1); a.set(0, 0.f); return a; }
-  const int SKF = 396, GKF = 324, ARF = 80, FXH = 40, RGF = 14; const NatFx &X = W.fx; const int nS = (int)(X.spray.size() / 5);
+  const int SKF = 408, GKF = 324, ARF = 80, FXH = 40, RGF = 14; const NatFx &X = W.fx; const int nS = (int)(X.spray.size() / 5);
   const int64_t arO = 25 + (int64_t)W.sk.size() * SKF + (int64_t)W.gk.size() * GKF;
   a.resize(arO + ARF + FXH + (int64_t)X.ring.size() * RGF + nS * 5); float *o = a.ptrw();
   { float *q = o + arO + ARF;   // (then what's painted on the ice and the snow: nat_fx.gd)
@@ -270,8 +270,9 @@ static PackedFloat32Array natFloats(const NatWorld &W) {
     q[0] = (float)n.num; q[1] = (float)n.team; q += 2; for (int k = 0; k < 12; k++) *q++ = (float)(unsigned char)n.nm[k];
     for (const uint8_t *c : {n.numC, n.numO, n.numSh, n.lace}) for (int k = 0; k < 3; k++) *q++ = c[k];
     q[0] = (float)n.kind; q += 1;   // (who he is: on the ice, the bench, an official)
-    memcpy(q, n.fw, sizeof n.fw); q += 31; memcpy(q, n.eyeS, sizeof n.eyeS); q += 6;   // (his face: the head's offsets, his eyes)
+    memcpy(q, n.fw, 31 * 4); q += 31; memcpy(q, n.eyeS, 6 * 4); q += 6;   // (his face: the head's offsets, his eyes)
     q[0] = (float)(n.face + 16 * n.brow + 256 * n.eyeC + 4096 * n.hair); q[1] = (float)(n.hairC[0] + 256 * n.hairC[1] + 65536 * n.hairC[2]); q[2] = n.wt; q[3] = n.bld;   // (and his build)
+    memcpy(q + 4, n.fw + 31, 8 * 4); q[12] = n.eyeS[6]; q[13] = n.eyeS[7];   // (394-401: his heritage's bones, the offsets 31-38; 402-403: the eyes' fold, the lids' fullness)
     o += SKF; }
   for (const NatGk &n : W.gk) { float *q = o;
     memcpy(q, n.v, sizeof n.v); q += 144; memcpy(q, n.gm, 48); q += 12; memcpy(q, n.bm, 48); q += 12; memcpy(q, n.hm, 48); q += 12; q[0] = n.low; q[1] = n.s; q += 2;

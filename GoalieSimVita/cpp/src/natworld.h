@@ -26,10 +26,11 @@ struct NatSk {   // a skater (sk3Draw's pose)
   int num = 0, team = 0;     // his number, his team (0 or 1: which crest)
   char nm[12] = {};          // his last name, in capitals (the bar across his shoulders)
   uint8_t numC[3], numO[3], numSh[3], lace[3];   // the number's fill and outline, the sleeves' numbers, the collar's lace
-  // his face (the Godot app's head: nat_skater.gd): the head's 31 offsets' weights (his dials and expression), his eyes'
-  // opening (half width, up, down, the outer corner's tilt, a hooded lid; how far apart the eyeballs sit), his face
-  // picture (its stubble or beard, its marks), brows, the irises' colour, his hair (style and colour)
-  float fw[31] = {}, eyeS[6] = {}; int face = 0, brow = 0, eyeC = 0, hair = 0; uint8_t hairC[3] = {58, 40, 28};
+  // his face (the Godot app's head: nat_skater.gd): the head's 39 offsets' weights (his dials, his heritage's bones and
+  // his expression), his eyes' opening (half width, up, down, the outer corner's tilt, a hooded lid; how far apart the
+  // eyeballs sit; the inner corner's fold, the lid's fullness), his face picture (its stubble or beard, its marks),
+  // brows, the irises' colour, his hair (style and colour)
+  float fw[39] = {}, eyeS[8] = {}; int face = 0, brow = 0, eyeC = 0, hair = 0; uint8_t hairC[3] = {58, 40, 28};
   float wt = 195, bld = .5;  // his build: his weight (lbs: with his height - s - how heavy he is for it) and his own frame (0 narrow .. 1 broad shoulders)
   uint8_t kind = 0;          // 0 on the ice, 1 on his bench (sitting, or up for a goal), 2 a linesman (stripes, no stick, no gloves), 3 the menus' hero, 4 a referee (a linesman with orange bands on his arms)
 };

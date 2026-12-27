@@ -76,7 +76,7 @@ Skater *skMk(int team, Role role, Src *src, bool user) {
   p->team = team; p->role = role; p->src = src; p->user = user; p->nm = user ? "ROOKIE" : src ? src->nm : "?"; p->star = src && src->star;
   p->at = skAttr(src, user); p->ang = team == 0 ? 0 : PI; p->ph = rnd() * 6;
   p->pks = user ? proUserPerks() : pkOfSrc(src); p->sh = user ? g_meSh : skShoots(src); p->tend = user ? TD_USER : skTend(src);
-  p->dec = rnd() * .3; { Look L = user && g_meLookOn ? g_meLook : lookOf(p->nm); p->skin = skinTone(L.skin); p->face = L.face; p->hair = L.hair; p->hairC = L.hairC; p->brow = L.brow; p->build = L.build; p->expr = L.expr; p->eye = L.eye; p->eyeC = L.eyeC; }
+  p->dec = rnd() * .3; { Look L = user && g_meLookOn ? g_meLook : lookOf(p->nm); p->skin = skinTone(L.skin); p->face = L.face; p->hair = L.hair; p->hairC = L.hairC; p->brow = L.brow; p->build = L.build; p->expr = L.expr; p->eye = L.eye; p->eyeC = L.eyeC; p->her = L.her; p->herW = L.herW; }
   return p;
 }
 // ---------------------------------------------------------------- looks
@@ -93,7 +93,7 @@ const char *eyeCName(int i) { static const char *N[NEYEC] = {"BROWN", "DARK BROW
 Col eyeCol(int i) { static const char *C[NEYEC] = {"#6b4426", "#3a2416", "#7d6436", "#4f7448", "#4a74a2", "#74808a", "#9a6a2a"}; return hex(C[std::max(0, std::min(NEYEC - 1, i))]); }
 // your own looks for anyone: looks.txt (in the game's assets/looks folder, and in the save folder on the memory card,
 // which wins) - one player a line, "Name|key=value|...". Keys: skin (1-6), face, hair, haircolour, brows, structure,
-// expression, eyes, eyecolour; values by name (as the creator shows them) or number. Anything not given stays his own
+// expression, eyes, eyecolour, heritage, blend (how strongly his heritage shows, 0-100); values by name (as the creator shows them) or number. Anything not given stays his own
 static std::map<std::string, std::vector<std::pair<std::string, std::string>>> &fileLooks() {
   static std::map<std::string, std::vector<std::pair<std::string, std::string>>> M; static bool done = false; if (done) return M; done = true;
   for (const std::string &path : {plat_asset_dir() + "looks/looks.txt", plat_data_dir() + "looks.txt"}) { std::string t; if (!plat_read_file(path, t)) continue;
@@ -118,24 +118,33 @@ static void applyFileLook(const std::string &nm, Look &L) {
     else if (k == "STRUCTURE") { r = pick(NBUILD, buildName, 1); if (r >= 0) L.build = r; }
     else if (k == "EXPRESSION") { r = pick(NEXPR, exprName, 1); if (r >= 0) L.expr = r; }
     else if (k == "EYES") { r = pick(NEYE, eyeName, 1); if (r >= 0) L.eye = r; }
-    else if (k == "EYECOLOUR" || k == "EYECOLOR") { r = pick(NEYEC, eyeCName, 1); if (r >= 0) L.eyeC = r; } } }
+    else if (k == "EYECOLOUR" || k == "EYECOLOR") { r = pick(NEYEC, eyeCName, 1); if (r >= 0) L.eyeC = r; }
+    else if (k == "HERITAGE") { r = pick(NHER, herName, 1); if (r >= 0) { L.her = r; L.herW = 100; } }
+    else if (k == "BLEND") { int x = atoi(v.c_str()); if (x >= 0 && x <= 100) L.herW = x; } } }
 const char *hairName(int i) { static const char *N[NHAIR] = {"SHORT", "BUZZ", "BALD", "FLOW", "CURLY", "LONG", "DREADS", "BRAIDS"}; return N[std::max(0, std::min(NHAIR - 1, i))]; }
 const char *hairCName(int i) { static const char *N[NHAIRC] = {"BLACK", "DARK BROWN", "BROWN", "DARK BLONDE", "BLONDE", "RED"}; return N[std::max(0, std::min(NHAIRC - 1, i))]; }
 Look g_meLook; bool g_meLookOn = false;
 static std::map<std::string, Look> &lookOv() { static std::map<std::string, Look> m; return m; }
 void lookOverride(const std::string &nm, const Look *L) { if (L) lookOv()[nm] = *L; else lookOv().erase(nm); }
-// players whose skin isn't the league's usual: name, tone (the rest of the league is spread over the light tones)
-static const struct { const char *nm; int tone; } KNOWN_LOOK[] = {
-  {"Darnell Nurse", 5}, {"Quinton Byfield", 5}, {"Seth Jones", 4}, {"Caleb Jones", 4}, {"Mathieu Joseph", 4}, {"Pierre-Olivier Joseph", 4},
-  {"Jordan Harris", 4}, {"Isaak Phillips", 5}, {"Jet Greaves", 4}, {"Evander Kane", 4}, {"K'Andre Miller", 5}, {"Anthony Duclair", 4},
-  {"Ryan Reaves", 4}, {"Jalen Chatfield", 4}, {"Jayden Struble", 4}, {"Isaiah George", 5}, {"Givani Smith", 5}, {"Akil Thomas", 4},
-  {"Jordan Greenway", 5}, {"Keegan Kolesar", 3}, {"Dakota Joshua", 3}, {"Andre Lee", 5}, {"Bokondji Imama", 5}, {"Kashawn Aitcheson", 5},
-  {"Jarome Iginla", 4}, {"Grant Fuhr", 4}, {"P.K. Subban", 5}, {"Wayne Simmonds", 5}, {"Dustin Byfuglien", 4}, {"Joel Ward", 5},
-  {"Jason Robertson", 2}, {"Nick Robertson", 2}, {"Matt Dumba", 2}, {"Kailer Yamamoto", 2}, {"Nick Suzuki", 1}};
+// players whose look isn't the league's usual: name, skin tone, heritage (herName: -1 by the tone - 5 African, 4 and 3
+// African and European), how strongly (percent; 0 the heritage's own). The rest of the league is spread over the light
+// tones and the European families
+static const struct { const char *nm; int tone, her, w; } KNOWN_LOOK[] = {
+  {"Darnell Nurse", 5, -1, 0}, {"Quinton Byfield", 5, -1, 0}, {"Seth Jones", 4, -1, 0}, {"Caleb Jones", 4, -1, 0}, {"Mathieu Joseph", 4, -1, 0}, {"Pierre-Olivier Joseph", 4, -1, 0},
+  {"Jordan Harris", 4, -1, 0}, {"Isaak Phillips", 5, -1, 0}, {"Jet Greaves", 4, -1, 0}, {"Evander Kane", 4, -1, 0}, {"K'Andre Miller", 5, -1, 0}, {"Anthony Duclair", 4, -1, 0},
+  {"Ryan Reaves", 4, -1, 0}, {"Jalen Chatfield", 4, -1, 0}, {"Jayden Struble", 4, -1, 0}, {"Isaiah George", 5, -1, 0}, {"Givani Smith", 5, -1, 0}, {"Akil Thomas", 4, -1, 0},
+  {"Jordan Greenway", 5, -1, 0}, {"Keegan Kolesar", 3, -1, 0}, {"Dakota Joshua", 3, -1, 0}, {"Andre Lee", 5, -1, 0}, {"Bokondji Imama", 5, -1, 0}, {"Kashawn Aitcheson", 5, -1, 0},
+  {"Jarome Iginla", 4, -1, 0}, {"Grant Fuhr", 4, -1, 0}, {"P.K. Subban", 5, -1, 0}, {"Wayne Simmonds", 5, -1, 0}, {"Dustin Byfuglien", 4, -1, 0}, {"Joel Ward", 5, -1, 0},
+  {"Jason Robertson", 2, 12, 0}, {"Nick Robertson", 2, 12, 0}, {"Matt Dumba", 2, 12, 0}, {"Kailer Yamamoto", 2, 11, 0}, {"Nick Suzuki", 1, 11, 60}, {"Ryan Suzuki", 1, 11, 60},
+  {"Ethan Bear", 2, 9, 85}, {"Zach Whitecloud", 2, 9, 85}, {"Brandon Montour", 1, 13, 0}, {"T.J. Oshie", 0, 13, 55},
+  {"Jujhar Khaira", 2, 8, 0}, {"Arshdeep Bains", 2, 8, 0}};
+const char *herName(int i) { static const char *N[NHER] = {"EUROPEAN", "NORTHERN EUROPEAN", "EASTERN EUROPEAN", "SOUTHERN EUROPEAN", "MIDDLE EASTERN", "AFRICAN",
+  "EAST ASIAN", "SOUTHEAST ASIAN", "SOUTH ASIAN", "INDIGENOUS", "AFRICAN-EUROPEAN", "EAST ASIAN-EUROPEAN", "SOUTHEAST ASIAN-EUROPEAN", "INDIGENOUS-EUROPEAN"};
+  return N[std::max(0, std::min(NHER - 1, i))]; }
 Look lookOf(const std::string &nm) {
   auto it = lookOv().find(nm); if (it != lookOv().end()) return it->second;
   Look L; unsigned h = skHash(nm.empty() ? "x" : nm), h2 = skHash(nm + "#look"); int known = -1;
-  for (auto &k : KNOWN_LOOK) if (nm == k.nm) { known = k.tone; break; }
+  for (auto &k : KNOWN_LOOK) if (nm == k.nm) { known = k.tone; L.her = k.her >= 0 ? k.her : k.tone >= 5 ? 5 : 10; L.herW = k.w ? k.w : k.her < 0 && k.tone >= 5 ? 90 : 100; break; }
   int r = h % 100; L.skin = known >= 0 ? known : r < 55 ? 0 : 1;   // (darker tones only for the players listed above, as their real selves: a name alone never decides it)
   L.face = (int)(h2 % NFACE); int hs = (int)(h2 / 7 % 100), hc = (int)(h2 / 701 % 100);
   if (L.skin >= 4) { L.hair = hs < 26 ? HAIR_CURLY : hs < 50 ? HAIR_BUZZ : hs < 64 ? HAIR_SHORT : hs < 74 ? HAIR_BALD : hs < 88 ? HAIR_DREADS : HAIR_BRAIDS; L.hairC = 0; }
@@ -154,6 +163,14 @@ Look lookOf(const std::string &nm) {
   return L;
 }
 Col skinOf(const std::string &nm) { return skinTone(lookOf(nm).skin); }
+void lookRandomHeritage(Look &L, unsigned h) {
+  const int r = (int)(h % 100); L.her = r < 50 ? (int)(h / 101 % 4) : 4 + (int)(h / 101 % (NHER - 4)); L.herW = 100;
+  // the tones that go with it (from the lightest), then dark hair and brown eyes for all but the European families
+  static const int T0[NHER] = {0, 0, 0, 1, 1, 4, 1, 1, 2, 1, 3, 1, 1, 0}, TN[NHER] = {2, 1, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2};
+  L.skin = std::min(NSKIN - 1, T0[L.her] + (int)(h / 7 % TN[L.her]));
+  if (L.her >= 4) { const int c = (int)(h / 13 % 100); L.hairC = c < 75 ? 0 : 1; L.eyeC = c % 10 < 6 ? 1 : 0;
+    if (L.her == 6 || L.her == 7) { if (L.hair == HAIR_CURLY || L.hair == HAIR_DREADS || L.hair == HAIR_BRAIDS) L.hair = HAIR_SHORT; }
+    if (L.her == 5 && !(L.hair == HAIR_CURLY || L.hair == HAIR_BUZZ || L.hair == HAIR_BALD || L.hair == HAIR_DREADS || L.hair == HAIR_BRAIDS)) L.hair = (h / 17) % 2 ? HAIR_CURLY : HAIR_BUZZ; } }
 int skNum(Skater *p) { if (p->num < 0) p->num = p->user ? skHash("me") % 97 + 2 : skHash(p->nm.empty() ? "x" : p->nm) % 97 + 2; return p->num; }
 
 static void skRefInit() { SK->hasRef = true; SK->ref = Ref(); SK->ref.x = RK.L / 2; SK->ref.y = RK.Wd - 4; SK->ref.ang = -PI / 2;

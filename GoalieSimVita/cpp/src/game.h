@@ -65,7 +65,7 @@ struct Skater {
   double pkF = 0; PkLabel pkL; std::vector<Waypt> iw; double idel = 0; bool benchGhost = false;
   bool scrInit = false; double sx = 0, sy = 0, sv = 0, sf = 1, stopT = 0;
   int num = -1;
-  Col skin; int face = 0, hair = 0, hairC = 1, brow = 0, build = 0, expr = 0, eye = 0, eyeC = 0;
+  Col skin; int face = 0, hair = 0, hairC = 1, brow = 0, build = 0, expr = 0, eye = 0, eyeC = 0, her = 0, herW = 100;
   double call = 0;   // a teammate calling for the puck (the "!" over his head)
 };
 
@@ -217,17 +217,20 @@ double sndAt(double x, double y);
 Col skinOf(const std::string &nm);
 // a player's look: skin tone, face (one of the head pictures), hair style and colour. Everyone in the league has one
 // (from his name: a few real players are listed, the rest spread by a hash); a Be a Pro player picks his own
-constexpr int NSKIN = 6, NFACE = 9, NHAIR = 8, NHAIRC = 6, NBROW = 7, NBUILD = 12, NEXPR = 6, NEYE = 7, NEYEC = 7;
+constexpr int NSKIN = 6, NFACE = 9, NHAIR = 8, NHAIRC = 6, NBROW = 7, NBUILD = 12, NEXPR = 6, NEYE = 7, NEYEC = 7, NHER = 14;
 enum { HAIR_SHORT, HAIR_BUZZ, HAIR_BALD, HAIR_FLOW, HAIR_CURLY, HAIR_LONG, HAIR_DREADS, HAIR_BRAIDS };
 // brow: eyebrow style; build: the bones of the face (jaw, chin, cheeks, nose); expr: his resting expression
-// eye: the shape of his eyes; eyeC: their colour
-struct Look { int skin = 0, face = 0, hair = 0, hairC = 1, brow = 0, build = 0, expr = 0, eye = 0, eyeC = 0; };
+// eye: the shape of his eyes; eyeC: their colour; her: his heritage - the bones his face is built on as they run in
+// families (the nose's bridge and base, how flat or deep the face is, the cheekbones, the lids, the mouth and chin:
+// sk_draw3d.cpp HER), herW how strongly (0-100: a mixed family's middle ground)
+struct Look { int skin = 0, face = 0, hair = 0, hairC = 1, brow = 0, build = 0, expr = 0, eye = 0, eyeC = 0, her = 0, herW = 100; };
 Look lookOf(const std::string &nm);
 void lookOverride(const std::string &nm, const Look *L);   // nullptr: back to the name's own look
+void lookRandomHeritage(Look &L, unsigned h);   // the creator's RANDOMIZE: any heritage, with a skin tone, hair and eyes that go with it
 Col skinTone(int i); Col hairCol(int i);
 const char *faceName(int i); const char *hairName(int i); const char *hairCName(int i);
 const char *browName(int i); const char *buildName(int i); const char *exprName(int i);
-const char *eyeName(int i); const char *eyeCName(int i); Col eyeCol(int i);
+const char *eyeName(int i); const char *eyeCName(int i); Col eyeCol(int i); const char *herName(int i);
 extern Look g_meLook; extern bool g_meLookOn;   // the user's skater in a Be a Pro game
 // a big textured head turning on a stand (the Be a Pro creator): centred at (cx, cy), hgt tall
 void sk3HeadPreview(double cx, double cy, double hgt, const Look &L, float yaw, bool helmet, Col helm, const float *clip = nullptr);   // clip: x, y, w, h it stays inside

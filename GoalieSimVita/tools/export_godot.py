@@ -171,8 +171,20 @@ def skater_glb(S, lod, path):
     # colour slot, plus .05 + .85 x the baked shading - floats, so the import leaves them exactly as they are)
     uv = P[:, :2].copy(); uv2 = np.stack([slot.astype(float) + .05 + .85 * V['ao'][vi] / 255., P[:, 2]], 1)
     w = V['w'][vi].astype(int); w[:, 0] += 255 - w.sum(1)
+    # (COLOR_0.r: how far the point sits from the middle of the part of him it's on - his bones' segments, by their
+    # weights, in metres / .4 - so a lean player's sweater, pads and breezers are taken in by a share of their own
+    # thickness, the shape kept, not shrunk by the same few centimetres everywhere: kit_native.gdshader slim)
+    J = S['J']; SEG = {'PELVIS': ('HL', 'HR'), 'CHEST': ('T0', 'NK'), 'CLAV_L': ('NK', 'SHL'), 'CLAV_R': ('NK', 'SHR'), 'UARM_L': ('SHL', 'ELL'), 'UARM_R': ('SHR', 'ELR'),
+                       'FARM_L': ('ELL', 'WRL'), 'FARM_R': ('ELR', 'WRR'), 'THIGH_L': ('HL', 'KL'), 'THIGH_R': ('HR', 'KR'), 'SHIN_L': ('KL', 'AL'), 'SHIN_R': ('KR', 'AR')}
+    Pp = V['p'][vi].astype(float); th = np.zeros(len(Pp)); tw = np.zeros(len(Pp))
+    for i, bn in enumerate(BONES):
+        a, b = J[SEG[bn][0]], J[SEG[bn][1]]; ab = b - a; t = np.clip(((Pp - a) @ ab) / max(ab @ ab, 1e-9), 0, 1)
+        d = np.linalg.norm(Pp - (a + t[:, None] * ab), axis=1) * SU
+        wi = (V['b'][vi] == i) * V['w'][vi]; wi = wi.sum(1).astype(float); th += d * wi; tw += wi
+    th = th / np.maximum(tw, 1)
+    col = np.zeros((len(P), 4), np.uint8); col[:, 0] = np.clip(np.round(th / .4 * 255), 0, 255); col[:, 3] = 255
     mat = G.material('kit', rough=.72)
-    mi = G.mesh('skater', P, N, Fi, uv=uv, uv2=uv2, joints=V['b'][vi], weights=np.clip(w, 0, 255), mat=mat)
+    mi = G.mesh('skater', P, N, Fi, col=col, uv=uv, uv2=uv2, joints=V['b'][vi], weights=np.clip(w, 0, 255), mat=mat)
     # the skeleton: each bone at its bind frame (origin, x/y/z axes) - Godot's rest pose is the pack's bind pose
     Wg = {}
     for i, bn in enumerate(BONES):

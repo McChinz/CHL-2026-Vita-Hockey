@@ -260,7 +260,8 @@ DELTA_NAMES = ['jaw width', 'chin length', 'cheeks', 'nose length', 'nose promin
                'smile', 'smirk (his left)', 'mouth down', 'brows in and down', 'brows up', 'lips pressed', 'fuller lips',
                'eyes apart', 'cheekbones', 'brow ridge', 'face length', 'nose hump', 'nose tip up', 'flat nose', 'mouth width',
                'upper lip length', 'forehead slope', 'gaunt', 'chin cleft',
-               'fullness', 'heavy jaw', 'lip thickness']
+               'fullness', 'heavy jaw', 'lip thickness',
+               'low nose bridge', 'wide nostrils', 'flat midface', 'mouth forward', 'chin forward', 'cheek width', 'full lids', 'round nose tip']
 def _sm(x): x = np.clip(x, 0, 1); return x * x * (3 - 2 * x)
 def _g(P, c, r): q = (P - np.asarray(c, float)) / np.asarray(r, float); return np.exp(-np.einsum('...i,...i->...', q, q))
 def deltas_head(P, L, EYE, eye_dy=.011):
@@ -352,4 +353,35 @@ def deltas_head(P, L, EYE, eye_dy=.011):
     w = _sm((mouthz - .04 - z) / .1) * _sm((x - .1) / .15) * neck; D[29, ..., 0] += .018 * w * _sm((x - .25) / .1); D[29, ..., 2] -= .015 * w
     # 30 lip thickness: both lips taller and further out (whatever his face picture)
     D[30, ..., 0] = .008 * lips; D[30, ..., 2] = .006 * ul - .006 * ll
+    # ---- the bones a face is built on, as they run in families (the game's heritages, sk_draw3d.cpp HER): how high the
+    # nose's bridge stands, how broad its base, how flat or deep the face is in profile, how far the mouth and chin come
+    # forward, how wide the cheekbones sit, how full the lids are over the eyes, how round the nose's tip
+    # 31 low nose bridge: the root between the eyes and the bridge down from it back, the sides of the bridge a little
+    # wider; the tip only a little
+    f = (nas[2] - z) / (nas[2] - tip[2] + 1e-6)
+    along = _sm((f + .35) / .3) * (1 - .75 * _sm((f - .5) / .5))
+    bw = np.exp(-(ay / .038) ** 2) + .45 * _g(Q, [nas[0] - .035, .055, nas[2] - .035], [.03, .025, .04])
+    fr = _sm((x - (nas[0] - .07)) / .05)
+    D[31, ..., 0] = -.022 * along * bw * fr; D[31, ..., 1] = y * .3 * along * np.exp(-(ay / .05) ** 2) * fr
+    # 32 wide nostrils: the wings of the nose out to the sides (a broad base), set a little back and up
+    g = _g(Q, [alar[0] - .006, max(alar[1], .045), alar[2] - .004], [.032, .03, .03])
+    D[32, ..., 1] = sg * .022 * g; D[32, ..., 0] = -.004 * g; D[32, ..., 2] = .002 * g
+    D[32, ..., 1] += y * .12 * tipm
+    # 33 flat midface: the cheeks' fronts forward, the nose and the brow back - a flatter face side on
+    g = _g(Q, [.28, .145, .42], [.06, .065, .065]) * keep; D[33, ..., 0] = .014 * g
+    D[33, ..., 0] -= .01 * nose
+    g = _g(Q, [nas[0] - .02, .1, browz], [.06, .13, .045]) * keep; D[33, ..., 0] -= .006 * g
+    # 34 mouth forward: the jaws ahead under the nose - the upper lip and the mouth out, fading to the chin and the nose's base
+    g = _g(Q, [st[0] - .01, 0, (sn[2] + st[2]) / 2], [.07, my * 1.6, .07]) * _sm((x - .2) / .08) * neck
+    D[34, ..., 0] = .02 * g
+    # 35 chin forward: the point of the chin out (back: a receding chin)
+    g = _g(Q, [chin[0] - .02, 0, chin[2] - .01], [.06, .07, .05]) * neck; D[35, ..., 0] = .022 * g; D[35, ..., 2] = -.004 * g
+    # 36 cheek width: the cheekbones' arches out to the sides (a broad face at the cheeks, not the jaw)
+    g = _g(Q, [.14, .26, .45], [.13, .06, .1]) * keep; D[36, ..., 1] = sg * .022 * g
+    # 37 full lids: the skin between the lid and the brow full and forward, not sunken (the lids' edges stay put: the
+    # game opens them); back: a deep-set eye
+    lid = _g(Q, [E[0] + .02, E[1] + .004, E[2] + .046], [.032, .046, .02]) * _sm((z - (E[2] + .026)) / .014)
+    D[37, ..., 0] = .009 * lid
+    # 38 round nose tip: the tip broader, softer and a touch lower
+    g = _g(P, [tip[0] - .015, 0, tip[2] - .005], [.03, .04, .03]); D[38, ..., 1] = y * .5 * g; D[38, ..., 2] = -.004 * g; D[38, ..., 0] = -.003 * g
     return D * front[None, ..., None]
