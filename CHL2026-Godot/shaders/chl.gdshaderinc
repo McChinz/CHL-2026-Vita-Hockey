@@ -62,6 +62,9 @@ vec3 chl_lamp_light(vec3 w) {
 
 // how a colour shows mirrored in the polished ice (sk_draw3d.cpp reflCol): dimmed and cooled
 vec3 chl_refl(vec3 c) { return c * 0.78 + vec3(8.0, 12.0, 20.0) / 255.0; }
+// ... and fading the further it stands off the ice (h, ft): sharp where a skate meets it, a soft glow by the shoulders
+// (the polish is never a mirror: its film of water and its cuts scatter what's higher up; reach: how fast it goes)
+vec3 chl_refl_h(vec3 c, float h, float reach) { return mix(chl_refl(c), vec3(0.737, 0.796, 0.859), clamp(h / reach, 0.0, 1.0) * 0.8); }
 
 float chl_hash(float n) { return fract(sin(n * 127.1) * 43758.5453); }
 float chl_hash2(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }

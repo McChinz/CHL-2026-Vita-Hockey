@@ -52,7 +52,7 @@ vec4 tex(vec4 r, vec2 uv) { return texture(atlas, vec2(mix(r.x, r.z, uv.x), mix(
 
 void fragment() {
 	vec2 p = vw.xy;
-	vec3 ice = vec3(0.839, 0.878, 0.918);   // #d6e0ea: a cool grey-white
+	vec3 ice = vec3(0.862, 0.898, 0.936);   // #dce5ef: a cool white
 	// how far in from the boards (the rink's rounded rectangle)
 	vec2 q = abs(p - vec2(L * 0.5, CY)) - vec2(L * 0.5 - CR, CY - CR);
 	float din = -(length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - CR);
@@ -74,11 +74,11 @@ void fragment() {
 		vec2 c0 = vec2(mod(i0.y, 2.0), mod(i0.x, 2.0)) * 0.5;   // (which quarter of the picture)
 		vec2 g0x = vec2(dFdx(t0).y, -dFdx(t0).x) * 0.5, g0y = vec2(dFdy(t0).y, -dFdy(t0).x) * 0.5;
 		vec4 s0 = textureGrad(scratch, c0 + vec2(f0.y, 1.0 - f0.x) * 0.5, g0x, g0y);
-		lay(P, A, s0.rgb, s0.a * 0.95 * (1.0 - sn * 0.6));
+		lay(P, A, s0.rgb, s0.a * 0.8 * (1.0 - sn * 0.6));
 		vec2 t1 = p / vec2(L / 34.0, WD / 14.0); vec2 i1 = floor(t1), f1 = fract(t1);
 		vec2 c1 = vec2(mod(i1.y + i1.x, 2.0), mod(i1.x + 1.0, 2.0)) * 0.5;
 		vec4 s1 = textureGrad(scratch, c1 + f1 * 0.5, dFdx(t1) * 0.5, dFdy(t1) * 0.5);
-		lay(P, A, s1.rgb * vec3(0.588, 0.651, 0.737), s1.a * 0.7);
+		lay(P, A, s1.rgb * vec3(0.62, 0.68, 0.76), s1.a * 0.42);
 		// the sponsors under the ice, reading up the rink the way the cameras look
 		for (int k = 0; k < 4; k++) {
 			float ax = L * 0.5 + ADX[k];

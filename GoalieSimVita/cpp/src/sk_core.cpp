@@ -156,7 +156,9 @@ Look lookOf(const std::string &nm) {
 Col skinOf(const std::string &nm) { return skinTone(lookOf(nm).skin); }
 int skNum(Skater *p) { if (p->num < 0) p->num = p->user ? skHash("me") % 97 + 2 : skHash(p->nm.empty() ? "x" : p->nm) % 97 + 2; return p->num; }
 
-static void skRefInit() { SK->hasRef = true; SK->ref = Ref(); SK->ref.x = RK.L / 2; SK->ref.y = RK.Wd - 4; SK->ref.ang = -PI / 2; }
+static void skRefInit() { SK->hasRef = true; SK->ref = Ref(); SK->ref.x = RK.L / 2; SK->ref.y = RK.Wd - 4; SK->ref.ang = -PI / 2;
+  const double at[3][2] = {{RK.L / 2 - 25, 4}, {RK.L / 2 + 25, RK.Wd - 4}, {RK.L / 2 - 10, 4}};
+  for (int k = 0; k < 3; k++) { Ref &o = SK->offi[k]; o = Ref(); o.x = at[k][0]; o.y = at[k][1]; o.ang = at[k][1] < RK.cy ? PI / 2 : -PI / 2; o.ph = k * 1.7; } }
 void skRefSnap() { if (!SK || !SK->hasRef) return; Ref &r = SK->ref; Faceoff &f = SK->fo; r.x = f.x; r.y = f.y + (f.y > RK.cy + 10 ? -2.7 : 2.7); r.vx = r.vy = 0; r.arm = 0; r.drop = true; r.ang = std::atan2(f.y - r.y, f.x - r.x); }
 
 // the made-up season line on the lineup card (exhibitions and CPU teams): fixed per seed
@@ -834,17 +836,40 @@ void skBoxTick(double dt) {
     for (Box &b : T.box) { b.t -= dt; if (b.t > 0) keep.push_back(b); else out.push_back(b); }
     T.box = keep; for (Box &b : out) skBoxOut(T, ti, b.p); }
 }
+// an official skating to where he'd stand (at most sp ft/s, easing in), turned the way he goes - or, standing, to the puck
+static void refMove(Ref &r, double tx, double ty, double sp, double dt) {
+  const Puck &P = SK->puck;
+  double dx = tx - r.x, dy = ty - r.y, m = hyp(dx, dy), v = std::min(sp, m * 1.8), a = std::min(1.0, 2.2 * dt);
+  r.vx += ((m > .3 ? dx / m * v : 0) - r.vx) * a; r.vy += ((m > .3 ? dy / m * v : 0) - r.vy) * a; r.x += r.vx * dt; r.y += r.vy * dt;
+  r.x = clamp(r.x, 4, RK.L - 4); r.y = clamp(r.y, 2.5, RK.Wd - 2.5);
+  double s = hyp(r.vx, r.vy); if (s > 2.5 && !r.drop) r.ang = std::atan2(r.vy, r.vx); else if (!r.drop && s < 1) r.ang = std::atan2(P.y - r.y, P.x - r.x); r.ph += s * dt * .45;
+}
+// the other three, as NHL crews work: the second linesman on the blue line of the puck's half (on the boards across
+// from his partner), the front referee down at the goal line ahead of the play, the back referee trailing near the red
+// line - each referee on his own side. A faceoff: the same, round the dot. A goal or a whistle: over to the boards.
+static void offiUpdate(double dt) {
+  const Puck &P = SK->puck; double px = P.x, py = P.y, sp = 24;
+  if (SK->phase == PH_FACEOFF) { px = SK->fo.x; py = SK->fo.y; }
+  const double hs = px < RK.L / 2 ? -1 : 1, far = py < RK.cy ? RK.Wd - 3.5 : 3.5, nearB = py < RK.cy ? 3.0 : RK.Wd - 3.0;
+  double t[3][2];
+  if (SK->phase == PH_INTRO) { for (int k = 0; k < 3; k++) { t[k][0] = RK.L / 2 + (k - 1.5) * 9 - 4; t[k][1] = RK.cy + 9; } sp = 14; }
+  else if (SK->phase == PH_GOAL || SK->phase == PH_STOP || SK->phase == PH_TRANS) {
+    for (int k = 0; k < 3; k++) { const Ref &o = SK->offi[k]; t[k][0] = RK.L / 2 + (o.x > RK.L / 2 ? 14 + 6 * k : -14 - 6 * k); t[k][1] = k == 0 ? RK.Wd - 6 : 6; } sp = 12; }
+  else {
+    t[0][0] = hs < 0 ? SK_BLUE + 1.5 : RK.L - SK_BLUE - 1.5; t[0][1] = nearB;
+    t[1][0] = hs < 0 ? clamp(px - 14, RK.gl + 2, SK_BLUE - 2) : clamp(px + 14, RK.L - SK_BLUE + 2, RK.L - RK.gl - 2); t[1][1] = far;
+    t[2][0] = RK.L / 2 - hs * 6; t[2][1] = nearB + (nearB < RK.cy ? 1.0 : -1.0); }
+  for (int k = 0; k < 3; k++) { SK->offi[k].drop = false; refMove(SK->offi[k], t[k][0], t[k][1], sp, dt); }
+}
 void skRefUpdate(double dt) {
   if (!SK->hasRef) return; Ref &r = SK->ref; Puck &P = SK->puck; r.arm = std::max(0.0, r.arm - dt);
+  offiUpdate(dt);
   double tx, ty, sp = 24; r.drop = false;
   if (SK->phase == PH_FACEOFF) { skRefSnap(); return; }
   else if (SK->phase == PH_INTRO) { tx = RK.L / 2; ty = RK.cy + 9; sp = 14; }
   else if (SK->phase == PH_GOAL || SK->phase == PH_STOP || SK->phase == PH_TRANS) { tx = RK.L / 2 + (r.x > RK.L / 2 ? 8 : -8); ty = RK.Wd - 6; sp = 12; }
   else { Skater *o = P.owner; tx = clamp(P.x + (o ? tdir(o->team) * 7 : 0), 16, RK.L - 16); ty = P.y < RK.cy ? RK.Wd - 4.5 : 4.5; }
-  double dx = tx - r.x, dy = ty - r.y, m = hyp(dx, dy), v = std::min(sp, m * 1.8), a = std::min(1.0, 2.2 * dt);
-  r.vx += ((m > .3 ? dx / m * v : 0) - r.vx) * a; r.vy += ((m > .3 ? dy / m * v : 0) - r.vy) * a; r.x += r.vx * dt; r.y += r.vy * dt;
-  r.x = clamp(r.x, 4, RK.L - 4); r.y = clamp(r.y, 2.5, RK.Wd - 2.5);
-  double s = hyp(r.vx, r.vy); if (s > 2.5 && !r.drop) r.ang = std::atan2(r.vy, r.vx); else if (!r.drop && s < 1) r.ang = std::atan2(P.y - r.y, P.x - r.x); r.ph += s * dt * .45;
+  refMove(r, tx, ty, sp, dt);
 }
 // the event feed on the right (the web build strips "+XP" outside Be a Pro; Quick Play never shows XP)
 // only XP events (xpTag) make the feed; everything else (saves, misses, called-off checks...) isn't shown any more

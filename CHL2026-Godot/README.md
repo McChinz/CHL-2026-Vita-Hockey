@@ -133,6 +133,27 @@ installs over the last. No data pack: the models are inside the APK.
   in and take a drink; a goal brings the scoring side's fans up out of their seats one after another, arms up and
   jumping, while the other side's slump; everyone stands for the teams coming out. The visitors have their own block up
   in a corner. A practice is played in an empty arena. Only the stands the camera sees are drawn, the near fans finer.
+- **A second visuals pass** (Dec 2026):
+  - *The officials*: four of them, as an NHL crew works - the linesman who drops the puck, the second linesman on the
+    blue line of the puck's half, the front referee down at the goal line ahead of the play and the back referee
+    trailing near the red line (`sk_core.cpp offiUpdate`: they only skate to where they'd stand - nothing hits them);
+    the referees with the orange band round each arm (NatSk kind 4), every official his own number, and real bare
+    hands (`nat_skater.gd hand_mesh`).
+  - *The crowd*: a new fan - a shaped torso with broad shoulders and a waist, shoulders, elbows and knees, hands with
+    thumbs, a jaw, brows, the sweaters' hem and sleeve stripes, shoes with soles - and no two the same: long hair, beards,
+    hoodies with their hoods, a belly on some, worn and new clothes; dressed as a hockey crowd in winter is (mostly dark
+    and plain, a lot of home sweaters, a bright top now and then); lit from the rafters, laps in the shade of the row in
+    front; padded seats with rolled fronts, curved backs and arms.
+  - *The players*: a visor on most (clear, with its clip, its edges catching the light and the arena in it:
+    `shaders/visor_nat.gdshader`); the stick's blade curved toward the toe, its toe rounded, taped heel to toe in
+    overlapping turns (white, or black on a few).
+  - *The arena*: the ice whiter, its cuts softer, and what stands on it mirrored sharp only where it meets the ice,
+    fading the higher it goes (`chl_refl_h`); the glass in its panes, each throwing back its own band of the rafters'
+    light, the ice's white in its foot, smudges low down; a modern centre-hung scoreboard - four big screens leaning out
+    over the ice, LED rings above and below, a lower tier, the housing and its speakers on four cables - showing the
+    real score, period and clock in the teams' colours with their crests, GOAL! for a goal, the welcome for the intro
+    (`scripts/nat_board.gd`, `shaders/board_nat.gdshader`: the game now sends the score, the clock and the period);
+    championship banners and retired numbers in the rafters over each end; steel trusses under the roof.
 - Colours: the game's own (Godot's Compatibility renderer works in the screen's colours, as the game's GL always did),
   so the picture matches the C++ app.
 - `tests/arena_test.tscn` draws the arena on its own from any camera (see the script for its options); with

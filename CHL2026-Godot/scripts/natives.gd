@@ -61,7 +61,9 @@ func update(a: PackedFloat32Array) -> void:
 		for mi in find_children("*", "MeshInstance3D", true, false): (mi as MeshInstance3D).layers = 7
 	if arena and a.size() >= o + 24:
 		var ht := clampi(int(a[o + 23]), 0, 1)   # (the home team's crest at centre ice)
-		if arena.has_method("ice_crest") and NatSkater.crests.size() == 2: arena.ice_crest(NatSkater.crests[ht])
+		if arena.has_method("ice_crest") and NatSkater.crests.size() == 2:
+			arena.ice_crest(NatSkater.crests[ht])
+			if arena.get("board"): arena.board.crests = [NatSkater.crests[ht], NatSkater.crests[1 - ht]]   # (the scoreboard's and the banners': home, visitors)
 		arena.update(a, o, M, get_process_delta_time())
 
 # what the camera's on (focus): of the skaters, goalies (their middles, a little above the pelvis) and the puck, the one

@@ -52,7 +52,7 @@ void frameStep(bool draw) {
   if (!draw) { trTick(); return; }
   double pf1 = plat_now_ms();
   plat_begin_frame(0xff201208);
-  g_hudJson.clear(); g_musJson.clear(); g_trJson.clear();   // (the Godot app's HUD and music pop-up: written again as they're drawn)
+  g_guiJson.clear(); g_hudJson.clear(); g_musJson.clear(); g_trJson.clear();   // (the Godot app's screen, HUD and music pop-up: written again as they're drawn - none in play)
   if (state == ST_PLAY && SK) {
     if (SK->phase == PH_PREVIEW) skDrawPreview(); else skDraw();
     if (paused && SK) { drawPause(); drawFocus(); drawMusicPopup(); }

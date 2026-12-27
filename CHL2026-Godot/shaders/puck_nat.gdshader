@@ -63,7 +63,7 @@ void fragment() {
 		vec3 v = normalize(wp - chl_e); if (dot(n, v) > 0.0) n = -n;
 		vec3 x = chl_light_arena(c, n, 0.55);
 		x += vec3(0.16) * pow(1.0 - abs(dot(n, -v)), 3.0);   // (a rim of the arena's light round its edge: it reads on dark and light)
-		if (mirror > 0.5) x = chl_refl(x);
+		if (mirror > 0.5) x = chl_refl_h(x, -vw.z, 11.0);
 		ALBEDO = chl_grade(x, vD);
 	}
 }

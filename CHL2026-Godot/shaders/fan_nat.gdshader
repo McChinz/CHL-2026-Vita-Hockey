@@ -10,6 +10,7 @@
 //               clapping over their heads; the other side's slump, heads down, a few hands on heads
 //   the intro   everyone up and clapping
 //   a big hit   the keenest jump up
+// Some have long hair, some a beard, a hoodie its hood (the model's optional parts: UV.y), some a belly.
 // mood: (the home side's cheer, the visitors', everyone up, the buzz), 0..1, eased in nat_arena.gd.
 shader_type spatial;
 render_mode unshaded, cull_disabled, skip_vertex_transform, shadows_disabled, fog_disabled;
@@ -44,6 +45,7 @@ varying vec3 vcol;
 varying float vD;
 varying float vao;
 varying float vz;
+varying float vlz;
 
 mat3 rotX(float a) { float c = cos(a), s = sin(a); return mat3(vec3(1.0, 0.0, 0.0), vec3(0.0, c, s), vec3(0.0, -s, c)); }
 mat3 rotY(float a) { float c = cos(a), s = sin(a); return mat3(vec3(c, 0.0, -s), vec3(0.0, 1.0, 0.0), vec3(s, 0.0, c)); }
@@ -109,8 +111,18 @@ void vertex() {
 	float hx = dot(toP, fw), hy = dot(toP, lf);
 	float yaw = clamp(atan(hy, max(0.01, hx) + 0.6 * length(vec2(hx, hy)) * step(hx, 0.0)), -1.15, 1.15) * (0.9 - 0.45 * S) + (h2 - 0.5) * 0.35 + 0.1 * sin(t * 0.43 + ph);
 	float nod = clamp(atan(-toP.z, length(vec2(hx, hy))) * 0.7, -0.15, 0.6) + 0.55 * D - 0.35 * S * cheerK;
-	// the parts
+	// the parts (some only some fans have: long hair, a beard, a hoodie's hood - folded away inside him on the rest)
 	vec3 v = VERTEX, n = NORMAL, o, on;
+	float code0 = cu.x + 0.01; float hair0 = mod(floor(code0 / 6.0), 6.0); int outfit0 = int(cu.y + 0.01);
+	float tag = UV.y;
+	if (tag > 0.5) {
+		bool shown = tag < 1.5 ? (chl_hash(seed * 3.3 + 0.7) < 0.3 && hair0 < 4.5) : (tag < 2.5 ? chl_hash(seed * 5.1 + 0.3) < 0.2 : (outfit0 == 8 || (outfit0 == 5 && chl_hash(seed * 2.2) < 0.35)));
+		if (!shown) v = g < 1.0 ? P0 : HC;
+	}
+	if (g < 1.0 && tag < 0.5) {   // (a belly on some: the front of the waist and the chest pushed out)
+		float belly = max(0.0, h1 * 1.25 - 0.62) * 0.3;
+		v.x += belly * smoothstep(-0.12, 0.12, v.x) * smoothstep(0.45, 0.85, v.z) * (1.0 - smoothstep(1.05, 1.45, v.z));
+	}
 	if (g < 1.0) { o = Rt * (v - P0) + Pp; on = Rt * n; }
 	else if (g < 4.0) {
 		vec3 N1 = Rt * (N0 - P0) + Pp; mat3 Rh = Rt * rotZ(yaw) * rotY(nod);
@@ -147,18 +159,24 @@ void vertex() {
 	else if (outfit == 7) { shirt = away_col; trim = away_col * 0.85; }
 	else if (outfit == 8) { shirt = home_col * 0.9; trim = home_str; }
 	vec3 skin = SKIN[skinI];
+	bool sweater = outfit >= 2 && outfit <= 4;
+	vec3 sleeve = (outfit == 0 || outfit == 6 || outfit == 7) ? skin : shirt;
 	vec3 col = shirt;
-	if (slot >= 1.0 && slot < 2.0) col = trim;
+	if (slot >= 10.0) { col = slot < 11.0 ? (sweater ? trim : sleeve) : (slot < 12.0 ? (h5 > 0.5 ? vec3(0.86, 0.86, 0.87) : vec3(0.1, 0.1, 0.11)) : (sweater ? trim : shirt)); }
+	else if (slot >= 1.0 && slot < 2.0) col = trim;
 	else if (slot >= 2.0 && slot < 3.0) col = skin;
 	else if (slot >= 3.0 && slot < 4.0) col = HAIR[hairI];
 	else if (slot >= 4.0 && slot < 5.0) col = PANTS[int(COLOR.a * 3.0 + 0.5)];
 	else if (slot >= 5.0 && slot < 6.0) col = vec3(0.12, 0.12, 0.13) + vec3(0.6) * step(0.8, h5);
 	else if (slot >= 6.0 && slot < 7.0) col = capI == 1 ? home_col : (capI == 2 ? vec3(0.13, 0.14, 0.17) : away_col);
-	else if (slot >= 7.0 && slot < 8.0) col = (outfit == 0 || outfit == 6 || outfit == 7) ? skin : shirt;
+	else if (slot >= 7.0 && slot < 8.0) col = sleeve;
 	else if (slot >= 8.0 && slot < 9.0) col = vec3(0.07, 0.06, 0.06);   // (the eyes)
-	else if (slot >= 9.0) col = skin * 0.62;                             // (the mouth)
+	else if (slot >= 9.0 && slot < 10.0) col = skin * 0.62;              // (the mouth)
+	bool flesh = (slot >= 2.0 && slot < 3.0) || slot >= 8.0 && slot < 10.0 || (slot >= 7.0 && slot < 8.0 && sleeve == skin);
+	if (!flesh) col *= 0.9 + 0.2 * h4;   // (no two the same: worn, faded, new)
 	vcol = col;
 	vao = UV.x;
+	vlz = o.z;
 	vec3 w = (MODEL_MATRIX * vec4(o, 1.0)).xyz;
 	vn = normalize(mat3(MODEL_MATRIX) * on);
 	vz = w.z;
@@ -168,7 +186,14 @@ void vertex() {
 }
 
 void fragment() {
-	vec3 x = chl_light(vcol, normalize(vn), vao, 0.15);
+	// lit from the rafters: the tops of heads and shoulders brightest, the faces modelled under the brows and chin, the
+	// laps and legs in the shade of the row in front
+	vec3 n = normalize(vn); if (dot(n, chl_f) > 0.0) n = -n;
+	float key = max(0.0, dot(n, normalize(vec3(-0.25, 0.3, 1.0)))), fill = max(0.0, -dot(n, chl_f)), hemi = 0.5 + 0.5 * n.z;
+	float rm = 1.0 - min(1.0, abs(dot(n, chl_f))); rm = rm * rm * rm * 0.12;
+	float lap = mix(0.72, 1.0, smoothstep(0.2, 1.2, vlz));
+	float k = (0.24 + 0.14 * hemi + 0.5 * key + 0.16 * fill) * vao * lap;
+	vec3 x = min(vec3(1.0), vcol * k * vec3(1.03, 1.0, 0.97) + rm * vao);
 	x *= mix(0.88, 0.66, smoothstep(6.0, 44.0, vz));   // (the stands are lit less than the ice, the high rows least)
 	ALBEDO = chl_grade(x, vD);
 }

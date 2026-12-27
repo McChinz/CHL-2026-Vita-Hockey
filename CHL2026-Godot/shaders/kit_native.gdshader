@@ -87,10 +87,16 @@ void fragment() {
 		else if (kind == 2 || kind == 8) m = mat_gloss();
 		else if (kind == 3) { if (slot == 2) m = mat_steel(); else if (slot == 0 || slot == 4) m = mat_gloss(); else m = mat_plain(0.3); }
 		else if (kind == 4) m = mat_skin();
-		else if (kind == 5) m = mat_satin();
+		else if (kind == 5) {
+			if (use_pal > 0.5 && slot == 1) {   // (a blade's tape: matte cloth, wound on in overlapping turns)
+				m = mat_plain(0.04);
+				float q = (vm.x * 26.0 + vm.z * 14.0); float w = fwidth(q) + 1e-4;
+				c *= 1.0 - 0.13 * (1.0 - smoothstep(0.0, 0.12 + w, abs(fract(q) - 0.5) * 2.0 - 0.78)) * (1.0 - smoothstep(0.3, 0.8, w));
+			} else m = mat_satin();
+		}
 		else if (kind == 7) { m = mat_leather(); c *= channels(vm); }
 		vec3 x = player_light(c, n, v, wp, ao, m);
-		if (mirror > 0.5) x = chl_refl(x);
+		if (mirror > 0.5) x = chl_refl_h(x, -vw.z, 11.0);
 		ALBEDO = chl_grade(x, vD);
 	}
 }

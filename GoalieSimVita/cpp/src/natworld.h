@@ -26,7 +26,7 @@ struct NatSk {   // a skater (sk3Draw's pose)
   int num = 0, team = 0;     // his number, his team (0 or 1: which crest)
   char nm[12] = {};          // his last name, in capitals (the bar across his shoulders)
   uint8_t numC[3], numO[3], numSh[3], lace[3];   // the number's fill and outline, the sleeves' numbers, the collar's lace
-  uint8_t kind = 0;          // 0 on the ice, 1 on his bench (sitting, or up for a goal), 2 the linesman (stripes, no stick, no gloves)
+  uint8_t kind = 0;          // 0 on the ice, 1 on his bench (sitting, or up for a goal), 2 a linesman (stripes, no stick, no gloves), 3 the menus' hero, 4 a referee (a linesman with orange bands on his arms)
 };
 struct NatGk {   // a goalie (gBody)
   float v[48][3];            // the joints and axes, in the order Godot's goalie.gd reads them (see sk_draw3d.cpp natGoalie)
@@ -44,6 +44,7 @@ struct NatArena {   // the rink round them (Godot draws it too: nat_arena.gd) - 
   float nb[2][4] = {};                  // each net's bulge (game.h NetBulge): on, where across (y), how hard, how long ago
   float bt[2][5] = {};                  // each net's water bottle (game.h Bottle): where it is (0 on the net, 1 flying, 2 on the ice), x, y, z, its spin
   char hn[16] = {}, an[16] = {};        // the teams' names (capitals; the boards' LED ads spell them out for a goal)
+  float score[2] = {0, 0}, clock = 0; int per = 1;   // the home side's goals and the visitors', the clock (seconds left), the period (the scoreboard over centre ice)
 };
 // what's painted on the ice for you and the bits of life over it (Godot draws them: nat_fx.gd): the rings under the
 // players (stamina, you, the puck carrier, the bench door), the faceoff circle's timing rings, the shot target in the

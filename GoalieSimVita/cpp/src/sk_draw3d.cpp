@@ -2108,14 +2108,20 @@ static void natBench() {
       natV(nk.top, top); natV(nk.blade, blade); natV(nk.sd, norm(blade - top)); nk.side = 1; nk.s = (float)s; nk.bladeYaw = (float)(-PI / 2 + .35);
       if (!nk.ok) g_natW.sk.pop_back(); g_natSk = nullptr; } }
 }
+// the officials (kind 2 a linesman, 4 a referee: Godot puts the orange bands on his sleeves), each his own number
+static void natOffi(const Ref &r, int kind, int num);
 static void natRef() {
-  const Ref &r = SK->ref; if (!nearView(r.x, r.y, 3, 9)) return;
+  static const int nums[4] = {74, 59, 13, 27};
+  natOffi(SK->ref, 2, nums[0]);
+  for (int k = 0; k < 3; k++) natOffi(SK->offi[k], k == 0 ? 2 : 4, nums[k + 1]); }
+static void natOffi(const Ref &r, int kind, int num) {
+  if (!nearView(r.x, r.y, 3, 9)) return;
   const double s = SCL; const M3 b = frameAt(r.x, r.y, 0, r.ang);
   Kit K = kitOf(0); const Col blk = hex("#14171d"), wht = hex("#f4f6f9");
   for (int i = 0; i < 31; i++) K.mc[i] = wht;
   for (int i : {3, 4, 6, 26, 27, 28, 29, 30}) K.mc[i] = blk;
   K.glove = blk; K.stripe = blk; K.trim = blk; K.helm = blk; K.skin = hex("#e0a878"); K.num = blk; K.numSh = blk; K.lace = blk;
-  NatSk &n = *natPerson(K, 0, 74, "", 2);
+  NatSk &n = *natPerson(K, 0, num, "", kind);
   const double st = std::sin(r.ph * 1.05) * clamp(hyp(r.vx, r.vy) / 12, 0, 1), hipZ = 2.0 * s, up = r.arm > 0 ? r.arm : 0;
   Sk3Pose P; V3 Kn[2], An[2], gr[2];
   for (int j = 0; j < 2; j++) { const double k = j == 0 ? 1 : -1, u = st * k; const V3 Hp = b.ap({-.05 * s, k * .22 * s, hipZ});
@@ -2563,7 +2569,8 @@ void skDraw3D() {
       const Bottle &b = SK->btl[k]; A.bt[k][0] = (float)b.s; A.bt[k][1] = (float)b.x; A.bt[k][2] = (float)b.y; A.bt[k][3] = (float)b.z; A.bt[k][4] = (float)b.a; }
     auto caps = [](char *o, const std::string &n) { int k = 0; for (char c : n) { if (k >= 15) break; int u = toupper((unsigned char)c);
       if ((u >= 'A' && u <= 'Z') || (u >= '0' && u <= '9') || u == ' ' || u == '.' || u == '&' || u == '-' || u == '\'' || u == '!') o[k++] = (char)u; } o[k] = 0; };
-    caps(A.hn, Hm.name); caps(A.an, Aw.name); natCrests(); }
+    caps(A.hn, Hm.name); caps(A.an, Aw.name); natCrests();
+    A.score[0] = (float)Hm.score; A.score[1] = (float)Aw.score; A.clock = (float)SK->clock; A.per = SK->per; }
   { // which size of the people's textures: about 1.5 texels per screen pixel on a jersey
     V3 tc = C3.e + C3.f * 1.0; (void)tc; double dist = std::max(8.0, (double)(C3.e.z / std::max(.15, -(double)C3.f.z))), ppf = C3.F / dist;
     g_plod = ppf > 20 ? 0 : ppf > 13 ? 1 : 2; }

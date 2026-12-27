@@ -28,8 +28,21 @@ void fragment() {
 	if (kind < 0.5) {
 		float f = pow(1.0 - abs(dot(n, v)), 5.0);
 		float streak = 0.5 + 0.5 * sin(vw.x * 0.21 + vw.y * 0.17 + vw.z * 0.9);
-		c.a = clamp(c.a * (0.8 + 0.4 * streak) + f * 0.12, 0.0, 0.4);
-		c.rgb = mix(c.rgb, vec3(0.92, 0.96, 1.0), f * 0.5);
+		if (UV.y > -1.0) {   // (a pane: UV how far round the rink, how high up the glass)
+			// each pane sits at its own slight angle in its posts, so each throws back its own light: a soft band of the
+			// rafters' banks high on it (sliding as the camera moves), the bright ice in its foot, and low down the
+			// smudges and puck marks
+			float pid = floor(UV.x / 8.0 + 0.5); float tilt = chl_hash(pid * 3.7 + 0.4) - 0.5;
+			vec3 r = reflect(v, n);
+			float band = exp(-pow((UV.y / 5.5 - 0.66 - tilt * 0.3 + 0.4 * r.z) * 3.2, 2.0)) * (0.55 + 0.45 * chl_hash(pid * 1.3));
+			float foot = 1.0 - smoothstep(0.0, 1.4, UV.y);
+			float sm = smoothstep(0.6, 0.92, chl_noise(vec2(UV.x * 0.8, UV.y * 1.7) + pid)) * (1.0 - smoothstep(0.6, 3.2, UV.y));
+			c.a = clamp(c.a * (0.8 + 0.4 * streak) + f * 0.2 + band * 0.07 + foot * 0.05 + sm * 0.07, 0.0, 0.48);
+			c.rgb = mix(c.rgb, vec3(0.95, 0.97, 1.0), clamp(f * 0.6 + band * 0.55 + foot * 0.5 + sm * 0.4, 0.0, 1.0));
+		} else {
+			c.a = clamp(c.a * (0.8 + 0.4 * streak) + f * 0.12, 0.0, 0.5);
+			c.rgb = mix(c.rgb, vec3(0.92, 0.96, 1.0), f * 0.5);
+		}
 	} else if (kind < 1.5) {
 		vec2 g = abs(fract(UV + 0.5) - 0.5); float d = min(g.x, g.y);
 		float w = fwidth(d) * 0.9 + 1e-4;

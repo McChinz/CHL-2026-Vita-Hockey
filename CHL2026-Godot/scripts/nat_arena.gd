@@ -88,12 +88,13 @@ class Geo:
 	var v := PackedVector3Array(); var n := PackedVector3Array(); var c := PackedColorArray(); var uv := PackedVector2Array(); var uv2 := PackedVector2Array()
 	var e2 := Vector2(0, 1)    # (UV2 for what's added next: glow, shade - or a fan's part and look)
 	var ao := 1.0
+	var tag := 0.0             # (UV.y of what tube/ell add: a fan's optional parts - fan_nat.gdshader)
 	func tri(a: Vector3, b: Vector3, d: Vector3, nn: Vector3, col: Color, ua := Vector2.ZERO, ub := Vector2.ZERO, ud := Vector2.ZERO) -> void:
 		v.append(a); v.append(b); v.append(d)
 		for k in 3: n.append(nn); c.append(col); uv2.append(e2)
 		uv.append(ua); uv.append(ub); uv.append(ud)
 	func quad(a: Vector3, b: Vector3, d: Vector3, e: Vector3, nn: Vector3, col: Color, u := PackedVector2Array()) -> void:
-		if u.size() < 4: u = PackedVector2Array([Vector2(ao, 0), Vector2(ao, 0), Vector2(ao, 0), Vector2(ao, 0)])
+		if u.size() < 4: u = PackedVector2Array([Vector2(ao, tag), Vector2(ao, tag), Vector2(ao, tag), Vector2(ao, tag)])
 		tri(a, b, d, nn, col, u[0], u[1], u[2]); tri(a, d, e, nn, col, u[0], u[2], u[3])
 	func vtx(p: Vector3, nn: Vector3, col: Color, u: Vector2) -> void:
 		v.append(p); n.append(nn); c.append(col); uv.append(u); uv2.append(e2)
@@ -115,8 +116,8 @@ class Geo:
 		for k in sides:
 			var a0 := TAU * k / sides; var a1 := TAU * (k + 1) / sides
 			var n0 := u * cos(a0) + w * sin(a0); var n1 := u * cos(a1) + w * sin(a1)
-			vtx(a + n0 * ra, n0, col, Vector2(ao, 0)); vtx(b + n0 * rb, n0, col, Vector2(ao, 0)); vtx(b + n1 * rb, n1, col, Vector2(ao, 0))
-			vtx(a + n0 * ra, n0, col, Vector2(ao, 0)); vtx(b + n1 * rb, n1, col, Vector2(ao, 0)); vtx(a + n1 * ra, n1, col, Vector2(ao, 0))
+			vtx(a + n0 * ra, n0, col, Vector2(ao, tag)); vtx(b + n0 * rb, n0, col, Vector2(ao, tag)); vtx(b + n1 * rb, n1, col, Vector2(ao, tag))
+			vtx(a + n0 * ra, n0, col, Vector2(ao, tag)); vtx(b + n1 * rb, n1, col, Vector2(ao, tag)); vtx(a + n1 * ra, n1, col, Vector2(ao, tag))
 	# an ellipsoid: c its middle, r its radii (along the frame's axes), st rings, sl round
 	func ell(c0: Vector3, r: Vector3, st: int, sl: int, col: Color, B := Basis.IDENTITY) -> void:
 		var P := []
@@ -130,7 +131,7 @@ class Geo:
 		for i in st:
 			for j in sl:
 				var q := [P[i][j], P[i + 1][j], P[i + 1][j + 1], P[i][j + 1]]
-				for k in [0, 1, 2, 0, 2, 3]: vtx(q[k][0], q[k][1], col, Vector2(ao, 0))
+				for k in [0, 1, 2, 0, 2, 3]: vtx(q[k][0], q[k][1], col, Vector2(ao, tag))
 	# a tube along a path (rings at every point; UV: x how far along, y round it - y = 0.25 faces ref's way)
 	func sweep(pts: Array, r: float, sides: int, col: Color, ref: Vector3) -> void:
 		var rings := []; var s := 0.0
@@ -249,8 +250,10 @@ func _boards() -> void:
 		# the LED band, all the way round (UV: how far round, how far up)
 		ads.quad(A.call(1.0, -0.07), B.call(1.0, -0.07), B.call(BH - 0.2, -0.07), A.call(BH - 0.2, -0.07), inn, hexc("#ffffff", 0.0),
 			PackedVector2Array([Vector2(CUM[i], 0), Vector2(CUM[i + 1], 0), Vector2(CUM[i + 1], 1), Vector2(CUM[i], 1)]))
-		gl.quad(A.call(BH, 0.12), B.call(BH, 0.12), B.call(BH + GH, 0.12), A.call(BH + GH, 0.12), inn, Color(200 / 255.0, 225 / 255.0, 245 / 255.0, 0.16))   # the glass
-		gl.quad(A.call(BH + GH - 0.12, 0.11), B.call(BH + GH - 0.12, 0.11), B.call(BH + GH + 0.05, 0.11), A.call(BH + GH + 0.05, 0.11), inn, Color(236 / 255.0, 244 / 255.0, 252 / 255.0, 0.5))
+		var gu := PackedVector2Array([Vector2(CUM[i], 0), Vector2(CUM[i + 1], 0), Vector2(CUM[i + 1], GH), Vector2(CUM[i], GH)])   # (how far round, how high up it)
+		gl.quad(A.call(BH, 0.12), B.call(BH, 0.12), B.call(BH + GH, 0.12), A.call(BH + GH, 0.12), inn, Color(200 / 255.0, 225 / 255.0, 245 / 255.0, 0.16), gu)   # the glass
+		gl.quad(A.call(BH + GH - 0.12, 0.11), B.call(BH + GH - 0.12, 0.11), B.call(BH + GH + 0.05, 0.11), A.call(BH + GH + 0.05, 0.11), inn, Color(236 / 255.0, 244 / 255.0, 252 / 255.0, 0.5),
+			PackedVector2Array([Vector2(CUM[i], -9), Vector2(CUM[i + 1], -9), Vector2(CUM[i + 1], -9), Vector2(CUM[i], -9)]))   # (its top edge: no panes' marks)
 	# the stanchions: the glass is in panels, each held in a post about every 8 ft round the rink
 	var ns := maxi(8, int(per / 8.0)); var step := per / ns; var acc := 0.0; var nxt := step * 0.5
 	for i in m:
@@ -545,25 +548,102 @@ func _roof() -> void:
 			lights.quad(c + Vector3(-6, -3.5, -0.05), c + Vector3(6, -3.5, -0.05), c + Vector3(6, 3.5, -0.05), c + Vector3(-6, 3.5, -0.05), Vector3(0, 0, -1), hexc("#f4f7ff", 0.0))
 	for y in [WD * 0.27, WD * 0.73]: g.box(Transform3D(Basis.IDENTITY, Vector3(L / 2, y, LIGHTS + 2.6)), Vector3(L / 2 + 20, 1.2, 0.5), hexc("#1d232e"))
 	for x in [L * 0.27, L * 0.5, L * 0.73]: g.box(Transform3D(Basis.IDENTITY, Vector3(x, CY, LIGHTS + 2.9)), Vector3(1.2, WD / 2 + 20, 0.5), hexc("#1d232e"))
-	# the scoreboard: a dark box, a screen on each side (the league's logo), lit rings above and below
-	var sb := Vector3(L / 2, CY, 54)
-	g.box(Transform3D(Basis.IDENTITY, sb), Vector3(13, 10, 7), hexc("#0b0e14"))
-	g.tube(Vector3(L / 2, CY, 61), Vector3(L / 2, CY, ROOF), 0.5, 0.5, 6, hexc("#1d232e"))
-	screen.e2 = Vector2(1.0, 0.0)
-	var lu := PackedVector2Array([Vector2(TA_LOGO.z, TA_LOGO.w), Vector2(TA_LOGO.x, TA_LOGO.w), Vector2(TA_LOGO.x, TA_LOGO.y), Vector2(TA_LOGO.z, TA_LOGO.y)])   # (turned: the game's camera shows the world mirrored)
-	for f in [[Vector3(1, 0, 0), Vector3(0, 1, 0), 10.0, 13.0], [Vector3(-1, 0, 0), Vector3(0, -1, 0), 10.0, 13.0], [Vector3(0, 1, 0), Vector3(-1, 0, 0), 13.0, 10.0], [Vector3(0, -1, 0), Vector3(1, 0, 0), 13.0, 10.0]]:
-		var nrm: Vector3 = f[0]; var rt: Vector3 = f[1]; var off: float = f[3] + 0.06; var hw: float = minf(f[2], 6.0) - 0.6
-		var c: Vector3 = sb + nrm * off
-		screen.quad(c - rt * hw + Vector3(0, 0, -5.6), c + rt * hw + Vector3(0, 0, -5.6), c + rt * hw + Vector3(0, 0, 5.6), c - rt * hw + Vector3(0, 0, 5.6), nrm, hexc("#0f1a33", 0.0), lu)
+	# the steel trusses the catwalks run along: a top and a bottom chord with the web zigzagging between them
+	var tr := Geo.new(); var steel := hexc("#1e2531")
+	var truss := func(a: Vector3, b: Vector3, zt: float, zb: float) -> void:
+		var n := maxi(2, int(a.distance_to(b) / 7.0)); var top0 := a + ZUP * (zt - a.z); var top1 := b + ZUP * (zt - b.z)
+		var bot0 := a + ZUP * (zb - a.z); var bot1 := b + ZUP * (zb - b.z)
+		tr.tube(top0, top1, 0.28, 0.28, 5, steel); tr.tube(bot0, bot1, 0.24, 0.24, 5, steel)
+		for k in n:
+			var p0 := bot0.lerp(bot1, float(k) / n); var p1 := top0.lerp(top1, (k + 0.5) / n); var p2 := bot0.lerp(bot1, float(k + 1) / n)
+			tr.tube(p0, p1, 0.13, 0.13, 4, steel); tr.tube(p1, p2, 0.13, 0.13, 4, steel)
+	for x in [L * 0.27, L * 0.5, L * 0.73]: truss.call(Vector3(x, -60, 0), Vector3(x, WD + 60, 0), ROOF - 0.4, LIGHTS - 3.5)
+	for y in [WD * 0.27 - 5.5, WD * 0.73 + 5.5]: truss.call(Vector3(-60, y, 0), Vector3(L + 60, y, 0), ROOF - 1.0, LIGHTS - 2.0)   # (beside the banks of lights, not under them)
+	_put(tr, _mat(ARENA_SH, {"gloss": 0.15}))
 	_put(g, _mat(ARENA_SH, {"gloss": 0.05}))
 	_put(lights, _mat(ARENA_SH))
-	if atlas: _put(screen, _mat(ARENA_SH, {"use_tex": 2.0}))
-	var ring := Geo.new(); ring.e2 = Vector2(1.0, 0.0)
-	for zz in [46.6, 61.0]:
-		for f in [[Vector3(1, 0, 0), Vector3(0, 1, 0), 10.0, 13.0], [Vector3(-1, 0, 0), Vector3(0, -1, 0), 10.0, 13.0], [Vector3(0, 1, 0), Vector3(-1, 0, 0), 13.0, 10.0], [Vector3(0, -1, 0), Vector3(1, 0, 0), 13.0, 10.0]]:
-			var c: Vector3 = sb + (f[0] as Vector3) * ((f[3] as float) + 0.08); var rt: Vector3 = f[1]; var hw: float = f[2]
-			ring.quad(c - rt * hw + Vector3(0, 0, zz - 54 - 0.6), c + rt * hw + Vector3(0, 0, zz - 54 - 0.6), c + rt * hw + Vector3(0, 0, zz - 54 + 0.6), c - rt * hw + Vector3(0, 0, zz - 54 + 0.6), f[0], hexc("#ffffff", 0.0))
-	var rm := _mat(ARENA_SH); lit_mats.append(rm); _put(ring, rm)
+	_scoreboard()
+	_banners()
+
+# the scoreboard over centre ice, a modern centre-hung: four big screens leaning out over the ice in a dark bezel, an
+# LED ring over them and another under them, a lower tier of smaller screens tipped down toward the ice, a lit ring
+# round its foot, the housing on top with its speakers, the four cables it hangs from (its pictures: nat_board.gd)
+const SB_B := 13.0          # (the screens' half width at their foot)
+const SB_Z := [49.0, 59.2]  # (their foot and top)
+const SB_LEAN := 1.1        # (how far their tops lean out)
+var board: Node             # (nat_board.gd: what the screens show)
+var board_mat: ShaderMaterial
+
+func _scoreboard() -> void:
+	board = preload("res://scripts/nat_board.gd").new(); add_child(board)
+	var dark := Geo.new(); var scr := Geo.new(); scr.e2 = Vector2(1.0, 0.0)
+	var cen := Vector3(L / 2, CY, 0); var z0: float = SB_Z[0]; var z1: float = SB_Z[1]
+	var faces := [[Vector3(1, 0, 0), Vector3(0, 1, 0)], [Vector3(0, -1, 0), Vector3(1, 0, 0)], [Vector3(-1, 0, 0), Vector3(0, -1, 0)], [Vector3(0, 1, 0), Vector3(-1, 0, 0)]]
+	var bez := hexc("#0a0d13"); var trim := hexc("#1b2230"); var vm := 400.0 / 512.0
+	# a band of quads round a frustum: half widths b0 at z0 and b1 at z1 (each face a quad; uv: [u0, u1, v0, v1] for a picture)
+	var band := func(gg: Geo, b0: float, za: float, b1: float, zb: float, col: Color, uv: Array, inset: float) -> void:
+		for f in faces:
+			var nrm: Vector3 = f[0]; var rt: Vector3 = f[1]
+			var bl := cen + nrm * b0 - rt * b0 + ZUP * za; var br := cen + nrm * b0 + rt * b0 + ZUP * za
+			var tl := cen + nrm * b1 - rt * b1 + ZUP * zb; var tr := cen + nrm * b1 + rt * b1 + ZUP * zb
+			var nn := (nrm * (zb - za) - ZUP * (b1 - b0)).normalized()
+			if inset > 0.0:   # (a screen inside its bezel, a hair proud of it)
+				var q := func(u: float, v: float) -> Vector3: return bl.lerp(br, u).lerp(tl.lerp(tr, u), v) + nn * 0.04
+				bl = q.call(inset * 0.5, inset); br = q.call(1.0 - inset * 0.5, inset); tl = q.call(inset * 0.5, 1.0 - inset); tr = q.call(1.0 - inset * 0.5, 1.0 - inset)
+			if uv.is_empty(): gg.quad(bl, br, tr, tl, nn, col)
+			else:   # (turned: the game's camera shows the world mirrored)
+				gg.quad(bl, br, tr, tl, nn, col, PackedVector2Array([Vector2(uv[1], uv[3]), Vector2(uv[0], uv[3]), Vector2(uv[0], uv[2]), Vector2(uv[1], uv[2])]))
+	var B := SB_B; var Bt := SB_B + SB_LEAN
+	band.call(dark, B, z0, Bt, z1, bez, [], 0.0)                                               # the bezel
+	band.call(scr, B, z0, Bt, z1, Color.WHITE, [0.0, 1.0, 0.0, vm], 0.035)                      # the screens
+	dark.quad(cen + Vector3(-Bt, -Bt, z1), cen + Vector3(Bt, -Bt, z1), cen + Vector3(Bt, Bt, z1), cen + Vector3(-Bt, Bt, z1), ZUP, trim)
+	band.call(dark, Bt, z1, Bt, z1 + 0.35, trim, [], 0.0)
+	band.call(dark, Bt - 0.5, z1 + 0.35, Bt - 0.5, z1 + 2.75, bez, [], 0.0)
+	band.call(scr, Bt - 0.5, z1 + 0.5, Bt - 0.5, z1 + 2.6, Color.WHITE, [0.0, 1.0, vm, 456.0 / 512.0], 0.0)   # the ring over them
+	band.call(dark, Bt - 0.5, z1 + 2.75, Bt - 0.8, z1 + 3.1, trim, [], 0.0)
+	band.call(dark, B - 0.5, z0 - 2.6, B - 0.5, z0, bez, [], 0.0)
+	band.call(scr, B - 0.5, z0 - 2.45, B - 0.5, z0 - 0.15, Color.WHITE, [0.0, 1.0, 456.0 / 512.0, 1.0], 0.0)  # the ring under them
+	dark.quad(cen + Vector3(-B, -B, z0), cen + Vector3(-B, B, z0), cen + Vector3(B, B, z0), cen + Vector3(B, -B, z0), -ZUP, bez)
+	# the lower tier: a dark collar, then smaller screens tipped down at the ice, and its foot with a lit ring
+	var zl := z0 - 2.6
+	band.call(dark, 9.2, zl - 1.6, 9.2, zl, bez, [], 0.0)
+	band.call(dark, 6.6, zl - 7.6, 9.2, zl - 1.6, bez, [], 0.0)
+	band.call(scr, 6.6, zl - 7.6, 9.2, zl - 1.6, Color.WHITE, [0.0, 1.0, 0.0, vm], 0.05)
+	var glow := Geo.new(); glow.e2 = Vector2(1.0, 0.0)
+	band.call(dark, 6.0, zl - 8.4, 6.6, zl - 7.6, trim, [], 0.0)
+	band.call(glow, 6.0, zl - 8.25, 6.0, zl - 7.95, Color(0.85, 0.9, 1.0), [], 0.0)
+	dark.quad(cen + Vector3(-6, -6, zl - 8.4), cen + Vector3(-6, 6, zl - 8.4), cen + Vector3(6, 6, zl - 8.4), cen + Vector3(6, -6, zl - 8.4), -ZUP, bez)
+	# the housing on top, its speakers, the cables up to the roof
+	var zh := z1 + 3.1
+	dark.box(Transform3D(Basis.IDENTITY, cen + Vector3(0, 0, zh + 1.6)), Vector3(Bt - 1.4, Bt - 1.4, 1.6), hexc("#11161f"))
+	for k in 4:
+		var dd := Vector3(1, 0, 0).rotated(ZUP, k * PI / 2 + PI / 4) * (Bt - 3.2)
+		var sp := Transform3D(Basis(ZUP, k * PI / 2 + PI / 4) * Basis(Vector3(0, 1, 0), 0.35), cen + dd + Vector3(0, 0, zh + 4.6))
+		dark.box(sp, Vector3(1.5, 1.2, 1.6), hexc("#1a1f29"))
+		dark.box(sp * Transform3D(Basis.IDENTITY, Vector3(1.52, 0, 0)), Vector3(0.02, 1.05, 1.4), hexc("#2a303b"))
+	for sx in [-1.0, 1.0]:
+		for sy in [-1.0, 1.0]: dark.tube(cen + Vector3(sx * (Bt - 2.0), sy * (Bt - 2.0), zh + 3.2), cen + Vector3(sx * (Bt - 4.0), sy * (Bt - 4.0), ROOF), 0.16, 0.16, 5, hexc("#262c37"))
+	_put(dark, _mat(ARENA_SH, {"gloss": 0.35}))
+	_put(glow, _mat(ARENA_SH))
+	board_mat = ShaderMaterial.new(); board_mat.shader = preload("res://shaders/board_nat.gdshader"); board_mat.set_shader_parameter("pic", board.texture())
+	_put(scr, board_mat)
+
+# the banners in the rafters over each end: the home club's championships over one, its retired numbers over the
+# other (nat_board.gd draws them), each on its rod hanging from the roof
+func _banners() -> void:
+	var g := Geo.new(); var rods := Geo.new()
+	for i in 8:
+		var e := 0 if i < 4 else 1; var k := i % 4
+		var nrm := Vector3(1, 0, 0) if e == 0 else Vector3(-1, 0, 0); var rt := Vector3(0, 1, 0) if e == 0 else Vector3(0, -1, 0)
+		var c := Vector3(-14.0 if e == 0 else L + 14.0, CY + (k - 1.5) * 12.5 * (1 if e == 0 else -1), 0)
+		var hw := 3.3; var zt := 75.0; var zb := 60.0
+		var u0 := (k * 128 + 4) / 512.0; var u1 := (k * 128 + 124) / 512.0; var v0 := ((i / 4) * 256 + 4) / 512.0; var v1 := ((i / 4) * 256 + 252) / 512.0
+		g.quad(c - rt * hw + ZUP * zb, c + rt * hw + ZUP * zb, c + rt * hw + ZUP * zt, c - rt * hw + ZUP * zt, nrm, hexc("#ffffff", 0.6),
+			PackedVector2Array([Vector2(u1, v1), Vector2(u0, v1), Vector2(u0, v0), Vector2(u1, v0)]))
+		rods.tube(c - rt * (hw + 0.4) + ZUP * (zt + 0.15), c + rt * (hw + 0.4) + ZUP * (zt + 0.15), 0.09, 0.09, 5, hexc("#8a93a3"))
+		for sd in [-1.0, 1.0]: rods.tube(c + rt * (hw * 0.8 * sd) + ZUP * (zt + 0.15), c + rt * (hw * 0.8 * sd) + ZUP * ROOF, 0.03, 0.03, 3, hexc("#59606c"))
+	var bm := _mat(ARENA_SH, {"use_tex": 1.0, "gloss": 0.05}); bm.set_shader_parameter("atlas", board.banners()); _put(g, bm)
+	_put(rods, _mat(ARENA_SH, {"gloss": 0.4}))
 
 # ---------------------------------------------------------------- the players' shadows
 # A camera straight down over the rink sees only the players (layer 2: natives.gd) and writes how high each point of
@@ -591,72 +671,117 @@ func shown(on: bool) -> void:   # (natives.gd: in a game or not - the shadows' c
 		if vp: (vp as SubViewport).render_target_update_mode = SubViewport.UPDATE_ALWAYS if on else SubViewport.UPDATE_DISABLED
 
 # ---------------------------------------------------------------- the crowd
-# a fan, seated (feet: x toward the ice, y to his left, z up from the seat; UV2: x the part, y the look; UV.x shade)
+# a fan, seated (feet: x toward the ice, y to his left, z up from the seat; UV2: x the part, y the look; UV.x shade,
+# UV.y a part only some fans have - fan_nat.gdshader shows it or folds it away)
 # parts: 0 torso, 1 head, 2 hair, 3 cap, 4/5 left upper arm/forearm, 6/7 right, 8/9 left thigh/shin, 10/11 right
-# looks: 0 shirt, 1 its trim, 2 skin, 3 hair, 4 trousers, 5 shoes, 6 cap, 7 forearm (a sleeve or bare)
-static func fan_mesh(hi: bool) -> ArrayMesh:
-	var g := Geo.new(); var W := Color.WHITE
-	var sides := 7 if hi else 5
-	var part := func(grp: int, look: int, ao: float) -> void: g.e2 = Vector2(grp, look); g.ao = ao
-	# the torso: rings up from the seat (z, middle x, half width, half depth, look of the band above)
-	var R := [[0.10, -0.10, 0.40, 0.30, 4], [0.30, -0.10, 0.41, 0.30, 0], [0.50, -0.11, 0.39, 0.27, 1], [0.62, -0.11, 0.40, 0.27, 0], [1.05, -0.13, 0.50, 0.30, 0], [1.48, -0.13, 0.57, 0.29, 0], [1.76, -0.12, 0.44, 0.23, 0], [1.94, -0.10, 0.17, 0.14, 0]]
-	if not hi: R = [[0.10, -0.10, 0.40, 0.30, 4], [0.45, -0.10, 0.40, 0.28, 0], [1.48, -0.13, 0.56, 0.29, 0], [1.92, -0.10, 0.2, 0.15, 0]]
+# looks: 0 shirt, 1 its trim, 2 skin, 3 hair, 4 trousers, 5 shoes, 6 cap, 7 forearm (a sleeve or bare), 8 eyes,
+#        9 mouth, 10 a sweater's sleeve stripes, 11 soles, 12 a sweater's hem stripe
+# optional (UV.y): 1 long hair, 2 a beard, 3 a hoodie's hood
+static func fan_mesh(lv: int) -> ArrayMesh:   # (lv: 2 up close, 1 a little way off, 0 far)
+	var g := Geo.new(); var W := Color.WHITE; var hi := lv == 2
+	var sides: int = [6, 7, 10][lv]
+	var part := func(grp: int, look: int, ao: float, tag: float) -> void: g.e2 = Vector2(grp, look); g.ao = ao; g.tag = tag
+	# the torso: rings up from the seat (z, middle x, half width, half depth, look of the band above): the seat of his
+	# trousers, the hem (a sweater's stripes), the waist, the chest, broad shoulders, the collar
+	var R := [[0.08, -0.08, 0.38, 0.29, 4], [0.34, -0.09, 0.42, 0.31, 4], [0.44, -0.095, 0.425, 0.31, 1], [0.54, -0.10, 0.42, 0.30, 0],
+		[0.62, -0.10, 0.415, 0.295, 12], [0.70, -0.105, 0.41, 0.29, 0], [1.02, -0.12, 0.47, 0.30, 0], [1.34, -0.13, 0.55, 0.305, 0],
+		[1.56, -0.13, 0.585, 0.29, 0], [1.72, -0.125, 0.52, 0.25, 0], [1.84, -0.115, 0.36, 0.2, 1], [1.93, -0.10, 0.2, 0.15, 1], [1.97, -0.10, 0.15, 0.13, 0]]
+	if lv == 1: R = [R[0], R[1], R[2], R[3], R[6], R[7], R[8], R[9], R[11], R[12]]
+	elif lv == 0: R = [[0.10, -0.10, 0.40, 0.30, 4], [0.45, -0.10, 0.41, 0.29, 0], [1.40, -0.13, 0.56, 0.30, 0], [1.70, -0.12, 0.52, 0.25, 0], [1.94, -0.10, 0.2, 0.15, 0]]
 	var ring := func(rr: Array, k: int) -> Array:
 		var th := TAU * k / sides; var c := cos(th); var s := sin(th)
-		var sx := signf(c) * pow(absf(c), 0.75); var sy := signf(s) * pow(absf(s), 0.75)
+		var sx := signf(c) * pow(absf(c), 0.8); var sy := signf(s) * pow(absf(s), 0.8)
 		return [Vector3(rr[1] + rr[3] * sx, rr[2] * sy, rr[0]), Vector3(c / rr[3], s / rr[2], 0).normalized()]
 	for j in R.size() - 1:
-		part.call(0, R[j][4], 0.82 if j < 2 else 1.0)
+		part.call(0, R[j][4], 0.8 if j < 2 else (0.92 if j < 5 else 1.0), 0.0)
 		for k in sides:
 			var a0: Array = ring.call(R[j], k); var a1: Array = ring.call(R[j], k + 1); var b0: Array = ring.call(R[j + 1], k); var b1: Array = ring.call(R[j + 1], k + 1)
 			for q in [a0, b0, b1, a0, b1, a1]: g.vtx(q[0], q[1], W, Vector2(g.ao, 0))
-	part.call(0, 4, 0.75)   # (the seat of the trousers)
+	part.call(0, 4, 0.75, 0.0)   # (the seat of the trousers)
 	var cb := Vector3(R[0][1], 0, R[0][0])
 	for k in sides:
 		var a0: Array = ring.call(R[0], k); var a1: Array = ring.call(R[0], k + 1)
 		for q in [[cb, Vector3(0, 0, -1)], a1, a0]: g.vtx(q[0], Vector3(0, 0, -1), W, Vector2(g.ao, 0))
-	if hi: part.call(0, 2, 1.0); g.tube(Vector3(-0.10, 0, 1.86), Vector3(-0.09, 0, 2.16), 0.13, 0.12, 5, W)   # the neck
-	# the head (a nose, ears, eyes and a mouth up close), the hair, a cap and its brim
-	part.call(1, 2, 1.0); g.ell(Vector3(-0.06, 0, 2.46), Vector3(0.27, 0.24, 0.32), 5 if hi else 3, 7 if hi else 4, W)
+	if lv >= 1: part.call(0, 2, 0.9, 0.0); g.tube(Vector3(-0.10, 0, 1.84), Vector3(-0.08, 0, 2.18), 0.135, 0.12, 7 if hi else 5, W)   # the neck
+	if hi: part.call(0, 0, 0.85, 3.0); g.ell(Vector3(-0.36, 0, 1.96), Vector3(0.17, 0.33, 0.2), 4, 8, W)   # a hoodie's hood, down his back
+	# the head: the skull and the jaw, a nose, ears, eyes, brows and a mouth up close; the hair, a cap and its brim
+	part.call(1, 2, 1.0, 0.0)
+	g.ell(Vector3(-0.06, 0, 2.47), Vector3(0.27, 0.24, 0.31), [3, 5, 6][lv], [4, 7, 9][lv], W)
+	if lv == 1: g.ell(Vector3(0.205, 0, 2.43), Vector3(0.06, 0.045, 0.08), 2, 4, W)
 	if hi:
-		g.ell(Vector3(0.2, 0, 2.42), Vector3(0.06, 0.05, 0.075), 2, 4, W)                         # the nose
-		for sd in [1.0, -1.0]: g.ell(Vector3(-0.07, 0.235 * sd, 2.45), Vector3(0.055, 0.03, 0.08), 2, 3, W)   # the ears
-		part.call(1, 8, 1.0)
-		for sd in [1.0, -1.0]: g.ell(Vector3(0.168, 0.088 * sd, 2.53), Vector3(0.03, 0.04, 0.032), 2, 4, W)   # the eyes
-		part.call(1, 9, 1.0); g.ell(Vector3(0.175, 0, 2.31), Vector3(0.03, 0.075, 0.018), 2, 4, W)   # the mouth
-	part.call(2, 3, 1.0); g.ell(Vector3(-0.11, 0, 2.55), Vector3(0.29, 0.262, 0.275), 4 if hi else 2, 7 if hi else 4, W)
-	part.call(3, 6, 1.0); g.ell(Vector3(-0.08, 0, 2.62), Vector3(0.30, 0.275, 0.22), 3 if hi else 2, 6 if hi else 4, W)
+		g.ell(Vector3(0.03, 0, 2.31), Vector3(0.19, 0.19, 0.16), 3, 7, W)                                    # the jaw
+		g.ell(Vector3(0.205, 0, 2.43), Vector3(0.06, 0.045, 0.08), 2, 5, W)                                 # the nose
+		for sd in [1.0, -1.0]: g.ell(Vector3(-0.07, 0.235 * sd, 2.45), Vector3(0.05, 0.035, 0.085), 2, 4, W)   # the ears
+		part.call(1, 8, 1.0, 0.0)
+		for sd in [1.0, -1.0]: g.ell(Vector3(0.168, 0.088 * sd, 2.53), Vector3(0.03, 0.042, 0.03), 2, 4, W)   # the eyes
+		part.call(1, 3, 1.0, 0.0)
+		for sd in [1.0, -1.0]: g.ell(Vector3(0.176, 0.09 * sd, 2.6), Vector3(0.025, 0.065, 0.017), 2, 3, W)   # the brows
+		part.call(1, 9, 1.0, 0.0); g.ell(Vector3(0.18, 0, 2.31), Vector3(0.03, 0.075, 0.018), 2, 3, W)   # the mouth
+		part.call(1, 3, 1.0, 2.0); g.ell(Vector3(0.07, 0, 2.27), Vector3(0.175, 0.205, 0.15), 3, 7, W)   # a beard
+	part.call(2, 3, 1.0, 0.0); g.ell(Vector3(-0.11, 0, 2.55), Vector3(0.29, 0.262, 0.275), [2, 3, 4][lv], [4, 7, 9][lv], W)
+	if hi: part.call(2, 3, 0.9, 1.0); g.ell(Vector3(-0.2, 0, 2.28), Vector3(0.19, 0.25, 0.34), 3, 7, W)   # long hair, down the back
+	part.call(3, 6, 1.0, 0.0); g.ell(Vector3(-0.08, 0, 2.62), Vector3(0.30, 0.275, 0.22), [2, 3, 3][lv], [4, 6, 8][lv], W)
 	g.box(Transform3D(Basis(Vector3(0, 1, 0), 0.12), Vector3(0.28, 0, 2.6)), Vector3(0.17, 0.2, 0.025), W)
-	# the arms: shoulder to elbow, elbow to wrist and a hand (the right arm the left one mirrored)
-	var asd := 5 if hi else 3
+	# the arms: the shoulder, shoulder to elbow, the elbow, elbow to wrist (a sweater's stripes round it) and a hand
+	# with its thumb (the right arm the left one mirrored)
+	var asd: int = [3, 5, 7][lv]
 	for sd in [1.0, -1.0]:
 		var gu := 4 if sd > 0 else 6
 		var S0 := Vector3(-0.10, 0.56 * sd, 1.68); var E0 := Vector3(0.08, 0.62 * sd, 0.95); var W0 := Vector3(0.92, 0.36 * sd, 0.64)   # (hands on the knees)
-		part.call(gu, 0, 0.95); g.tube(S0 + Vector3(0, 0, 0.06), E0, 0.15, 0.12, asd, W)
-		part.call(gu + 1, 7, 0.95); g.tube(E0 - (W0 - E0).normalized() * 0.06, W0, 0.115, 0.085, asd, W)
-		if hi: part.call(gu + 1, 2, 1.0); g.ell(W0 + Vector3(0.11, -0.02 * sd, -0.03), Vector3(0.13, 0.075, 0.085), 2, 4, W)
-	# the legs: hip to knee, knee to ankle, a shoe
+		part.call(gu, 0, 0.95, 0.0)
+		if hi: g.ell(S0 + Vector3(0, -0.02 * sd, 0.02), Vector3(0.17, 0.16, 0.16), 3, 6, W)
+		g.tube(S0 + Vector3(0, 0, 0.06), E0, 0.155, 0.12, asd, W)
+		part.call(gu + 1, 7, 0.95, 0.0)
+		if lv >= 1:
+			if hi: g.ell(E0, Vector3(0.12, 0.12, 0.12), 2, 6, W)
+			var f1 := E0.lerp(W0, 0.34); var f2 := E0.lerp(W0, 0.46)
+			g.tube(E0 - (W0 - E0).normalized() * (0.0 if hi else 0.06), f1, 0.118, 0.106, asd, W)
+			part.call(gu + 1, 10, 0.95, 0.0); g.tube(f1, f2, 0.108, 0.103, asd, W)
+			part.call(gu + 1, 7, 0.95, 0.0); g.tube(f2, W0, 0.103, 0.08, asd, W)
+			part.call(gu + 1, 2, 1.0, 0.0); g.ell(W0 + Vector3(0.11, -0.02 * sd, -0.03), Vector3(0.13, 0.075, 0.085), 2 if lv == 1 else 3, 4 if lv == 1 else 6, W)
+			if hi: g.ell(W0 + Vector3(0.1, 0.075 * sd, 0.01), Vector3(0.07, 0.035, 0.035), 2, 4, W)   # (the thumb, along the top)
+		else: g.tube(E0 - (W0 - E0).normalized() * 0.06, W0, 0.115, 0.085, asd, W)
+	# the legs: hip to knee, the knee, knee to ankle, a shoe and its sole
 	for sd in [1.0, -1.0]:
 		var gt := 8 if sd > 0 else 10
 		var H0 := Vector3(0.02, 0.24 * sd, 0.30); var K0 := Vector3(1.30, 0.27 * sd, 0.36); var A0 := Vector3(1.40, 0.28 * sd, -1.20)
-		part.call(gt, 4, 0.8); g.tube(H0, K0 + Vector3(0.08, 0, 0), 0.23, 0.18, asd, W)
-		part.call(gt + 1, 4, 0.62); g.tube(K0 + Vector3(0, 0, 0.12), A0, 0.165, 0.125, asd, W)
-		if hi: part.call(gt + 1, 5, 0.6); g.box(Transform3D(Basis.IDENTITY, Vector3(1.52, 0.28 * sd, -1.31)), Vector3(0.24, 0.11, 0.09), W)
-	return g.mesh()
+		part.call(gt, 4, 0.8, 0.0); g.tube(H0, K0 + Vector3(0.08, 0, 0), 0.235, 0.18, asd, W)
+		part.call(gt + 1, 4, 0.62, 0.0)
+		if hi: g.ell(K0 + Vector3(0.04, 0, 0.02), Vector3(0.18, 0.17, 0.18), 2, 6, W)
+		g.tube(K0 + Vector3(0, 0, 0.12), A0, 0.168, 0.125, asd, W)
+		if hi:
+			part.call(gt + 1, 5, 0.6, 0.0); g.ell(Vector3(1.5, 0.28 * sd, -1.28), Vector3(0.27, 0.13, 0.1), 2, 6, W)
+			part.call(gt + 1, 11, 0.55, 0.0); g.box(Transform3D(Basis.IDENTITY, Vector3(1.5, 0.28 * sd, -1.37)), Vector3(0.26, 0.12, 0.025), W)
+		elif lv == 1: part.call(gt + 1, 5, 0.6, 0.0); g.box(Transform3D(Basis.IDENTITY, Vector3(1.52, 0.28 * sd, -1.31)), Vector3(0.24, 0.11, 0.09), W)
+	return indexed(g.mesh())
 
+# a mesh with its shared corners merged (Geo builds every triangle on its own): many thousands of instances of it
+# (the fans, the seats) then cost the GPU's vertex work a third or less
+static func indexed(m: ArrayMesh) -> ArrayMesh:
+	var st := SurfaceTool.new(); st.create_from(m, 0); st.index(); return st.commit()
+
+# a seat: a padded cushion with a rolled front, the curved back, the arm between it and the next, its stand
 static func seat_mesh() -> ArrayMesh:
-	var g := Geo.new(); var W := Color.WHITE
-	g.box(Transform3D(Basis(Vector3(0, 1, 0), -0.06), Vector3(-0.05, 0, -0.09)), Vector3(0.46, 0.86, 0.07), W)          # the seat
-	g.box(Transform3D(Basis(Vector3(0, 1, 0), 0.14), Vector3(-0.62, 0, 0.72)), Vector3(0.07, 0.86, 0.72), W)            # its back
-	g.box(Transform3D(Basis.IDENTITY, Vector3(-0.45, 0, -0.78)), Vector3(0.08, 0.1, 0.72), Color(0.55, 0.57, 0.6))       # the stand
-	return g.mesh()
+	var g := Geo.new(); var W := Color.WHITE; var D := Color(0.42, 0.43, 0.46); var S := Color(0.55, 0.57, 0.6)
+	g.box(Transform3D(Basis(Vector3(0, 1, 0), -0.06), Vector3(-0.08, 0, -0.08)), Vector3(0.44, 0.84, 0.075), W)          # the cushion
+	g.tube(Vector3(0.36, -0.84, -0.05), Vector3(0.36, 0.84, -0.05), 0.085, 0.085, 6, W)                                    # its rolled front
+	g.box(Transform3D(Basis(Vector3(0, 1, 0), 0.16), Vector3(-0.6, 0, 0.62)), Vector3(0.07, 0.82, 0.62), W)               # the back
+	g.box(Transform3D(Basis(Vector3(0, 1, 0), 0.16), Vector3(-0.68, 0, 0.62)), Vector3(0.03, 0.8, 0.6), D)                # (its shell)
+	g.box(Transform3D(Basis(Vector3(0, 1, 0), 0.16), Vector3(-0.7, 0, 1.22)), Vector3(0.1, 0.84, 0.04), W)                # its rounded top
+	g.box(Transform3D(Basis.IDENTITY, Vector3(-0.2, 1.06, 0.42)), Vector3(0.36, 0.045, 0.04), D)                           # the arm
+	g.box(Transform3D(Basis.IDENTITY, Vector3(-0.42, 1.06, -0.18)), Vector3(0.05, 0.035, 0.6), S)
+	g.box(Transform3D(Basis.IDENTITY, Vector3(-0.45, 0, -0.78)), Vector3(0.08, 0.1, 0.72), S)                              # the stand
+	return indexed(g.mesh())
 
 func _crowd() -> void:
 	var rng := RandomNumberGenerator.new(); rng.seed = 2026
-	var hi := fan_mesh(true); var lo := fan_mesh(false); var sm := seat_mesh()
+	var hi := fan_mesh(2); var mid := fan_mesh(1); var lo := fan_mesh(0); var sm := seat_mesh()
 	fan_mat = _mat(FAN_SH); seat_mat = _mat(ARENA_SH, {"kind": 3.0, "gloss": 0.25})
 	var m := O.size(); var per_chunk := {}   # chunk -> [fans (transform, colour, custom), seats]
-	var plain := [Color("#ef4444"), Color("#f8fafc"), Color("#3b82f6"), Color("#facc15"), Color("#64748b"), Color("#1e293b"), Color("#f97316"), Color("#22c55e"), Color("#e2e8f0"), Color("#7c3aed"), Color("#0ea5e9"), Color("#111827"), Color("#9ca3af"), Color("#b91c1c")]
+	# what the rest wear: mostly dark and plain, as a hockey crowd in winter does, a bright top now and then
+	var plain := [Color("#111827"), Color("#1f2937"), Color("#374151"), Color("#0f172a"), Color("#1e3a5f"), Color("#9ca3af"), Color("#e5e7eb"), Color("#f8fafc"),
+		Color("#3f4a5a"), Color("#4b5563"), Color("#5b3a29"), Color("#6b7280"), Color("#7f1d1d"), Color("#334155"), Color("#c8b89a"), Color("#2b3a2e"),
+		Color("#ef4444"), Color("#3b82f6"), Color("#facc15"), Color("#22c55e")]
 	var tiers := [LOWER, UPPER]
 	for ti in 2:
 		var T: Dictionary = tiers[ti]; var n: int = T.rows
@@ -694,12 +819,12 @@ func _crowd() -> void:
 				if rng.randf() < 0.05: s *= 0.78   # (a kid now and then)
 				var wf := rng.randf_range(0.9, 1.16)
 				var xf := Transform3D(Basis(fw * s, lf * s * wf, ZUP * s), p)
-				var q := rng.randf(); var outfit := 0; var al := 0; var shirt: Color = plain[rng.randi() % plain.size()]
+				var q := rng.randf(); var outfit := 0; var al := 0; var shirt: Color = plain[rng.randi() % (plain.size() if rng.randf() < 0.25 else plain.size() - 4)]
 				var awayZone := ti == 1 and seg >= 4 and seg < 4 + CHUNK * 2   # (the visitors' fans: a block in a corner up top)
 				if awayZone: q = q * 0.6 + (0.46 if rng.randf() < 0.5 else 0.0)
-				if q < 0.2: outfit = 2
-				elif q < 0.32: outfit = 6
-				elif q < 0.38: outfit = 8
+				if q < 0.26: outfit = 2
+				elif q < 0.36: outfit = 6
+				elif q < 0.42: outfit = 8
 				elif q < 0.46: outfit = 3
 				elif q < 0.5:
 					outfit = 4; al = 2
@@ -731,12 +856,12 @@ func _crowd() -> void:
 			var f: Array = fans[i]; var xf: Transform3D = f[0]; var b := xf.basis; var o := xf.origin; var c: Color = f[1]; var cu: Color = f[2]; var k := i * 20
 			var vals := [b.x.x, b.y.x, b.z.x, o.x, b.x.y, b.y.y, b.z.y, o.y, b.x.z, b.y.z, b.z.z, o.z, c.r, c.g, c.b, c.a, cu.r, cu.g, cu.b, cu.a]
 			for j in 20: buf[k + j] = vals[j]
-		for lod in [hi, lo]:
+		for lk in [["hi", hi], ["mid", mid], ["lo", lo]]:
 			var mm := MultiMesh.new(); mm.transform_format = MultiMesh.TRANSFORM_3D; mm.use_colors = true; mm.use_custom_data = true
-			mm.mesh = lod; mm.instance_count = fans.size()
+			mm.mesh = lk[1]; mm.instance_count = fans.size()
 			if fans.size() > 0: mm.buffer = buf
 			var mi := MultiMeshInstance3D.new(); mi.multimesh = mm; mi.material_override = fan_mat; mi.custom_aabb = BIG; mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			add_child(mi); ch["hi" if lod == hi else "lo"] = mi
+			add_child(mi); ch[lk[0]] = mi
 		var sm2 := MultiMesh.new(); sm2.transform_format = MultiMesh.TRANSFORM_3D; sm2.mesh = sm; sm2.instance_count = seats.size()
 		for i in seats.size(): sm2.set_instance_transform(i, seats[i])
 		var si := MultiMeshInstance3D.new(); si.multimesh = sm2; si.material_override = seat_mat; si.custom_aabb = BIG; si.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -830,8 +955,8 @@ func update(a: PackedFloat32Array, o: int, M: Projection, dt: float) -> void:
 		var hc := Color(cols[0], cols[1], cols[2]); var hs := Color(cols[3], cols[4], cols[5]); var ac := Color(cols[6], cols[7], cols[8]); var as_ := Color(cols[9], cols[10], cols[11])
 		fan_mat.set_shader_parameter("home_col", Vector3(hc.r, hc.g, hc.b)); fan_mat.set_shader_parameter("home_str", Vector3(hs.r, hs.g, hs.b))
 		fan_mat.set_shader_parameter("away_col", Vector3(ac.r, ac.g, ac.b)); fan_mat.set_shader_parameter("away_str", Vector3(as_.r, as_.g, as_.b))
-		var st := hc.lerp(Color("#1e2533"), 0.62)   # (the seats: the home colour, darkened)
-		seat_mat.set_shader_parameter("tint", Vector3(st.r, st.g, st.b) * 1.6)
+		var st := hc.lerp(Color("#1b2230"), 0.7)   # (the seats: the home colour, deep)
+		seat_mat.set_shader_parameter("tint", Vector3(st.r, st.g, st.b) * 1.45)
 		for lm in lit_mats: (lm as ShaderMaterial).set_shader_parameter("tint", Vector3(hc.r, hc.g, hc.b))
 		if bench_mats.size() == 2:   # (each bench in its team's colour, a little deeper: team 0 on the left one - sk_draw3d.cpp natBench)
 			var home0 := int(a[o + 23]) == 0
@@ -871,7 +996,7 @@ func update(a: PackedFloat32Array, o: int, M: Projection, dt: float) -> void:
 		_empty = empty
 		for ch in chunks:
 			var n: int = ch.n; var keep := n if empty == 0 else int(n * 0.03)
-			for k in ["hi", "lo"]: (ch[k] as MultiMeshInstance3D).multimesh.visible_instance_count = keep
+			for k in ["hi", "mid", "lo"]: (ch[k] as MultiMeshInstance3D).multimesh.visible_instance_count = keep
 	# the pieces of the stands the camera sees, the near ones with the finer fans
 	for ch in chunks:
 		var mn: Vector3 = ch.mn; var mx: Vector3 = ch.mx
@@ -887,6 +1012,8 @@ func update(a: PackedFloat32Array, o: int, M: Projection, dt: float) -> void:
 			wmin = minf(wmin, maxf(p.w, 1.0))
 		var seen := ox < 8 and oxn < 8 and oy < 8 and oyn < 8 and bz < 8
 		var wc: float = maxf(1.0, (M * Vector4((mn.x + mx.x) * 0.5, (mn.y + mx.y) * 0.5, (mn.z + mx.z) * 0.5, 1.0)).w)
-		var fine := seen and 5.0 * 864.0 / minf(wc, wmin * 1.6) > 34.0   # (fans over about 34 px tall: the fine ones)
-		(ch.hi as Node3D).visible = fine; (ch.lo as Node3D).visible = seen and not fine; (ch.seats as Node3D).visible = seen
+		var px := 5.0 * 864.0 / minf(wc, wmin * 1.6)   # (how tall its nearest fans stand on the screen)
+		var fine := seen and px > 95.0; var mid := seen and not fine and px > 30.0
+		(ch.hi as Node3D).visible = fine; (ch.mid as Node3D).visible = mid; (ch.lo as Node3D).visible = seen and not fine and not mid; (ch.seats as Node3D).visible = seen
+	if board: board.update(a, o, dt)
 	if fx: fx.update(a, o, o + 80, dt)

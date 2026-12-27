@@ -139,7 +139,7 @@ struct Game {
   int homeTi = 0; Team T[2]; Puck puck; MeStats me; int pg[2][4] = {{0}}, ps[2][4] = {{0}};   // goals and shots by period (OT is the 4th)
   double gt = 0; Banner banner; Faceoff fo; double callPass = 0;
   Skater *user = nullptr; int foN = 0; bool ftUsed = false; bool ftU[2] = {false, false};
-  bool hasBat = false; Battle bat; double batCd = 0; bool hasRef = true; Ref ref;
+  bool hasBat = false; Battle bat; double batCd = 0; bool hasRef = true; Ref ref; Ref offi[3];   // the linesman (he drops the puck), then the other linesman and the two referees (offi: only drawn - nothing hits them)
   struct { double t = 0; PvTeam T[2]; } pv; double introT = 0; bool tap = false;
   bool hasNextFo = false; Pt nextFo{0, 0}; bool endAfter = false, nextPer = false;
   bool hasCel = false; Celeb cel; bool hasNetIn = false; struct { int ti; double gx, s; } netIn{0, 0, 1};

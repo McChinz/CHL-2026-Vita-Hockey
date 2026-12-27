@@ -23,7 +23,7 @@ uniform vec3 num_sleeve = vec3(1.0);
 uniform vec3 lace_col = vec3(1.0);
 uniform vec3 collar_col = vec3(1.0);   // (a goalie's collar insert, round the V-neck's colour)
 uniform vec3 vneck_col = vec3(1.0);
-uniform float stripes = 0.0;       // (the linesman's sweater: black and white stripes up and down it)
+uniform float stripes = 0.0;       // (an official's sweater: black and white stripes up and down it; 2 a referee's, with an orange band round each arm)
 
 const vec2 TRI[3] = vec2[3](vec2(-1.0, 0.175), vec2(1.0, 0.175), vec2(0.0, -1.0));   // (a goalie's collar V: .035 above, .2 below, x .13)
 const vec2 SHIELD[9] = vec2[9](vec2(-0.5, 0.46), vec2(0.0, 0.5), vec2(0.5, 0.46), vec2(0.49, 0.05), vec2(0.42, -0.22), vec2(0.24, -0.41), vec2(0.0, -0.5), vec2(-0.24, -0.41), vec2(-0.42, -0.22));
@@ -115,6 +115,16 @@ vec3 kit_jersey(vec3 c, vec3 p, vec3 dx, vec3 dy, bool gk) {
 		float w = length(vec2(dot(dx, R), dot(dy, R))) / (0.13 * su) + 1e-4;
 		float st = smoothstep(0.5 - w, 0.5 + w, abs(fract(u) - 0.5) * 2.0);
 		c = mix(c, vec3(0.06, 0.065, 0.08), st);
+		if (stripes > 1.5) {   // (a referee: the orange band round each upper arm, under the shoulder's number)
+			for (int side = 0; side < 2; side++) {
+				vec3 P = side == 0 ? DC_SLEEVE_L_P : DC_SLEEVE_R_P, N = side == 0 ? DC_SLEEVE_L_N : DC_SLEEVE_R_N, U = side == 0 ? DC_SLEEVE_L_U : DC_SLEEVE_R_U;
+				vec3 d = p - P; float al = dot(d, U) / su, nz = dot(d, N) / su; vec3 rr = d - U * dot(d, U);
+				float fw = length(vec2(dot(dx, U), dot(dy, U))) / su + 1e-4;
+				float band = smoothstep(-0.3 - fw, -0.3 + fw, al) * (1.0 - smoothstep(-0.17 - fw, -0.17 + fw, al));
+				band *= step(-0.42, nz) * step(length(rr) / su, 0.42);
+				c = mix(c, vec3(0.98, 0.4, 0.07), band);
+			}
+		}
 	}
 	vec4 nd = nn >= 10.0 ? vec4(floor(nn / 10.0), nn - 10.0 * floor(nn / 10.0), -1.0, -1.0) : vec4(nn, -1.0, -1.0, -1.0);
 	// the crest
