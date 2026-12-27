@@ -933,9 +933,10 @@ bool utHeroSpec(const UTX &X, HeroSpec &h) {
 // the ones it draws: the save files, the hub, the opponents, the shop - not while a card's being looked at, its menu
 // or a pack's opening is up (those stay the game's)
 bool utGuiOwns() {
-  if (utExOnF || utMenuOnF || utOpenOn) return false;
+  if (utExOnF || utMenuOnF) return false;
+  if (utOpenOn) return UT && screen == "utopen";   // (a pack opening: Godot's too - scripts/gui/screens/ut_open.gd)
   if (screen == "utslots") return true;
-  return UT && (screen == "main" || screen == "utopp" || screen == "utpacks" || screen == "utinv" || screen == "utcamp" || screen == "utcup"); }
+  return UT && (screen == "main" || screen == "utopp" || screen == "utpacks" || screen == "utinv" || screen == "utcamp" || screen == "utcup" || screen == "utroster"); }
 static J guiCard(const UCard &c) {
   J o = J::obj(); const URat &R = utRat(c); const RarDef &rd = RAR[std::max(0, std::min(6, c.r))];
   o["u"] = c.u; o["nm"] = upper(c.p); o["last"] = upper(utLast(c.p)); o["ovr"] = utOv(c); o["g"] = R.goalie;
@@ -958,7 +959,40 @@ void utGui(J &o) {
     return; }
   UTX &X = *UT; const char *const *cl = UT_COLS[X.col % 12];
   o["nm"] = upper(X.nm); o["c0"] = cl[0]; o["c1"] = cl[1]; o["ovr"] = utTeamOv(X); o["rec"] = istr(X.w) + "-" + istr(X.l); o["ncards"] = (int)X.cards.size();
-  if (screen == "main") {
+  if (screen == "utroster") {   // the roster: three lines and the goalies at the left, the cards that fit the picked slot at the right
+    bool lockOn = X.cup && X.cup->phase != "done";
+    o["sub"] = lockOn ? "CUP RUN ACTIVE: THAT LINEUP IS LOCKED - CHANGES HERE ONLY AFFECT PLAY GAME" : std::string(utSell ? "SELL MODE: PICK A CARD TO QUICK SELL IT" : utSwap >= 0 ? "SWAP: PICK THE REPLACEMENT ON THE RIGHT" : "PICK A SLOT FOR ITS OPTIONS");
+    J &S = o["slots"]; S = J::arr();
+    for (int i = 0; i < 11; i++) { bool g = i >= 9; int col = g ? 3 : i % 3; J e = J::obj(); e["id"] = "ur:" + istr(i);
+      e["lab"] = col == 0 && !g ? "L" + istr(i / 3 + 1) + " LW" : g ? std::string(i == 9 ? "G1" : "G2") : std::string(UT_POS[col]);
+      UCard *c = utCard(i < (int)X.ro.size() ? X.ro[i] : 0); if (c) { e["card"] = guiCard(*c); e["sal"] = fmtM(utSal(*c)); }
+      if (i == utSwap) e["swap"] = c ? "REPLACING" : "FILLING"; else if (i == utSel) e["sel"] = true; S.push(e); }
+    o["tovr"] = utTeamOv(X); { double pay = utPay(X), cap = utCapCheck(X); o["pay"] = fmtM(pay) + " / " + fmtM(cap); o["over"] = pay > cap + 1e-6; }
+    auto L = utList(); const int per = 8; int pages = std::max(1, (int)((L.size() + per - 1) / per)); utPage = std::min(utPage, pages - 1);
+    std::string pos = utSel >= 9 ? (utSel == 9 ? "G1" : "G2") : "LINE " + istr(utSel / 3 + 1) + " " + UT_POS[utSel % 3];
+    o["ltitle"] = std::string(utSell ? "SELL FROM " : "CHOOSE FOR ") + pos + "   (" + istr(L.size()) + (utSel >= 9 ? " GOALIES)" : " SKATERS)"); o["page"] = utPage + 1; o["pages"] = pages;
+    J &Ls = o["list"]; Ls = J::arr();
+    for (int k = 0; k < per && utPage * per + k < (int)L.size(); k++) { UCard *c = L[utPage * per + k]; int ri = -1; for (int i = 0; i < (int)X.ro.size(); i++) if (X.ro[i] == c->u) ri = i;
+      J e = J::obj(); e["id"] = "uc:" + istr(c->u); e["card"] = guiCard(*c);
+      if (utOnCamp(c->u)) { e["tb"] = "#0f766e"; e["tf"] = "#ccfbf1"; e["tt"] = "AT CAMP - " + istr(X.campLeft) + " GP"; }
+      else if (ri >= 0) { e["tb"] = ri == utSel ? "#fbbf24" : "#2563eb"; e["tf"] = ri == utSel ? "#0f172a" : "#fff"; e["tt"] = "IN " + utSlotName(ri); }
+      else if (!utSell) { e["tb"] = "#14532d"; e["tf"] = "#bbf7d0"; e["tt"] = "SALARY " + fmtM(utSal(*c)); }
+      else { e["tb"] = "#b91c1c"; e["tf"] = "#fff"; e["tt"] = "SELL " + istr(utVal(*c)); }
+      Ls.push(e); }
+    o["sell"] = utSell; o["swapping"] = utSwap >= 0;
+  } else if (screen == "utopen" && utOpenOn) {   // a pack opening: the pack, its cards (new or not), what opening another costs; the clock (live: no rebuild)
+    UOpen &O = utOpen; const PackDef &pk = UT_PACKS[O.t]; int n = (int)O.cards.size();
+    const double last = 2.4 + n * .5; double t = (now() - O.t0) / 1000;   // (drawUTOpen's timings: the shake, the tear, the burst, out, a flip each)
+    if (O.all && !O.done) { O.t0 = now() - (last + .05) * 1000; O.done = true; t = (now() - O.t0) / 1000; }
+    if (t >= last) O.done = true;
+    J &p = o["pack"]; p["n"] = std::string(pk.n) + " PACK"; p["c"] = pk.col; p["lvl"] = packLvl(O.t);
+    J &C = o["cards"]; C = J::arr(); int best = 0;
+    for (auto &q : O.cards) { J e = guiCard(q.c); e["new"] = q.isNew; C.push(e); best = std::max(best, q.c.r); }
+    o["best"] = best; o["bestc"] = RAR[best].c;
+    int left = 0; for (int q : X.inv) if (q == O.t) left++; bool can = O.free ? left > 0 : X.coins >= pk.c;
+    o["again"] = O.free ? (can ? "OPEN NEXT (" + istr(left) + " LEFT)" : std::string("NO MORE PACKS")) : can ? "OPEN ANOTHER (" + istr(pk.c) + ")" : std::string("NOT ENOUGH COINS"); o["can"] = can;
+    J &L = o["live"]; L["t"] = t; L["last"] = last;
+  } else if (screen == "main") {
     int ni = (int)X.inv.size();
     struct It { const char *id, *t, *s, *acc; } it[8] = {{"ut:play", "PLAY GAME", "Pick an opponent and drop the puck", ""}, {"ut:cup", "ROAD TO THE CUP", "A bracket of the best teams around", "#fbbf24"},
       {"ut:roster", "MY ROSTER", "Lines, cards and who plays where", "#38bdf8"}, {"ut:camp", "TRAINING CAMP", "Boost players before the season", "#4ade80"},

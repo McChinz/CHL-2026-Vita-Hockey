@@ -44,6 +44,8 @@ const SCREENS := {
 	"ut|utinv": preload("res://scripts/gui/screens/ut_inv.gd"),
 	"ut|utcamp": preload("res://scripts/gui/screens/ut_camp.gd"),
 	"ut|utcup": preload("res://scripts/gui/screens/ut_cup.gd"),
+	"ut|utopen": preload("res://scripts/gui/screens/ut_open.gd"),
+	"ut|utroster": preload("res://scripts/gui/screens/ut_roster.gd"),
 	"game|pause": preload("res://scripts/gui/screens/pause.gd"),
 	"menu|modes": preload("res://scripts/gui/screens/menu_modes.gd"),
 	"menu|quick": preload("res://scripts/gui/screens/menu_quick.gd"),
@@ -91,11 +93,12 @@ func frame(s: String) -> void:
 		push_warning("GUI: the game's screen didn't parse: " + s.left(400)); return
 	var d: Dictionary = p; var key := String(d.get("key", "")); bg = String(d.get("bg", "")); soft = int(d.get("soft", 1)) != 0
 	if not SCREENS.has(key): if on: _close(); return
-	var body := d.duplicate(); body.erase("toast"); body.erase("toastT"); body.erase("modal"); var bs := JSON.stringify(body)
+	var body := d.duplicate(); body.erase("toast"); body.erase("toastT"); body.erase("modal"); body.erase("live"); var bs := JSON.stringify(body)   # (live: what changes every frame - the screen follows it, no rebuild)
 	if key != _key or bs != _body:
 		var keep := screen.focused_id() if screen and key == _key else ""
 		_open(key, d, key != _key, keep)
 	_body = bs
+	if screen and d.has("live") and screen.has_method("live"): screen.live(d.live)
 	_overlays(d)
 
 # a screen: fresh (just come to it: it settles in) or the same one with its details changed (rebuilt as it is, the

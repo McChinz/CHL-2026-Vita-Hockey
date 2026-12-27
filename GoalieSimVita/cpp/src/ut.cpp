@@ -2,6 +2,7 @@
 // the Cup, the game hooks and the save files. Ported line by line from the legacy build (same formulas, same
 // random-number order, same save format). The screens are in ut_draw.cpp.
 #include "ut_int.h"
+#include "gui.h"
 #include "sk_int.h"
 #include <set>
 
@@ -514,7 +515,7 @@ bool utTap(const std::string &id) {
     if (utPay(X) > utCapCheck(X) + 1e-6) { utFlash("YOUR LINEUP IS OVER THE SALARY CAP (" + fmtM(utPay(X)) + " / " + fmtM(X.cap) + ")"); screen = "utroster"; return true; }
     if (!X.hasOpp || X.oppFor != utTeamOv(X)) utGenOpp(X); utSave(); screen = "utopp"; return true; }
   if (id.rfind("uo:", 0) == 0) { int i = atoi(id.c_str() + 3); if (i >= 0 && i < (int)X.opp.size()) { utPickSet(X.opp[i]); startGame(); } return true; }
-  if (id.rfind("uoc:", 0) == 0) { int i = atoi(id.c_str() + 4); const Btn *b = nullptr; for (auto &q : btns) if (q.id == id) { b = &q; break; } if (b && i >= 0 && i < (int)utOpen.cards.size()) { utExOpen(utOpen.cards[i].c.u, b->x, b->y, b->w); utEx.focus = id; } return true; }
+  if (id.rfind("uoc:", 0) == 0) { int i = atoi(id.c_str() + 4); const Btn *b = nullptr; for (auto &q : btns) if (q.id == id) { b = &q; break; } if (i >= 0 && i < (int)utOpen.cards.size()) { if (b) utExOpen(utOpen.cards[i].c.u, b->x, b->y, b->w); else utExOpen(utOpen.cards[i].c.u, W / 2 - .2 * U, H * .25, .4 * U); utEx.focus = id; } return true; }   // (from the Godot app's screen: no button here, it grows from the middle)
   if (id == "ue:close") { utExClose(); return true; }
   if (id == "ue:opt") { UEx E = utEx; utExOnF = false; if (UCard *c = utCard(E.u)) { utMenu = UMenu(); utMenu.u = c->u; utMenu.x = E.fx; utMenu.y = E.fy; utMenu.w = E.fw; utMenuOnF = true; mFocus.clear(); } return true; }
   if (utExOnF) return true;
@@ -528,7 +529,8 @@ bool utTap(const std::string &id) {
   if (id == "um:swap") { if (utMenuOnF) { utSwap = utMenu.si; utSel = utSwap; utPage = 0; utMenuOnF = false; mFocus.clear(); utSwapFocus = true; } return true; }
   if (id == "um:x") { if (utMenuOnF) mFocus = utMenu.slot ? "ur:" + istr(utMenu.si) : "uc:" + istr(utMenu.u); utMenuOnF = false; return true; }
   if (utMenuOnF) return true;
-  auto findB = [&](const std::string &bid) -> const Btn * { for (auto &b : btns) if (b.id == bid) return &b; return nullptr; };
+  static Btn mid; mid.x = W / 2 - .2 * U; mid.y = H * .22; mid.w = .4 * U; mid.h = .56 * U;   // (pressed on the Godot app's screen: no button of the game's - the card grows from the middle)
+  auto findB = [&](const std::string &bid) -> const Btn * { for (auto &b : btns) if (b.id == bid) return &b; return g_guiOn ? &mid : nullptr; };
   if (id.rfind("ur:", 0) == 0) { int i = atoi(id.c_str() + 3); const Btn *b = findB(id); utSwap = -1;
     if (i != utSel) { utSel = i; utPage = 0; }
     if (i < (int)X.ro.size() && X.ro[i] && b) { utMenu = UMenu(); utMenu.u = X.ro[i]; utMenu.x = b->x; utMenu.y = b->y; utMenu.w = b->w; utMenu.slot = true; utMenu.si = i; utMenuOnF = true; mFocus.clear(); }   // a filled slot: its menu
