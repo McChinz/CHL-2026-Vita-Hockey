@@ -29,6 +29,10 @@ var front2d: Node2D
 var view3d: TextureRect
 var look: Node            # (the broadcast look over the 3D in a game: broadcast.gd)
 var gui: Control          # (the menus Godot draws itself: scripts/gui/gui.gd)
+var hud: Control          # (a game's HUD: scripts/gui/hud.gd)
+var music: Control        # (the music's now-playing pop-up: scripts/gui/music_pop.gd)
+var wipe: Control         # (the wipe between modes: scripts/gui/wipe.gd)
+var studio: Node          # (the cards' portraits: scripts/gui/studio.gd)
 var stage: Node           # (the live arena behind them: menu_stage.gd)
 var apt3d: Node3D         # (Be a Pro's apartment: apt/apt_world.gd)
 var audio: AudioStreamPlayer
@@ -97,11 +101,16 @@ func _ready() -> void:
 	arena.build()                                     # (the rink and the crowd round them: built now, shown in a game)
 	var lm := CanvasLayer.new(); lm.layer = 1; add_child(lm); view3d = TextureRect.new(); view3d.texture = sv.get_texture(); lm.add_child(view3d)
 	look = Broadcast.new(); add_child(look); look.setup(sv, view3d, self); apt3d.glow_cam = look.glow_vp.get_child(0)
+	hud = load("res://scripts/gui/hud.gd").new(); lm.add_child(hud)   # (a game's HUD: over the 3D, under the menus)
+	studio = load("res://scripts/gui/studio.gd").new(); add_child(studio)   # (the cards' portraits: the real models, photographed)
 	gui = Gui.new(); lm.add_child(gui)   # (over the 3D, under the game's own 2D: its pop-ups and wipes)
 	stage = MenuStage.new(); add_child(stage)
 	var lf := CanvasLayer.new(); lf.layer = 2; add_child(lf); front2d = Node2D.new(); lf.add_child(front2d)
+	wipe = load("res://scripts/gui/wipe.gd").new(); lf.add_child(wipe)          # (the wipe between modes, over everything)
+	music = load("res://scripts/gui/music_pop.gd").new(); lf.add_child(music)   # (the now-playing pop-up, over that)
 	game = ClassDB.instantiate("ChlGame"); add_child(game); gui.game = game; apt3d.game = game
 	game.setup(back2d.get_canvas_item(), front2d.get_canvas_item(), sv.find_world_3d().scenario)
+	studio.game = game; studio.main_vp = sv; studio.look = look
 	_resize(); get_viewport().size_changed.connect(_resize)
 	audio = AudioStreamPlayer.new(); var gen := AudioStreamGenerator.new(); gen.mix_rate = 48000; gen.buffer_length = 0.12; audio.stream = gen; add_child(audio); audio.play()
 	game.start(data_dir, asset_dir)
@@ -211,12 +220,13 @@ func _process(_dt: float) -> void:
 	if game.draw_frame():
 		_world = game.world(); natives.update(_world)
 		var apt_on: bool = apt3d.frame(game.apt_state(), _dt)
-		gui.frame(game.gui_state())
+		gui.frame(game.gui_state()); hud.frame(game.hud_state(), _dt); music.frame(game.music_state(), _dt); wipe.frame(game.wipe_state())
 		stage.arena = natives.arena; stage.frame(gui.on and gui.bg == "" and not natives.visible, _dt)
 		# (the broadcast look: in a game, on what the camera's on; behind the menus, everything soft - the arena, or the
 		# game's own 3D behind its phone)
-		var apt: bool = gui.on and gui.bg == "apt"
-		look.frame((natives.visible and natives.arena.visible) or stage.on or apt or apt_on, natives.focus if natives.visible else (-1.0 if apt or apt_on else 3.0), _dt, 1.0 if apt and gui.soft else 0.0)
+		var apt: bool = gui.on and gui.bg == "apt"; var held: bool = gui.on and gui.bg == "game"   # (a game paused: soft behind its screen)
+		look.frame((natives.visible and natives.arena.visible) or stage.on or apt or apt_on, natives.focus if natives.visible else (-1.0 if apt or apt_on else 3.0), _dt, 1.0 if (apt and gui.soft) or held else 0.0)
+		studio.frame()   # (last: it may hold the game's 3D this frame for a portrait, with its own camera)
 	if audio: game.fill_audio(audio.get_stream_playback(), 48000)
 	if game.quit_asked(): game.stop(); get_tree().quit()
 	if _shot != "":

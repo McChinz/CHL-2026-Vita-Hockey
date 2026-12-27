@@ -23,6 +23,9 @@ struct Frame {
   NatWorld nat;                                // the players' poses, when Godot draws them (natworld.h)
   std::string gui;                             // the menu screen Godot draws, if it's one of those (gui.h: JSON); the 2D
                                                // after a kind 4 command goes over it (the music pop-up, wipes)
+  std::string hud;                             // and in a game, its HUD (hud.cpp hudGui: JSON; scripts/gui/hud.gd)
+  std::string mus;                             // the music's now-playing pop-up (music.cpp: JSON; scripts/gui/music_pop.gd)
+  std::string tr;                              // the wipe between modes (ui.cpp drawTrans: JSON; scripts/gui/wipe.gd)
   void reset() { cmd.clear(); v.clear(); tex.clear(); }
 };
 
@@ -32,6 +35,8 @@ bool running();
 void stop();
 // Godot's side
 bool take(Frame &out);                         // the newest finished frame, if there's one (the game goes on to the next)
+void portraitAsk(const std::string &key, const std::string &spec);   // a player's still to pose (the game's thread does it)
+void portraitsTake(std::vector<std::pair<std::string, NatWorld>> &out);   // the ones done since
 void setInput(const Pad &p, const Touch &t);
 bool quitAsked();                              // START + SELECT held
 void fontAtlas(int &w, int &h, std::vector<uint8_t> &rgba);   // the font's picture (the pack's sharp one, or the built-in)

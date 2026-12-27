@@ -6,10 +6,14 @@ class_name GuiCard
 
 var c := {}
 var t := 0.0
+var portrait: Texture2D            # (the real model, from the studio: studio.gd)
 
 func _ready() -> void: mouse_filter = Control.MOUSE_FILTER_IGNORE
 
-func _process(dt: float) -> void: t += dt; queue_redraw()   # (the foil's sheen moves)
+func _process(dt: float) -> void:
+	t += dt; queue_redraw()   # (the foil's sheen moves)
+	if portrait == null and c.has("port") and GuiStudio.me:
+		var p: Dictionary = c.port; portrait = GuiStudio.me.want("%s|%d" % [p.get("nm", ""), int(p.get("pose", 0))], p)
 
 func _draw() -> void:
 	var w := size.x; var h := size.y; var r := Rect2(Vector2.ZERO, size); var rad := w * 0.07
@@ -27,8 +31,11 @@ func _draw() -> void:
 	var f := GuiKit.font(900, 75, true); var fs := int(h * 0.2)
 	draw_string(f, Vector2(w * 0.09, h * 0.24), str(c.get("ovr", "")), HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color.WHITE)
 	draw_string(GuiKit.font(800, 75), Vector2(w * 0.1, h * 0.33), String(c.get("ar", "")), HORIZONTAL_ALIGNMENT_LEFT, w * 0.8, int(h * 0.055), Color(1, 1, 1, 0.85))
-	# the figure: a skater crouched, or a goalie in his stance
-	_figure(Vector2(w * 0.6, h * 0.56), h * 0.33, bool(c.get("g", false)), Color(1, 1, 1, 0.22))
+	# him: his portrait (the real model in his kit), or till it's taken a skater crouched or a goalie in his stance
+	if portrait:
+		var ph := h * 0.7; var pw := ph * 0.8
+		draw_texture_rect(portrait, Rect2(w - pw + w * 0.04, h * 0.05, pw, ph), false)
+	else: _figure(Vector2(w * 0.6, h * 0.56), h * 0.33, bool(c.get("g", false)), Color(1, 1, 1, 0.22))
 	# his name on a band, the rarity under it
 	draw_rect(Rect2(0, h * 0.72, w, h * 0.16), Color(0, 0, 0, 0.38))
 	var nm := String(c.get("last", "")); var ns := int(h * 0.085); var nf := GuiKit.font(900, 75, true)

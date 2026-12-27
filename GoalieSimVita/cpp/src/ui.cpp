@@ -3,6 +3,8 @@
 #include "emblem.h"
 #include "sk_int.h"
 #include "menu.h"
+#include "json.h"
+#include "gui.h"
 
 AppState state = ST_MENU; bool paused = false; Result RS;
 double TXL = 0, TXR = 1e4;
@@ -42,6 +44,8 @@ void drawTrans() {
   trTick();
   if (!TR.on) return;
   double t = trT();
+  if (g_guiOn) { J o = J::obj(); o["t"] = t; o["in"] = TR_IN; o["out"] = TR_OUT; o["end"] = TR_END; o["name"] = TR.name; o["sub"] = TR.sub; o["c"] = colHex(TR.col); o["game"] = TR.game;   // (the Godot app's wipe: scripts/gui/wipe.gd)
+    g_trJson = o.dump(); return; }
   const int N = 6; double sk = H * .28, bw = (W + sk * 2) / N;
   auto ez = [](double k) { return 1 - std::pow(1 - clamp(k, 0, 1), 3); }; auto ei = [](double k) { return std::pow(clamp(k, 0, 1), 3); };
   static const char *cols[6] = {"#0b1024", "#121b36", "#0b1024", "#1a1430", "#0b1024", "#121b36"};
@@ -73,13 +77,56 @@ static void togglePause() { if (state != ST_PLAY || TR.on) return; paused = !pau
 void pausePad(uint32_t press, const Pad &pad, const Touch &touch) {
   if (press & B_START) { togglePause(); return; }
   if (!paused) return;
+  if (guiOwns()) { menuPad(press, pad, touch); return; }   // (the Godot app's pause screen takes the pad itself)
   if (press & B_L) { pauseTab = (pauseTab + 3) % 4; return; }
   if (press & B_R) { pauseTab = (pauseTab + 1) % 4; return; }
   if (press & B_CIRCLE) { paused = false; return; }
   menuPad(press, pad, touch);
 }
 static std::string ABBR(const std::string &n) { std::string o; for (char ch : n) if ((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z')) o += ch; o = upper(o.substr(0, 3)); return o.empty() ? "---" : o; }
+// what the pause screen shows (drawPause here; the Godot app's, pauseGui): the settings, the two teams' numbers, the
+// lines of your game and the controls
+struct POpt { const char *id, *lb; std::string val; bool on; std::string d; };
+static std::vector<POpt> pauseOpts() { extern bool g_showFps, g_texOn;
+  return {
+      {"ps:fps", "FRAME RATE", settings.fpsUnlock ? "UNLOCKED (" FPS_HI " MAX)" : FPS_LO " FPS CAP", settings.fpsUnlock, "Unlocked runs as fast as it can, up to " FPS_HI "."},
+      {"ps:show", "SHOW FPS", g_showFps ? "ON" : "OFF", g_showFps, "Frame rate and timings in the corner."},
+      {"ps:cam", "CAMERA", settings.camMode == 2 ? "HIGH" : settings.camMode == 1 ? "CLASSIC" : "BROADCAST", settings.camMode != 0, "Close behind the play / further back / overhead."},
+      {"ps:tex", "TEXTURES", g_texOn ? "ON" : "OFF", g_texOn, "Off: the plain shaded look (a little faster)."},
+      {"ps:aim", "SHOT ASSIST (AUTO AIM)", settings.autoAim ? "ON" : "OFF", settings.autoAim, "On: shots in the zone stay between the posts."},
+      {"ps:shot", "SHOT CONTROLS", settings.shotB ? "TYPE B" : "TYPE A", settings.shotB, settings.shotB ? "R shoots (tap wrist, hold slap); X: tap pass, hold sprint." : "Right stick: up wrist, back slap; R sprints."}}; }
+struct PRow { std::string n, a, b; double va, vb; };
+static std::vector<PRow> pauseRows() { Team &A = SK->T[0], &B = SK->T[1];
+  return {{"TOTAL SHOTS", istr(A.sog), istr(B.sog), (double)A.sog, (double)B.sog}, {"HITS", istr(A.hits), istr(B.hits), (double)A.hits, (double)B.hits},
+      {"TIME ON ATTACK", mmss(A.toa), mmss(B.toa), A.toa, B.toa}, {"PASSING", pct(A.pc, A.pa), pct(B.pc, B.pa), A.pa ? (double)A.pc / A.pa : 0, B.pa ? (double)B.pc / B.pa : 0},
+      {"FACEOFFS WON", istr(A.fow), istr(B.fow), (double)A.fow, (double)B.fow}, {"PENALTY MINUTES", mmss(A.pen * 120), mmss(B.pen * 120), (double)A.pen, (double)B.pen},
+      {"POWERPLAYS", istr(A.ppn), istr(B.ppn), (double)A.ppn, (double)B.ppn}, {"POWERPLAY MINUTES", mmss(A.ppt * 6), mmss(B.ppt * 6), A.ppt, B.ppt},
+      {"SHORTHANDED GOALS", istr(A.shg), istr(B.shg), (double)A.shg, (double)B.shg},
+      {"SAVE %", svp(B.sog - B.score, B.sog), svp(A.sog - A.score, A.sog), B.sog ? (double)(B.sog - B.score) / B.sog : 0, A.sog ? (double)(A.sog - A.score) / A.sog : 0}}; }
+static const std::string PHD = "\x01";
+static std::vector<std::pair<std::string, std::string>> pauseLines() { Team &A = SK->T[0], &B = SK->T[1];
+    std::vector<std::pair<std::string, std::string>> lines;
+    if (pauseTab == 1) { auto &me = SK->me;
+      lines = {{"YOUR GAME", PHD}, {"GOALS", istr(me.g)}, {"ASSISTS", istr(me.a)}, {"POINTS", istr(me.g + me.a)}, {"SHOTS ON GOAL", fmt("%d / %d shots", me.sog, me.shots)},
+        {"HITS", istr(me.hits)}, {"TAKEAWAYS", istr(me.tk)}, {"FACEOFFS", fmt("%d / %d", me.fow, me.fot)}, {"PENALTY MINUTES", istr(me.pim)}, {"GOALIES", PHD},
+        {"HOME GOALIE (" + A.g.nm + ")", fmt("%d SV / %d SA   ", B.sog - B.score, B.sog) + svp(B.sog - B.score, B.sog)}, {"AWAY GOALIE (" + B.g.nm + ")", fmt("%d SV / %d SA   ", A.sog - A.score, A.sog) + svp(A.sog - A.score, A.sog)}};
+    } else lines = {{"FORWARD CONTROLS", PHD}, {"LEFT STICK", "skate"}, {QO.shotB ? "X (hold)" : "R (hold)", "sprint"}, {"RIGHT STICK (puck)", QO.shotB ? "aims (shot type B; X: tap pass / call, hold sprint)" : "hold up: wrist   hold back: slap   let go: shoot"}, {QO.shotB ? "R (puck)" : "RIGHT STICK SIDEWAYS", QO.shotB ? "tap: wrist   hold: slap, let go to fire" : "aims while held (blue cone = open net)"},
+        {"RIGHT STICK DOWN, FLICK UP (no puck)", "check: hold it down longer for a bigger hit, let it come back to call it off"}, {"SQUARE", "deke: tap = pull it wide, hold = toe drag"}, {"TRIANGLE", "saucer pass"}, {"X", "pass (hold: power pass) / call for it"},
+        {"R (hold, no puck) + RIGHT STICK", "sweep side to side: poke check"}, {"L (hold, no puck)", "skate backwards, facing up ice"}, {"SQUARE (no puck)", "drop to block shots"}, {"L (hold, with the puck)", "SQUARE / TRIANGLE / CIRCLE: pass to him"}, {"LEFT STICK: QUICK 360", "spin deke"}, {"RIGHT STICK FLICK L-R (puck)", "dribble (fake shot in their zone)"}, {"RIGHT STICK FLICK UP-DOWN", "lacrosse move (from behind the net)"}, {"X on the draw", "win the faceoff"}, {"D-PAD RIGHT (tired)", "go to the bench for a line change"}};
+  return lines; }
+// the Godot app's pause screen (scripts/gui/screens/pause.gd): the same, as words
+void pauseGui(J &o) {
+  Team &A = SK->T[0], &B = SK->T[1]; o["tab"] = pauseTab; o["mode"] = mode; o["prev"] = "ptab:" + istr((pauseTab + 3) % 4); o["next"] = "ptab:" + istr((pauseTab + 1) % 4);
+  o["per"] = SK->per > 3 ? "OVERTIME" : std::string(SK->per == 1 ? "1ST" : SK->per == 2 ? "2ND" : "3RD") + " PERIOD"; o["clk"] = mmss(SK->clock);
+  J &T = o["teams"]; T = J::arr();
+  for (Team *t : {&A, &B}) { J e = J::obj(); e["ab"] = ABBR(t->name); e["nm"] = upper(t->name); e["sc"] = t->score; e["c"] = colHex(t->col); e["s"] = colHex(t->stripe); T.push(e); }
+  if (pauseTab == 3) { J &O = o["opts"]; O = J::arr(); for (auto &q : pauseOpts()) { J e = J::obj(); e["id"] = q.id; e["lb"] = q.lb; e["v"] = q.val; e["on"] = q.on; e["d"] = q.d; O.push(e); } }
+  else if (pauseTab == 0) { J &R = o["rows"]; R = J::arr(); for (auto &q : pauseRows()) { J e = J::obj(); e["n"] = q.n; e["a"] = q.a; e["b"] = q.b; e["f"] = q.va + q.vb > 0 ? q.va / (q.va + q.vb) : -1.0; R.push(e); } }
+  else { J &L = o["lines"]; L = J::arr(); for (auto &q : pauseLines()) { J e = J::arr(); e.push(q.first); e.push(q.second == PHD ? std::string() : q.second); e.push(q.second == PHD); L.push(e); } }
+  if (mode == "ut") o["note"] = "Quitting counts as a loss and pays no coins.";
+}
 void drawPause() {
+  if (guiOwns()) { btns.clear(); guiFrame(); return; }   // (the Godot app draws it: gui.h)
   btns.clear();
   menuBG(); menuSnow();
   Team &A = SK->T[0], &B = SK->T[1];
@@ -115,13 +162,7 @@ void drawPause() {
   double ry0 = hy + .06 * U;
   if (pauseTab == 3) {   // SETTINGS: changed here mid-game, saved with the main menu settings
     extern bool g_showFps, g_texOn, g_camHigh, g_view3d;
-    struct Opt { const char *id, *lb; std::string val; bool on; const char *d; } O[6] = {
-      {"ps:fps", "FRAME RATE", settings.fpsUnlock ? "UNLOCKED (" FPS_HI " MAX)" : FPS_LO " FPS CAP", settings.fpsUnlock, "Unlocked runs as fast as it can, up to " FPS_HI "."},
-      {"ps:show", "SHOW FPS", g_showFps ? "ON" : "OFF", g_showFps, "Frame rate and timings in the corner."},
-      {"ps:cam", "CAMERA", settings.camMode == 2 ? "HIGH" : settings.camMode == 1 ? "CLASSIC" : "BROADCAST", settings.camMode != 0, "Close behind the play / further back / overhead."},
-      {"ps:tex", "TEXTURES", g_texOn ? "ON" : "OFF", g_texOn, "Off: the plain shaded look (a little faster)."},
-      {"ps:aim", "SHOT ASSIST (AUTO AIM)", settings.autoAim ? "ON" : "OFF", settings.autoAim, "On: shots in the zone stay between the posts."},
-      {"ps:shot", "SHOT CONTROLS", settings.shotB ? "TYPE B" : "TYPE A", settings.shotB, settings.shotB ? "R shoots (tap wrist, hold slap); X: tap pass, hold sprint." : "Right stick: up wrist, back slap; R sprints."}};
+    std::vector<POpt> O = pauseOpts();
     (void)g_view3d; double rh = std::min(.08 * U, R.h / 6), y0 = R.y, bw = R.w * .38;
     for (int k = 0; k < 6; k++) { double y = y0 + k * rh; glass(R.x, y + 2, R.w, rh - 4, .60);
       ctx.textMid(AL_LEFT); ctx.font(.024 * U); ctx.fill("#fff"); ctx.fillText(O[k].lb, R.x + .015 * U, y + rh * .36);
@@ -129,13 +170,8 @@ void drawPause() {
       double bx = R.x + R.w - bw - .01 * U, by = y + rh * .18, bh = rh * .64; ctx.fill(O[k].on ? rgba(20, 184, 166, .9) : rgba(71, 85, 105, .7)); ctx.rr(bx, by, bw, bh, bh / 2); ctx.fillPath();
       ctx.fill("#fff"); ctx.textMid(); ctx.fitPx(O[k].val, .023 * U, bw - .02 * U); ctx.fillText(O[k].val, bx + bw / 2, by + bh / 2 + 1); pushBtn(O[k].id, bx, by, bw, bh, O[k].val); }
   } else if (pauseTab == 0) {
-    struct Rw { std::string n, a, b; double va, vb; };
-    std::vector<Rw> rows = {{"TOTAL SHOTS", istr(A.sog), istr(B.sog), (double)A.sog, (double)B.sog}, {"HITS", istr(A.hits), istr(B.hits), (double)A.hits, (double)B.hits},
-      {"TIME ON ATTACK", mmss(A.toa), mmss(B.toa), A.toa, B.toa}, {"PASSING", pct(A.pc, A.pa), pct(B.pc, B.pa), A.pa ? (double)A.pc / A.pa : 0, B.pa ? (double)B.pc / B.pa : 0},
-      {"FACEOFFS WON", istr(A.fow), istr(B.fow), (double)A.fow, (double)B.fow}, {"PENALTY MINUTES", mmss(A.pen * 120), mmss(B.pen * 120), (double)A.pen, (double)B.pen},
-      {"POWERPLAYS", istr(A.ppn), istr(B.ppn), (double)A.ppn, (double)B.ppn}, {"POWERPLAY MINUTES", mmss(A.ppt * 6), mmss(B.ppt * 6), A.ppt, B.ppt},
-      {"SHORTHANDED GOALS", istr(A.shg), istr(B.shg), (double)A.shg, (double)B.shg},
-      {"SAVE %", svp(B.sog - B.score, B.sog), svp(A.sog - A.score, A.sog), B.sog ? (double)(B.sog - B.score) / B.sog : 0, A.sog ? (double)(A.sog - A.score) / A.sog : 0}};
+    std::vector<PRow> rows = pauseRows();
+
     double rh = std::min(.062 * U, (R.y + R.h - ry0) / rows.size());
     for (size_t k = 0; k < rows.size(); k++) { auto &r = rows[k]; double y = ry0 + k * rh, cx = R.x + R.w / 2;
       ctx.fill("#e2e8f0"); ctx.font(.021 * U); ctx.textMid(); ctx.fillText(r.n, cx, y + rh * .28);
@@ -143,15 +179,7 @@ void drawPause() {
       if (r.va + r.vb > 0) { double f = r.va / (r.va + r.vb); ctx.fill(rgba(96, 165, 250, .9)); ctx.fillRect(lx, ly, lw * f, 2); ctx.fill("#fff"); ctx.disc(lx + lw * f, ly + 1, .006 * U); }
       ctx.font(.034 * U); ctx.fill("#f8fafc"); ctx.textMid(AL_LEFT); ctx.fillText(r.a, R.x, y + rh * .55); ctx.textMid(AL_RIGHT); ctx.fillText(r.b, R.x + R.w, y + rh * .55); }
   } else {
-    std::vector<std::pair<std::string, std::string>> lines;
-    const std::string HD = "\x01";
-    if (pauseTab == 1) { auto &me = SK->me;
-      lines = {{"YOUR GAME", HD}, {"GOALS", istr(me.g)}, {"ASSISTS", istr(me.a)}, {"POINTS", istr(me.g + me.a)}, {"SHOTS ON GOAL", fmt("%d / %d shots", me.sog, me.shots)},
-        {"HITS", istr(me.hits)}, {"TAKEAWAYS", istr(me.tk)}, {"FACEOFFS", fmt("%d / %d", me.fow, me.fot)}, {"PENALTY MINUTES", istr(me.pim)}, {"GOALIES", HD},
-        {"HOME GOALIE (" + A.g.nm + ")", fmt("%d SV / %d SA   ", B.sog - B.score, B.sog) + svp(B.sog - B.score, B.sog)}, {"AWAY GOALIE (" + B.g.nm + ")", fmt("%d SV / %d SA   ", A.sog - A.score, A.sog) + svp(A.sog - A.score, A.sog)}};
-    } else lines = {{"FORWARD CONTROLS", HD}, {"LEFT STICK", "skate"}, {QO.shotB ? "X (hold)" : "R (hold)", "sprint"}, {"RIGHT STICK (puck)", QO.shotB ? "aims (shot type B; X: tap pass / call, hold sprint)" : "hold up: wrist   hold back: slap   let go: shoot"}, {QO.shotB ? "R (puck)" : "RIGHT STICK SIDEWAYS", QO.shotB ? "tap: wrist   hold: slap, let go to fire" : "aims while held (blue cone = open net)"},
-        {"RIGHT STICK DOWN, FLICK UP (no puck)", "check: hold it down longer for a bigger hit, let it come back to call it off"}, {"SQUARE", "deke: tap = pull it wide, hold = toe drag"}, {"TRIANGLE", "saucer pass"}, {"X", "pass (hold: power pass) / call for it"},
-        {"R (hold, no puck) + RIGHT STICK", "sweep side to side: poke check"}, {"L (hold, no puck)", "skate backwards, facing up ice"}, {"SQUARE (no puck)", "drop to block shots"}, {"L (hold, with the puck)", "SQUARE / TRIANGLE / CIRCLE: pass to him"}, {"LEFT STICK: QUICK 360", "spin deke"}, {"RIGHT STICK FLICK L-R (puck)", "dribble (fake shot in their zone)"}, {"RIGHT STICK FLICK UP-DOWN", "lacrosse move (from behind the net)"}, {"X on the draw", "win the faceoff"}, {"D-PAD RIGHT (tired)", "go to the bench for a line change"}};
+    std::vector<std::pair<std::string, std::string>> lines = pauseLines(); const std::string &HD = PHD;
     double lh = std::min(.05 * U, (R.y + R.h - ry0) / std::max<size_t>(1, lines.size()));
     for (size_t k = 0; k < lines.size(); k++) { double y = ry0 + k * lh + lh / 2;
       if (lines[k].second == HD) { ctx.font(.026 * U); ctx.fill(ACC); ctx.textMid(AL_LEFT); ctx.fillText(lines[k].first, R.x, y); continue; }

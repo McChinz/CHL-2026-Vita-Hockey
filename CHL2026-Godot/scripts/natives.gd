@@ -72,7 +72,10 @@ func _focus(a: PackedFloat32Array, nsk: int, ngk: int) -> void:
 	var eye := Vector3(a[oa], a[oa + 1], a[oa + 2]); var f := Vector3(a[19], a[20], a[21]).normalized(); var best := 0.978
 	var pts := []
 	for i in nsk:
-		if int(a[25 + i * SKF + 352]) == 0: pts.append(Vector3(a[25 + i * SKF], a[25 + i * SKF + 1], a[25 + i * SKF + 2] + 0.8))   # (on the ice only)
+		var kd := int(a[25 + i * SKF + 352])
+		if kd == 3:   # (the menus' hero: always what the camera's on)
+			focus = (Vector3(a[25 + i * SKF], a[25 + i * SKF + 1], a[25 + i * SKF + 2] + 0.8) - eye).dot(f); return
+		if kd == 0: pts.append(Vector3(a[25 + i * SKF], a[25 + i * SKF + 1], a[25 + i * SKF + 2] + 0.8))   # (on the ice only)
 	for i in ngk: var q := 25 + nsk * SKF + i * GKF; pts.append(Vector3(a[q], a[q + 1], a[q + 2] + 0.6))
 	pts.append(Vector3(a[oa + 3], a[oa + 4], a[oa + 5]))
 	for p: Vector3 in pts:

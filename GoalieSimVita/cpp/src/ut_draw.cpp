@@ -939,7 +939,13 @@ bool utGuiOwns() {
 static J guiCard(const UCard &c) {
   J o = J::obj(); const URat &R = utRat(c); const RarDef &rd = RAR[std::max(0, std::min(6, c.r))];
   o["u"] = c.u; o["nm"] = upper(c.p); o["last"] = upper(utLast(c.p)); o["ovr"] = utOv(c); o["g"] = R.goalie;
-  o["ar"] = upper(R.goalie ? std::string("GOALIE") : R.ar); o["rar"] = rd.n; o["rc"] = rd.c; o["rd"] = rd.d; return o; }
+  o["ar"] = upper(R.goalie ? std::string("GOALIE") : R.ar); o["rar"] = rd.n; o["rc"] = rd.c; o["rd"] = rd.d;
+  if (const UTPDef *P = UTM(c.p)) {   // (his portrait, for the Godot app's studio: the real model in his colours and look)
+    auto cl = utColOf(P); J &q = o["port"]; q["nm"] = P->nm; q["j"] = colHex(cl.first); q["s"] = colHex(cl.second); q["k"] = colHex(skinOf(P->nm)); q["g"] = P->pos == 'G';
+    q["r"] = skHash(P->nm) % 3 == 0; q["num"] = (int)(skHash(P->nm) % 98) + 1; q["tm"] = P->t >= 0 && !P->leg ? teamDef(P->t).ab : std::string(); 
+    { unsigned hs = skHash(P->nm) * 7u + (unsigned)c.r * 131u + (unsigned)P->t * 17u; q["pose"] = P->pos == 'G' ? (hs % 3 == 0 ? 1 : 0) : (int)(hs % 5); }   // (a goalie in his stance, or down in the butterfly)
+    q["turn"] = .32; }
+  return o; }
 void utGui(J &o) {
   if (UT) o["coins"] = fmtN(UT->coins);
   if (!utMsg.s.empty() && (now() - utMsg.t) / 1000 < 2.6) { o["toast"] = utMsg.s; o["toastT"] = utMsg.t; }

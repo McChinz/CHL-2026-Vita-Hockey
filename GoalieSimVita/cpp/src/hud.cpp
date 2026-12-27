@@ -5,6 +5,9 @@
 #include "emblem.h"
 #include "sk_int.h"
 #include "ut.h"
+#include "json.h"
+#include "gui.h"
+#include "menu.h"
 
 static std::string abbr(const std::string &n) { std::string o; for (char c : n) if (isalpha((unsigned char)c)) o += (char)toupper(c); return o.size() > 3 ? o.substr(0, 3) : o.empty() ? "---" : o; }
 static void pkBadge(int id, int t, double bx, double by, double r) {
@@ -145,6 +148,7 @@ void skHUD(const Layout &lay) {
 
 // ---------------------------------------------------------------- the matchup screen
 void skDrawPreview() {
+  { extern bool g_view3d; if (g_guiOn && g_view3d) { J o = J::obj(); o["ph"] = (int)SK->phase; o["mode"] = ::mode; hudPreview(o); g_hudJson = o.dump(); ctx.fill("#060a16"); ctx.fillRect(0, 0, W, H); return; } }   // (the Godot app: its own matchup screen)
   { extern bool g_view3d; if (!g_view3d && !SK->T[0].on.empty()) skWarm(skLayout(), 4); }
   double t = SK->pv.t; auto e = [](double k) { return 1 - std::pow(1 - clamp(k, 0, 1), 3); }; double m = .03 * U;
   ctx.fill("#060a16"); ctx.fillRect(0, 0, W, H);
@@ -175,4 +179,56 @@ void skDrawPreview() {
   }
   ctx.alpha(e((t - .25) / .3)); tx("VS", W / 2, top + ph * .45, .06, hex("#fff"), AL_CENTER, true); ctx.alpha(1);
   if (t > .7) tx("X: CONTINUE", W / 2, H - .05 * U, .022, hex("#94a3b8"), AL_CENTER);
+}
+
+// ---------------------------------------------------------------- the Godot app's HUD (CHL2026-Godot scripts/gui/hud.gd)
+// The same HUD as words and numbers, each frame: the Godot app draws it in its own style. Colours as "#rrggbb".
+std::string colHex(Col c) { char b[10]; snprintf(b, sizeof b, "#%02x%02x%02x", (int)clamp(c.r, 0, 255), (int)clamp(c.g, 0, 255), (int)clamp(c.b, 0, 255)); return b; }
+void hudGui(J &o) {
+  Team &T0 = SK->T[0], &T1 = SK->T[1];
+  int tl = (int)std::ceil(SK->clock); std::string pl = SK->per > 3 ? "OT" : SK->per == 1 ? "1ST" : SK->per == 2 ? "2ND" : "3RD";
+  o["ph"] = (int)SK->phase; o["paused"] = paused; o["mode"] = ::mode;
+  if (SK->drill) o["drill"] = true;
+  else { J &B = o["bug"]; B["per"] = pl; B["clk"] = fmt("%d:%02d", tl / 60, tl % 60); B["home"] = SK->homeTi;
+    J &tt = B["t"]; tt = J::arr();
+    for (int ti = 0; ti < 2; ti++) { const Team &T = SK->T[ti], &O = SK->T[1 - ti]; J e = J::obj(); e["ab"] = T.ab.size() == 3 ? T.ab : abbr(T.name); e["nm"] = upper(T.name);
+      e["c"] = colHex(T.col); e["s"] = colHex(T.stripe); e["sc"] = T.score; e["sog"] = T.sog; e["sv"] = svp(O.sog - O.score, O.sog); tt.push(e); }
+    B["me"] = fmt("G %d   A %d   SOG %d   HITS %d", SK->me.g, SK->me.a, SK->me.sog, SK->me.hits); }
+  if (SK->banner.t > 0) { J &b = o["ban"]; b["t"] = SK->banner.txt; b["c"] = colHex(SK->banner.col); b["s"] = SK->banner.sub; b["a"] = std::min(1.0, SK->banner.t * 2); b["goal"] = SK->phase == PH_GOAL; }
+  { auto &b0 = T0.box, &b1 = T1.box; const Box *inBox = nullptr; for (auto &b : b0) if (b.p == SK->user) inBox = &b;
+    std::string txt; std::string col = "#ffffff"; double left = 0;
+    if (inBox) { txt = inBox->ob ? "OVER THE BOARDS" : "YOU ARE IN THE BOX"; left = inBox->t; col = "#ffb300"; if (skProBench()) o["boxSim"] = true; }
+    else if (b1.size() > b0.size()) { bool ko = false; for (auto &b : b1) if (b.ko) ko = true; txt = ko ? "3 ON 2" : "POWER PLAY"; left = b1[0].t; col = "#7CFC9A"; }
+    else if (b0.size() > b1.size()) { bool ko = false; for (auto &b : b0) if (b.ob) ko = true; txt = ko ? "MAN DOWN" : "PENALTY KILL"; left = b0[0].t; col = "#ff7a7a"; }
+    if (!txt.empty()) { J &p = o["pp"]; p["t"] = txt; p["c"] = col; p["s"] = (int)std::ceil(left); p["f"] = clamp(left / 120, 0, 1); } }
+  { Skater *me = SK->user; double f = me->st / 100;
+    if (SK->uBench) { J &u = o["ub"]; u["li"] = SK->T[0].li + 1; u["f"] = clamp(f, 0, 1); }
+    else { J &s = o["st"]; s["f"] = clamp(f, 0, 1); s["c"] = me->tired ? "#ff5252" : me->sprint ? "#ff9800" : f < .25 ? "#ff5252" : "#38bdf8";
+      s["l"] = SK->benchRun ? "HEADING TO THE BENCH  (D-PAD RIGHT: STAY ON)" : skBenchOpen() ? "EXHAUSTED - D-PAD RIGHT: LINE CHANGE" : me->tired ? "EXHAUSTED - RECOVERING" : me->sprint ? "SPRINTING" : f < .12 ? "GASSED - NO CHECKS" : (QO.shotB ? "STAMINA   HOLD A: SPRINT" : "STAMINA   R: SPRINT");
+      if (skBenchOpen() && !SK->benchRun) s["lc"] = true; }
+    if (!me->pks.empty()) { J &P = o["pk"]; P = J::arr();
+      for (auto &e : me->pks) { const PerkDef &q = PERKS[e.id]; int left = pkLeftS(me, e.id); J k = J::obj(); k["ab"] = q.ab; k["c"] = q.col; k["tc"] = colHex(TIERC[e.t]);
+        k["n"] = q.kind == PKK_PAS ? std::string("ON") : "x" + istr(left); k["out"] = q.kind == PKK_USE && left <= 0; P.push(k); } }
+    if (SK->xh.on && SK->xh.t > .22 && SK->puck.owner == me) o["xh"] = std::min(1.0, (SK->xh.t - .22) / .4); }
+  if (SK->phase == PH_FACEOFF) { Faceoff &F = SK->fo; Skater *c0 = nullptr; for (Skater *q : T0.on) if (q->role == R_C) { c0 = q; break; } bool mine = c0 == SK->user && !g_autoplay;
+    J &f = o["fo"]; f["t"] = mine ? (F.t < F.show ? "FACE OFF - GET READY" : "PRESS A WHEN THE GREEN RING HITS THE BLUE RING") : "FACE OFF"; f["mine"] = mine; }
+  if (::mode == "pro" && SK->phase != PH_PREVIEW && SK->phase != PH_INTRO && SK->tick.t < 60) {
+    double f = SK->per <= 3 ? (SK->per - 1 + (SK_PER - SK->clock) / SK_PER) / 3 : 1 + (60 - SK->clock) / 60 * .05;
+    std::vector<std::string> segs; if (proTonight(f, segs)) { J &t = o["tk"]; t["t"] = SK->tick.t; J &S = t["segs"]; S = J::arr(); for (auto &s : segs) S.push(s); } }
+  if (SK->lineNote.t > 0) { auto &L = T0.lines[SK->lineNote.li]; J &n = o["ln"]; n["li"] = SK->lineNote.li + 1; n["a"] = std::min(1.0, SK->lineNote.t * 2); J &N = n["nm"]; N = J::arr(); for (auto *q : L) N.push(upper(q->nm)); }
+  if (!feed.empty()) { J &F = o["feed"]; F = J::arr(); for (Feed &f : feed) { J e = J::obj(); e["t"] = f.txt; e["c"] = colHex(f.col); e["k"] = f.t / 2.6; F.push(e); } }
+  { double a = SK->skipT > 0 ? 1 - SK->skipT / .22 : SK->fadeIn > 0 ? SK->fadeIn / .4 : 0; if (a > 0) o["fade"] = clamp(a, 0, 1); }
+  if (SK->phase == PH_GOAL) { J &g = o["goal"]; g["c"] = colHex(SK->gcol);
+    if (SK->hasCel) { Team &T = SK->T[SK->cel.team]; double t = SK->cel.t; g["t"] = t; g["a"] = clamp(std::min(t / .3, (3 - t) / .5), 0, 1); g["c1"] = colHex(T.col); g["c2"] = colHex(T.stripe); } }
+}
+// the matchup screen before the opening skate
+void hudPreview(J &o) {
+  J &p = o["pv"]; p["t"] = SK->pv.t; p["sub"] = SK->ut ? utPreviewSub() : std::string("QUICK PLAY"); p["home"] = SK->homeTi;
+  J &T = p["teams"]; T = J::arr();
+  for (int i = 0; i < 2; i++) { const PvTeam &q = SK->pv.T[i]; const Team &tm = SK->T[i]; J e = J::obj(); e["nm"] = upper(q.name); e["rec"] = q.rec; e["recL"] = q.recL; e["c"] = colHex(q.col); e["s"] = colHex(q.stripe);
+    e["ab"] = tm.ab.size() == 3 ? tm.ab : abbr(tm.name);
+    auto pks = [](const std::vector<PerkE> &v) { J a = J::arr(); for (auto &k : v) { J x = J::obj(); x["ab"] = PERKS[k.id].ab; x["c"] = PERKS[k.id].col; x["tc"] = colHex(TIERC[k.t]); a.push(x); } return a; };
+    J &R = e["sk"]; R = J::arr(); for (auto &r : q.sk) { J x = J::obj(); x["pos"] = r.pos; x["nm"] = upper(r.nm); x["g"] = r.g; x["pk"] = pks(r.pk); R.push(x); }
+    if (q.hasG) { J &g = e["gk"]; g["nm"] = upper(q.gk.nm); g["sv"] = q.gsv; g["sub"] = q.gsub; g["pk"] = pks(q.gk.pk); }
+    T.push(e); }
 }

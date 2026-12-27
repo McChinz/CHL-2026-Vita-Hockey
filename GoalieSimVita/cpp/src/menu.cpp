@@ -3,6 +3,8 @@
 // every button goes through. Same layout, sizes, colours and wording as the legacy build.
 #include "menu.h"
 #include <map>
+#include <array>
+#include "json.h"
 #include "music.h"
 #include "pro.h"
 #include "apt.h"
@@ -439,11 +441,8 @@ void menuCard(const std::string &id, const std::string &label, const std::string
   if (two) { ctx.alpha((a - .3f) / .7f); ctx.font(h * .2); ctx.fill("#cbd5e1"); ctx.textMid(AL_LEFT); std::string s2 = sub; ctx.fitPx(s2, h * .2, w - h * .5); ctx.fillText(s2, lx, y + h * .74); ctx.alpha(1); }
   pushBtn(id, x, y, w, h, label); btns.back().nr = true;
 }
-static void drawMainMenu() {
-  bool land = W > H * 1.15; double m = .05 * U, ty = safeTop + .065 * U, t = now() / 1000;
-  wordmark(m, ty, .052 * U);
-  ctx.font(.02 * U); ctx.fill(rgba(203, 213, 225, .6)); ctx.textMid(AL_RIGHT); ctx.fillText(std::string("v") + GAME_VER, W - m, ty);
-  // who stands on the right, in 3D: the save you played last (your pro, your best card), else your last quick-play team's best
+// the main menu's hero: the save you played last (your pro, your best card), else your last quick-play team's best
+static HeroSpec mainHero() {
   LastI LI = lastInfo(); UTX *ud = LI.m == "ut" ? utSlots[LI.i].get() : nullptr;
   ProSlotInfo pd = LI.m == "pro" ? proSlotInfo(LI.i) : ProSlotInfo();
   HeroSpec hs; bool have = false;
@@ -451,6 +450,21 @@ static void drawMainMenu() {
   else if (ud) have = utHeroSpec(*ud, hs);
   if (!have) have = quickHero(hs);
   if (!have) { hs.nm = "CHL"; hs.num = 26; hs.tag = "CHL 2026"; }
+  return hs; }
+// and its band: carry on with the last save
+static void mainCont(std::string &tt, std::string &st) {
+  LastI LI = lastInfo(); UTX *ud = LI.m == "ut" ? utSlots[LI.i].get() : nullptr; ProSlotInfo pd = LI.m == "pro" ? proSlotInfo(LI.i) : ProSlotInfo();
+  if (pd.on) { tt = "CONTINUE BE A PRO"; st = upper(pd.nm) + "  |  " + (pd.phase == "retired" ? std::string("RETIRED") : "OVR " + istr(pd.ov) + "  |  " + upper(pd.team)) + "  |  AGE " + istr(pd.age) + "  |  SEASON " + istr(pd.season); }
+  else if (ud) { tt = "CONTINUE ULTIMATE FRANCHISE"; st = ud->nm + "  |  TEAM OVR " + istr(utTeamOv(*ud)) + "  |  " + istr(ud->w) + "-" + istr(ud->l) + "  |  " + fmtN(ud->coins) + " COINS"; }
+  else { tt = "20 SEASONS. ONE LEGACY."; st = "32 real teams. Draft night, contracts, trades and the salary cap - in full 3D."; } }
+static void drawMainMenu() {
+  bool land = W > H * 1.15; double m = .05 * U, ty = safeTop + .065 * U, t = now() / 1000;
+  wordmark(m, ty, .052 * U);
+  ctx.font(.02 * U); ctx.fill(rgba(203, 213, 225, .6)); ctx.textMid(AL_RIGHT); ctx.fillText(std::string("v") + GAME_VER, W - m, ty);
+  // who stands on the right, in 3D: the save you played last (your pro, your best card), else your last quick-play team's best
+  LastI LI = lastInfo(); UTX *ud = LI.m == "ut" ? utSlots[LI.i].get() : nullptr;
+  ProSlotInfo pd = LI.m == "pro" ? proSlotInfo(LI.i) : ProSlotInfo();
+  HeroSpec hs = mainHero();
   double hx = land ? W * .40 : W * .2, hw = W - hx, hy = ty + .01 * U, hh = (land ? H * .70 : H * .5) - hy;
   // the panel: a soft rounded square around him and the continue band, so it reads as one thing to tap
   double pnx = land ? W * .42 : m, pny = ty + .035 * U, pnw = W - m - pnx, pnh = (land ? H * .70 + .13 * U + .018 * U + .05 * U + .02 * U : hy + hh + .2 * U) - pny, pnr = .03 * U;
@@ -467,10 +481,7 @@ static void drawMainMenu() {
   double by0 = land ? H * .70 : hy + hh, bh = .13 * U, bx0 = pnx + 1;
   gradRect(bx0, by0, pnx + pnw - 1 - bx0, bh, shade(hs.j, -.5), 0, shade(hs.j, -.35), .75, false);
   gradRect(bx0, by0, pnx + pnw - 1 - bx0, 2, hs.j, 0, hs.j, .9, false);
-  std::string tt, st;
-  if (pd.on) { tt = "CONTINUE BE A PRO"; st = upper(pd.nm) + "  |  " + (pd.phase == "retired" ? std::string("RETIRED") : "OVR " + istr(pd.ov) + "  |  " + upper(pd.team)) + "  |  AGE " + istr(pd.age) + "  |  SEASON " + istr(pd.season); }
-  else if (ud) { tt = "CONTINUE ULTIMATE FRANCHISE"; st = ud->nm + "  |  TEAM OVR " + istr(utTeamOv(*ud)) + "  |  " + istr(ud->w) + "-" + istr(ud->l) + "  |  " + fmtN(ud->coins) + " COINS"; }
-  else { tt = "20 SEASONS. ONE LEGACY."; st = "32 real teams. Draft night, contracts, trades and the salary cap - in full 3D."; }
+  std::string tt, st; mainCont(tt, st); (void)pd; (void)ud;
   { double maxW = W - m - bx0 - .07 * U; ctx.font(.052 * U); double tw = ctx.measure(tt); double px = tw > maxW ? .052 * U * maxW / tw : .052 * U;
     tx(tt, W - m - .025 * U, by0 + .05 * U, px / U, hex("#fff"), AL_RIGHT, true);
     ctx.font(.019 * U); ctx.fill("#cbd5e1"); ctx.textMid(AL_RIGHT); std::string s2 = st; ctx.fitPx(s2, .019 * U, maxW); ctx.fillText(s2, W - m - .025 * U, by0 + .097 * U); }
@@ -728,6 +739,7 @@ void uiTap(const std::string &id) {
   else if (id == "set:rOff") { settings.rOff = g_rOff = !settings.rOff; saveSettings(); }
   else if (id == "set:rIce") { settings.rIce = g_rIce = !settings.rIce; saveSettings(); }
   else if (id == "set:rPen") { settings.rPen = g_rPen = !settings.rPen; saveSettings(); }
+  else if (id == "set:music+" || id == "set:music-" || id == "set:sfx+" || id == "set:sfx-") { bool mu = id[4] == 'm'; int cv = mu ? settings.musV : settings.sfxV; volStep(mu, cv + (id.back() == '+' ? 10 : -10)); }   // (the Godot app's sliders)
   else if (id == "set:music" || id == "set:sfx") {   // X on a slider: mute, or back to where it was
     static int prev[2] = {100, 100}; bool mu = id == "set:music"; int &pv = prev[mu ? 1 : 0], cv = mu ? settings.musV : settings.sfxV;
     if (cv > 0) { pv = cv; setVolume(mu, 0); } else { setVolume(mu, pv > 0 ? pv : 100); if (!mu) sfx(S_PASS, .8); } }
@@ -758,4 +770,63 @@ void afterGame(bool won, bool quit) {
   rs.cash = cash; rs.hasF = true; rs.f = SK->me; rs.np = std::min(4, SK->per); for (int t = 0; t < 2; t++) for (int k = 0; k < 4; k++) { rs.pg[t][k] = SK->pg[t][k]; rs.ps[t][k] = SK->ps[t][k]; }
   if (mode == "pro" && CR) { extern std::string g_simNote; rs.note = g_simNote; g_simNote.clear(); proAfterGame(won, !rs.note.empty()); rs.xp = proGainXP; }
   state = ST_RESULT; screen = mode == "pro" && CR ? "presult" : "result"; lockUntil = now() + 700;
+}
+
+// ---------------------------------------------------------------- the Godot app's menus (gui.h)
+// the screens every mode shares, that the Godot app draws itself (scripts/gui/screens/menu_*.gd): the main menu (and
+// its hero, in 3D on the ice behind it), Quick Play, the settings, the name keyboard, a game's result
+bool menuGuiOwns() {
+  if (screen == "modes" || screen == "name" || screen == "result" || screen == "soon") return true;
+  if (screen == "settings") return !(mode == "pro" && proInPhone());
+  return mode == "quick" && screen == "main";
+}
+std::string menuGuiKey() { return "menu|" + (screen == "main" ? std::string("quick") : screen); }
+void sk3HeroNat(const HeroSpec &hs, double t);   // (sk_draw3d.cpp)
+void menuGui(J &o) {
+  if (screen == "modes") {
+    static const char *it[5][3] = {{"mode:pro", "BE A PRO", "Live the life, become an NHL star"}, {"mode:ut", "ULTIMATE FRANCHISE", "Open packs, build a team, chase the Cup"},
+      {"mode:quick", "QUICK PLAY", "Drop the puck - one game, right now"}, {"mode:practice", "PRACTICE", "Drills, targets and the shootout"}, {"nav:settings", "SETTINGS", "Controls, camera, sound and the rules"}};
+    J &I = o["items"]; I = J::arr(); for (auto &q : it) { J e = J::obj(); e["id"] = q[0]; e["t"] = q[1]; e["s"] = q[2]; I.push(e); }
+    std::string tt, st; mainCont(tt, st); o["contT"] = tt; o["contS"] = st; o["cont"] = lastInfo().i >= 0;
+    HeroSpec hs = mainHero(); o["tag"] = hs.tag; o["j"] = hexOf(hs.j); o["s"] = hexOf(hs.s); o["num"] = hs.num; o["ver"] = std::string("v") + GAME_VER;
+    if (aptReady()) aptUnload();   // (left Be a Pro: the apartment's memory goes back)
+    o["bg"] = "hero"; sk3HeroNat(hs, now() / 1000);   // (him, in 3D on the ice behind the menu)
+  } else if (screen == "main") {   // Quick Play
+    J &B = o["btns"]; B = J::arr();
+    for (auto q : {std::array<const char *, 4>{"qp:F", "PLAY AS FORWARD", "#16a34a", "1"}, std::array<const char *, 4>{"qp:G", "PLAY AS GOALIE", "#2563eb", "0"}}) { J e = J::obj(); e["id"] = q[0]; e["t"] = q[1]; e["c"] = q[2]; e["on"] = q[3][0] == '1'; if (q[3][0] == '0') e["s"] = "COMING TO NATIVE"; B.push(e); }
+    o["back"] = "nav:modes";
+  } else if (screen == "soon") {
+    o["title"] = mode == "pro" ? "BE A PRO" : "PRACTICE"; o["sub"] = "Coming to the native build next."; o["sub2"] = mode == "pro" ? "Your legacy careers will carry over when it lands." : "The legacy drills move over with goalie mode."; o["back"] = "nav:modes";
+  } else if (screen == "name") {
+    bool two = nameFor == "pro"; o["two"] = two; o["first"] = pFirst; o["last"] = pLast; o["name"] = pname; o["field"] = pField; o["shift"] = kShift; o["caps"] = kCaps;
+    o["ok"] = two ? !trim(pFirst).empty() && !trim(pLast).empty() : !trim(pname).empty(); o["go"] = nameFor == "ut" ? "CREATE" : "NEXT";
+  } else if (screen == "result") {
+    bool wn = rs.hs > rs.as; o["win"] = wn; o["so"] = rs.so; o["hn"] = rs.hn; o["an"] = rs.an; o["hs"] = rs.hs; o["as"] = rs.as; o["hsh"] = rs.hsh; o["ash"] = rs.ash;
+    o["hsv"] = svp3(rs.ash - rs.as, rs.ash); o["asv"] = svp3(rs.hsh - rs.hs, rs.hsh);
+    if (rs.hasF) { J &f = o["you"]; f["g"] = rs.f.g; f["a"] = rs.f.a; f["sog"] = rs.f.sog; f["hits"] = rs.f.hits; }
+    J &P = o["pg"]; P = J::arr(); for (int t = 0; t < 2; t++) { J a = J::arr(); for (int k = 0; k < rs.np && k < 4; k++) a.push(rs.pg[t][k]); P.push(a); }
+    if (mode == "pro") o["pay"] = "+" + istr(rs.xp) + " XP    |    +$" + istr(rs.cash) + (rs.note.empty() ? "" : "    |    " + rs.note);
+    else if (mode == "ut") o["pay"] = "+" + istr(rs.cash) + " COINS" + (UT ? "    |    " + fmtN(UT->coins) + " TOTAL" : "");
+    J &B = o["btns"]; B = J::arr();
+    auto btn = [&](const char *id, const char *t, const char *c) { J e = J::obj(); e["id"] = id; e["t"] = t; e["c"] = c; B.push(e); };
+    if (mode == "pro") btn("nav:main", "CONTINUE", "#c8102e"); else if (mode == "ut") btn("nav:main", "CONTINUE", "#d97706"); else { btn("play", "PLAY AGAIN", "#2563eb"); btn("nav:modes", "MODES", "#475569"); }
+    o["lock"] = now() < lockUntil;
+  } else if (screen == "settings") {
+    extern bool g_showFps, g_texOn; J &R = o["rows"]; R = J::arr();
+    auto sw = [&](const char *id, const char *t, const std::string &d, bool on, const char *lb) { J e = J::obj(); e["k"] = "sw"; e["id"] = id; e["t"] = t; e["d"] = d; e["on"] = on; e["lb"] = lb; R.push(e); };
+    auto seg = [&](const char *id, const char *t, const std::string &d, std::initializer_list<const char *> op, int sel) { J e = J::obj(); e["k"] = "seg"; e["id"] = id; e["t"] = t; e["d"] = d; J &O = e["opts"]; O = J::arr(); for (auto q : op) O.push(q); e["sel"] = sel; R.push(e); };
+    auto sl = [&](const char *id, const char *t, int v) { J e = J::obj(); e["k"] = "sl"; e["id"] = id; e["t"] = t; e["v"] = v; R.push(e); };
+    auto multi = [&](const char *t, const std::string &d, std::initializer_list<std::array<const char *, 2>> ids, std::initializer_list<bool> on) { J e = J::obj(); e["k"] = "multi"; e["t"] = t; e["d"] = d; J &S = e["sws"]; S = J::arr();
+      auto oi = on.begin(); for (auto &q : ids) { J x = J::obj(); x["id"] = q[0]; x["lb"] = q[1]; x["on"] = *oi++; S.push(x); } R.push(e); };
+    bool aa = settings.autoAim, sb = settings.shotB; const int cmm = settings.camMode;
+    sw("set:gAssist", "GOALIE ASSIST", "With the left stick centred, your goalie squares up to the puck on his own (Casual and Standard only).", settings.gAssist, "ASSIST");
+    sw("set:autoAim", "AUTO AIM (SHOTS)", aa ? "ON: in the attacking zone, your shots stay between the posts. Outside the zone they go where the left stick points." : "OFF: shots go exactly where the left stick points, so a wild one can miss the net.", aa, "AUTO AIM");
+    seg("set:shotB", "SHOT CONTROLS", sb ? "TYPE B: the right stick aims. Tap R = wrist, hold R = slap, let go to fire. With the puck: tap A = pass, hold A = sprint." : "TYPE A: right stick up = wrist, back = slap; slide sideways to aim, let go to shoot. R sprints. Hold L: pass to the teammate under X / Y / B.", {"TYPE A", "TYPE B"}, sb ? 1 : 0);
+    sl("set:sfx", "SOUND EFFECTS", settings.sfxV); sl("set:music", "MUSIC", settings.musV);
+    seg("set:camHigh", "CAMERA (SKATERS)", cmm == 2 ? "HIGH: straight overhead, the attack runs up the screen." : cmm == 1 ? "CLASSIC: the old low camera, further back." : "BROADCAST: close behind the play, the players big. Also in the pause menu during a game.", {"BROADCAST", "CLASSIC", "HIGH"}, cmm);
+    multi("RULES", "Offsides, icing and penalties: here or in Be a Pro / Ultimate Franchise settings - never mid-game.", {{"set:rOff", "OFFSIDES"}, {"set:rIce", "ICING"}, {"set:rPen", "PENALTIES"}}, {settings.rOff, settings.rIce, settings.rPen});
+    multi("DISPLAY", settings.fpsUnlock ? FPS_HI " FPS: unlocked, runs as fast as it can (up to " FPS_HI "). Show FPS: timings in the corner." : FPS_HI " FPS off: a steady " FPS_LO " FPS cap. Show FPS: timings in the corner. Textures off: plain shading.",
+      {{"set:fps", FPS_HI " FPS"}, {"set:showFps", "SHOW FPS"}, {"set:tex", "TEXTURES"}}, {settings.fpsUnlock, g_showFps, g_texOn});
+    o["back"] = "nav:modes";
+  }
 }

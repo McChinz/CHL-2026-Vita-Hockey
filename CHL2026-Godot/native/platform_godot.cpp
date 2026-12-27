@@ -17,6 +17,9 @@
 #include "pack.h"
 #include "game.h"
 #include "gui.h"
+#include <deque>
+#include "json.h"
+#include "menu.h"
 #include <zlib.h>
 #include <atomic>
 #include <chrono>
@@ -132,7 +135,20 @@ void plat_draw3d_static(const float *m16, const void *key, const V3c *v, int n, 
   g_rec.cmd.push_back(c); }
 static void frontFromHere() { Cmd c; c.kind = 4; g_rec.cmd.push_back(c); }   // (gui.h: what's drawn after this goes over Godot's menus)
 void plat_draw3d_free(const void *key) { g_sent.erase(key); Cmd c; c.kind = 3; c.key = key; g_pendFree.push_back(c); }
+// ---- players' stills for the cards (chl_game.cpp portrait): asked for on Godot's thread, posed on the game's
+static std::mutex g_portMx; static std::deque<std::pair<std::string, std::string>> g_portQ; static std::vector<std::pair<std::string, NatWorld>> g_portDone;
+void chlb::portraitAsk(const std::string &k, const std::string &spec) { std::lock_guard<std::mutex> lk(g_portMx); if (g_portQ.size() < 96) g_portQ.emplace_back(k, spec); }
+void chlb::portraitsTake(std::vector<std::pair<std::string, NatWorld>> &out) { std::lock_guard<std::mutex> lk(g_portMx); out.swap(g_portDone); g_portDone.clear(); }
+void sk3PortraitNat(NatWorld &out, const HeroSpec &hs, int pose, float turn);
+static void portraitsRun() {
+  for (int n = 0; n < 3; n++) { std::pair<std::string, std::string> job;
+    { std::lock_guard<std::mutex> lk(g_portMx); if (g_portQ.empty()) return; job = g_portQ.front(); g_portQ.pop_front(); }
+    J o = J::parse(job.second); HeroSpec hs; hs.nm = o("nm").str(); hs.j = hex(o("j").str()); hs.s = hex(o("s").str()); hs.skin = o("k").str().empty() ? skinOf(hs.nm) : hex(o("k").str());
+    hs.goalie = o("g").truthy(); hs.right = o("r").truthy(); hs.num = o("num").i(-1); hs.team = o("tm").str();
+    NatWorld W; sk3PortraitNat(W, hs, o("pose").i(4), (float)o("turn").num(.3));
+    { std::lock_guard<std::mutex> lk(g_portMx); g_portDone.emplace_back(job.first, std::move(W)); } } }
 void plat_end_frame() {
+  portraitsRun();
   std::unique_lock<std::mutex> lk(g_mx);
   g_cv.wait(lk, [] { return !g_hasReady || g_quit; });   // (Godot hasn't drawn the last one yet: wait for it)
   if (g_quit) return;
@@ -140,6 +156,9 @@ void plat_end_frame() {
   if (!g_pendFree.empty()) { g_rec.cmd.insert(g_rec.cmd.begin(), g_pendFree.begin(), g_pendFree.end()); g_pendFree.clear(); }
   std::swap(g_rec.nat, g_natW); g_natW.clear();   // (this frame's players, if it drew a game)
   g_rec.gui = g_guiJson;                            // (the menu screen Godot draws, if it's one of those)
+  g_rec.hud = g_hudJson;                            // (and a game's HUD)
+  g_rec.mus = g_musJson;                            // (and the music's pop-up)
+  g_rec.tr = g_trJson;                              // (and the wipe between modes)
   g_rec.seq = ++g_seq; std::swap(g_ready, g_rec); g_hasReady = true; lk.unlock(); g_cv.notify_all();
   g_rec.tex.clear(); }
 

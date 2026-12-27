@@ -44,6 +44,13 @@ const SCREENS := {
 	"ut|utinv": preload("res://scripts/gui/screens/ut_inv.gd"),
 	"ut|utcamp": preload("res://scripts/gui/screens/ut_camp.gd"),
 	"ut|utcup": preload("res://scripts/gui/screens/ut_cup.gd"),
+	"game|pause": preload("res://scripts/gui/screens/pause.gd"),
+	"menu|modes": preload("res://scripts/gui/screens/menu_modes.gd"),
+	"menu|quick": preload("res://scripts/gui/screens/menu_quick.gd"),
+	"menu|soon": preload("res://scripts/gui/screens/menu_quick.gd"),
+	"menu|settings": preload("res://scripts/gui/screens/menu_settings.gd"),
+	"menu|name": preload("res://scripts/gui/screens/menu_name.gd"),
+	"menu|result": preload("res://scripts/gui/screens/menu_result.gd"),
 }
 
 var game: Object
@@ -56,7 +63,7 @@ var _key := ""
 var _body := ""                 # (the description without its toast and question: a change there rebuilds the screen)
 var _toastT := -1.0
 var on := false                 # a screen of ours is up (game.gd: the arena goes behind it)
-var bg := ""                    # what's behind it: "" the arena, "apt" the game's own 3D (the Be a Pro apartment)
+var bg := ""                    # what's behind it: "" the arena, "apt" the game's own 3D (the Be a Pro apartment), "game" the game held
 var soft := true                # (and whether it goes soft behind: not while you walk round the apartment)
 
 func _ready() -> void:

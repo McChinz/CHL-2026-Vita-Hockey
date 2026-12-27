@@ -186,6 +186,9 @@ func _puck_at(pk: Vector3, dt: float) -> void:
 		if v.length() > 400.0: v = Vector3.ZERO   # (a faceoff's drop, a reset: a jump, not a slide)
 		_pv = _pv.lerp(v, 0.5)
 	_pk = pk
+	var shown := pk.z > -5.0   # (no puck: the menus' arena)
+	_puck.visible = shown; _puck_r.visible = shown
+	if not shown: _puck_sh.visible = false; return
 	var sp := Vector2(_pv.x, _pv.y).length()
 	_spin = lerpf(_spin, clampf(sp * 0.35, 0.0, 28.0) * (1.0 if _spin >= 0.0 else -1.0), 1.0 - exp(-dt * 3.0)); _rot += _spin * dt
 	var air := clampf((pk.z - 0.15) / 1.5, 0.0, 1.0)

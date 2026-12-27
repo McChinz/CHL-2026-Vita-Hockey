@@ -10,6 +10,7 @@
 #include "logos.h"
 #include "pack.h"
 #include "sk_int.h"
+#include "menu.h"
 #include <functional>
 #include <cstdlib>
 
@@ -149,6 +150,7 @@ bool g_natOn = true;                                 // (the Godot app draws the
 bool g_natOn = false;
 #endif
 static NatSk *g_natSk = nullptr;                     // the skater whose pose is being written down
+static bool g_natPort = false;                       // (the menus' hero for the Godot app: a pose written down with no game round it)
 static void natV(float *o, V3 v) { o[0] = v.x; o[1] = v.y; o[2] = v.z; }
 struct ATri { V3c v[3]; float d; }; static std::vector<ATri> GA;
 static const int HEAD_TEX = 8, HEAD_OVER = 9;   // the sculpted heads' texture slots (head3d.inc)
@@ -1528,7 +1530,7 @@ static void drawSkater3_(Skater *p) {
   if (!nearView(p->x, p->y, 3, 9)) return;
   Kit K = kitOf(p->team); K.skin = p->skin;
   g_natSk = nullptr;
-  if (g_natW.on && !g_portrait && SK) { g_natW.sk.emplace_back(); g_natSk = &g_natW.sk.back(); NatSk &n = *g_natSk;   // (Godot draws him: natworld.h)
+  if (g_natW.on && (g_natPort || (!g_portrait && SK))) { g_natW.sk.emplace_back(); g_natSk = &g_natW.sk.back(); NatSk &n = *g_natSk;   // (Godot draws him: natworld.h)
     for (int i = 0; i < 31; i++) natC(n.col[i], K.mc[i]); natC(n.col[31], K.glove); natC(n.col[32], K.stripe); natC(n.col[33], K.trim); natC(n.col[34], K.helm); natC(n.col[35], K.skin);
     // what's on his sweater (Godot puts it there): his number, name and crest, the number's fill and outline
     n.num = skNum(p); n.team = p->team; natName(n.nm, p->nm);
@@ -2201,7 +2203,7 @@ static void drawGoalie3(Goalie &g, int ti) {
   Col acc = lum(K.jersey) > .82 ? K.stripe : K.jersey, acc2 = lum(K.stripe) > .82 ? shade(K.jersey, -.3) : K.stripe;
   Col pants = K.pants, sleeve2 = lum(K.stripe) > .8 ? hex("#f8fafc") : K.stripe;
   GCols GC{K.jersey, K.stripe, sleeve2, kitApart(K.yoke, K.jersey) ? K.yoke : acc2, pants, shade(pants, -.25), hex("#15181e"), shade(K.jersey, -.42)};
-  if (g_natW.on && !g_portrait) {   // (the Godot app draws him, and his shadows: only his pose here)
+  if (g_natW.on && (!g_portrait || g_natPort)) {   // (the Godot app draws him, and his shadows: only his pose here)
     natGoalie(ti, B, K, acc, acc2, GC, ti ? 35 : 31, g.nm);
     return; }
   g_gloss = .22f;
@@ -2741,6 +2743,59 @@ void sk3Portrait(std::vector<PortTri> &out, Col jersey, Col stripe, Col skin, bo
       if (!ok) continue; pt.z = zs / 3; out.push_back(pt); } }
   for (auto &b : GB) b.clear();
   std::sort(out.begin(), out.end(), [](const PortTri &a, const PortTri &b) { return a.z > b.z; });
+}
+
+// THE MAIN MENU'S HERO, for the Godot app: him (or a goalie) on the ice at centre, in his kit, cycling through the
+// portrait's poses and turning slowly (as hero3D), the camera low in front of him and aimed a little to his right
+// so he stands at the right of the picture, over the menu. The arena round him is Godot's (natives.gd, as a game's:
+// the crowd in his colours, the puck put away); kind 3 says he's what the camera's on (the stands behind him soft).
+// (a still of him or a goalie in the portrait's poses, written into g_natW: at, his spot on the ice; ca the way the
+// camera looks at him from, dist how far, aim what it looks at (from his feet), shift how far to his right it aims)
+static void natStill(const HeroSpec &hs, int pose, float turn, double hx, double hy, double dist, double ez, double az, double shift) {
+  const bool goalie = hs.goalie;
+  Kit K = portKit(hs.j, hs.s, hs.skin); g_natW.clear(); g_natW.on = true;
+  double yaw = PI * .5 + turn, ca = goalie ? turn * .6 : yaw;
+  const V3 H0 = {(float)hx, (float)hy, 0};
+  V3 e = H0 + V3{(float)(std::cos(ca) * dist), (float)(std::sin(ca) * dist), (float)ez}, tg = H0 + V3{0, 0, (float)az};
+  if (shift != 0) { V3 f0 = norm(tg - e), r0 = norm(cross({0, 0, 1}, f0)); tg = tg - r0 * shift; }
+  auto C3s = C3; bool gg = g_gpu, gt = g_tex, pr = g_portrait, rf = g_refl; int bf = g_buf; double ld = g_lod;
+  C3.e = e; C3.f = norm(tg - e); C3.r = norm(cross({0, 0, 1}, C3.f)); C3.u = cross(C3.f, C3.r); C3.F = W * 1.02; C3.sx = W / 2; C3.sy = H * .5;
+  g_gpu = true; g_tex = true; g_portrait = true; g_natPort = true; g_refl = false; g_buf = 3; g_lod = 1; g_kitOv = &K;
+  GeoMark m0 = geoMark(); size_t ga0 = GA.size();
+  if (goalie) { Goalie g; g.x = hx; g.y = hy; g.face = 0; g.out = false; g.team = 0;
+    static const Pose GPOSE[4] = {GP_NONE, GP_LO, GP_HI, GP_DIVE};
+    int pp = pose % 4; if (pp) { g.hasAn = true; g.an.p = GPOSE[pp]; g.an.s = (pose / 4) % 2 ? 1 : -1; g.an.t = .3; g.an.i = .2; g.an.h = 5; g.an.o = .3; }
+    drawGoalie3(g, 0); }
+  else { Skater p; p.team = 0; p.x = hx; p.y = hy; p.ang = yaw; p.nm = hs.nm; p.sh = hs.right ? 'R' : 'L'; p.skin = hs.skin; p.num = hs.num >= 0 ? hs.num : -1;
+    { Look L = lookOf(hs.nm); p.face = L.face; p.hair = L.hair; p.hairC = L.hairC; p.brow = L.brow; p.build = L.build; p.expr = L.expr; p.eye = L.eye; p.eyeC = L.eyeC; }
+    switch (pose % 5) { case 0: p.vx = std::cos(yaw) * 26; p.vy = std::sin(yaw) * 26; p.ph = 1.2; break;
+      case 1: p.wind = .85; p.windT = .6; break;
+      case 2: p.vx = std::cos(yaw) * 18; p.vy = std::sin(yaw) * 18; p.ph = 3.0; p.dash = .3; break;
+      case 3: p.pokeA = .14; p.vx = std::cos(yaw) * 6; p.vy = std::sin(yaw) * 6; break;
+      default: p.vx = std::cos(yaw) * 12; p.vy = std::sin(yaw) * 12; p.ph = 5.0; break; }
+    drawSkater3(&p); }
+  for (int i = 0; i < 6; i++) GB[i].resize(m0.b[i]); GA.resize(std::min(GA.size(), ga0));   // (his mesh isn't wanted: Godot has its own)
+  for (NatSk &n : g_natW.sk) n.kind = 3;
+  g_half = norm(LIGHT - C3.f); float M[16]; clipMatrix(M); memcpy(g_natW.m16, M, sizeof M); natV(g_natW.camF, C3.f); natV(g_natW.half, g_half);
+  NatArena &A = g_natW.ar; natV(A.eye, C3.e); A.puck[0] = (float)hx; A.puck[1] = (float)hy; A.puck[2] = -40;
+  natC(A.home, hs.j); natC(A.homeS, hs.s); natC(A.away, hs.j); natC(A.awayS, hs.s); A.phase = 3; A.cel = -1; A.empty = 0; A.homeTi = 0;
+  snprintf(A.hn, sizeof A.hn, "CHL 2026"); snprintf(A.an, sizeof A.an, "CHL 2026");
+  { static std::map<std::string, std::pair<std::shared_ptr<const std::vector<uint8_t>>, uint32_t>> cache; static uint32_t id = 1000;   // (the crest on his chest: his club's)
+    const std::string tk = hs.team.empty() ? std::string("CHL") : hs.team, k = tk + "|" + colHex(hs.j) + colHex(hs.s);
+    auto it = cache.find(k); if (it == cache.end()) { if (cache.size() > 64) cache.clear(); it = cache.emplace(k, std::make_pair(natCrestPx(tk, hs.j, hs.s, K.jersey), ++id)).first; }
+    g_natW.crest[0] = g_natW.crest[1] = it->second.first; g_natW.crestId[0] = g_natW.crestId[1] = it->second.second; }
+  g_portrait = pr; g_natPort = false; g_refl = rf; g_buf = bf; g_lod = ld; g_kitOv = nullptr; C3 = C3s; g_gpu = gg; g_tex = gt;
+}
+void sk3HeroNat(const HeroSpec &hs, double t) {
+  const int pose = hs.goalie ? ((int)(t / 7) % 4) : (int)(t / 6) % 5; const float turn = (float)(std::sin(t * .45) * .55);
+  natStill(hs, pose, turn, RK.L / 2, RK.cy, 19, 2.6, 1.75, 3.6);   // (aimed to his right and below him: he stands at the right of the picture, over the band)
+}
+// a still of a player for a card or a panel (the Godot app's portrait studio: scripts/gui/studio.gd): him at the
+// origin in the portrait's pose, written into out as a game's players are (the camera's way in out.camF)
+void sk3PortraitNat(NatWorld &out, const HeroSpec &hs, int pose, float turn) {
+  NatWorld keep; std::swap(keep, g_natW);
+  natStill(hs, pose, turn, 0, 0, 15, 2.4, 2.6, 0);
+  std::swap(out, g_natW); std::swap(keep, g_natW);
 }
 
 // Be a Pro's player screen: the whole skater, in full kit and his own look, standing at ease (t: the idle's clock,

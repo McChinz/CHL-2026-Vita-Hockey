@@ -4,6 +4,7 @@
 //   audio:   mus_mix   - reads the ring at the song's rate, fades in and out
 // They only share the atomics below: one writer each, so no locks.
 #include "music.h"
+#include "gui.h"
 #include "game.h"
 #include "canvas.h"
 #include "menu.h"
@@ -139,6 +140,9 @@ void drawMusicPopup() {
   double age = err ? 0 : t - m.started, hold = 5200, slide = 420;
   if (!err && age > hold + slide) return;
   double k = err ? 1 : age < slide ? age / slide : age > hold ? 1 - (age - hold) / slide : 1; k = std::max(0.0, std::min(1.0, k)); k = 1 - std::pow(1 - k, 3);
+  if (g_guiOn) { char b[96]; snprintf(b, sizeof b, "{\"k\":%.3f,\"pos\":%.1f,\"len\":%.1f,", k, m.pos, m.len);   // (the Godot app draws it: scripts/gui/music_pop.gd)
+    auto js = [](const std::string &v) { std::string o = "\""; for (char c : v) { if (c == '"' || c == '\\') o += '\\'; if ((unsigned char)c >= 32) o += c; } return o + "\""; };
+    g_musJson = std::string(b) + "\"err\":" + js(m.err) + ",\"t\":" + js(m.title) + ",\"a\":" + js(m.artist) + "}"; return; }
   double w = std::min(.78 * U, W * .5), h = .118 * U, x = .03 * U, y = H - (h + .03 * U) * k;
   ctx.fill(rgba(0, 0, 0, .35)); ctx.rr(x + 3, y + 5, w, h, .02 * U); ctx.fillPath();
   ctx.fill(rgba(10, 14, 28, .94)); ctx.rr(x, y, w, h, .02 * U); ctx.fillPath();

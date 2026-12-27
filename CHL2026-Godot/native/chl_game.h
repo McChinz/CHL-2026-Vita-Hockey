@@ -37,6 +37,11 @@ public:
   String apt_layout() const;                     // what's in it (JSON)
   PackedByteArray apt_crest() const;             // your team's crest (128 x 128 RGBA)
   String gui_state() const;                      // the menu screen Godot draws (gui.h), and what's pressed on it
+  String hud_state() const;                      // a game's HUD (gui.h g_hudJson), for scripts/gui/hud.gd
+  String music_state() const;                    // the music's now-playing pop-up (gui.h g_musJson)
+  String wipe_state() const;                     // the wipe between modes (gui.h g_trJson)
+  void portrait(const String &key, const String &spec);   // a player's still for a card (scripts/gui/studio.gd)
+  Dictionary portraits();                        // the ones posed since: key -> {w, crest}
   void gui_tap(const String &key, const String &id);   // this frame's crest of a team (natworld.h): 128 x 128 RGBA, empty if none
 private:
   struct Slot { RID inst, mesh, mat; bool vis = false; uint64_t used = 0; int mode = -1; };

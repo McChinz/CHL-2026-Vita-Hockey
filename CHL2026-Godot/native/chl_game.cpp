@@ -81,6 +81,11 @@ void ChlGame::_bind_methods() {
   ClassDB::bind_method(D_METHOD("apt_layout"), &ChlGame::apt_layout);
   ClassDB::bind_method(D_METHOD("apt_crest"), &ChlGame::apt_crest);
   ClassDB::bind_method(D_METHOD("gui_state"), &ChlGame::gui_state);
+  ClassDB::bind_method(D_METHOD("hud_state"), &ChlGame::hud_state);
+  ClassDB::bind_method(D_METHOD("music_state"), &ChlGame::music_state);
+  ClassDB::bind_method(D_METHOD("wipe_state"), &ChlGame::wipe_state);
+  ClassDB::bind_method(D_METHOD("portrait", "key", "spec"), &ChlGame::portrait);
+  ClassDB::bind_method(D_METHOD("portraits"), &ChlGame::portraits);
   ClassDB::bind_method(D_METHOD("gui_tap", "key", "id"), &ChlGame::gui_tap);
 }
 
@@ -201,6 +206,9 @@ Dictionary ChlGame::stats() const { Dictionary d; d["frames"] = (int64_t)nFrames
 // teams' names - nat_arena.gd - and which crest picture each team has: crest())
 // the menu screen the Godot app draws (gui.h: JSON; empty when the game drew it), and what was pressed on it
 String ChlGame::gui_state() const { return String::utf8(fr.gui.c_str()); }
+String ChlGame::hud_state() const { return String::utf8(fr.hud.c_str()); }
+String ChlGame::music_state() const { return String::utf8(fr.mus.c_str()); }
+String ChlGame::wipe_state() const { return String::utf8(fr.tr.c_str()); }
 void ChlGame::gui_tap(const String &key, const String &id) { guiPush(key.utf8().get_data(), id.utf8().get_data()); }
 PackedByteArray ChlGame::crest(int team) const {
   PackedByteArray b; if (team < 0 || team > 1 || !fr.nat.crest[team]) return b; const std::vector<uint8_t> &px = *fr.nat.crest[team];
@@ -221,8 +229,20 @@ String ChlGame::apt_layout() const { const NatApt &A = fr.nat.apt; return A.lay 
 PackedByteArray ChlGame::apt_crest() const {
   PackedByteArray b; const NatApt &A = fr.nat.apt; if (!A.crest) return b; b.resize((int64_t)A.crest->size()); memcpy(b.ptrw(), A.crest->data(), A.crest->size()); return b;
 }
-PackedFloat32Array ChlGame::world() const {
-  PackedFloat32Array a; const NatWorld &W = fr.nat;
+static PackedFloat32Array natFloats(const NatWorld &W);
+PackedFloat32Array ChlGame::world() const { return natFloats(fr.nat); }
+// a player's still for a card or a panel (scripts/gui/studio.gd): asked for by key (spec: JSON - nm, j, s, k (skin),
+// g (a goalie), r (shoots right), num, tm (his club), pose, turn); the game's thread poses him (a couple a frame) and
+// portraits() hands over the ones done since: key -> {w: his world (as world()), crest: his club's crest (RGBA)}
+void ChlGame::portrait(const String &key, const String &spec) { chlb::portraitAsk(key.utf8().get_data(), spec.utf8().get_data()); }
+Dictionary ChlGame::portraits() {
+  std::vector<std::pair<std::string, NatWorld>> v; chlb::portraitsTake(v); Dictionary d;
+  for (auto &p : v) { Dictionary e; e["w"] = natFloats(p.second); PackedByteArray b;
+    if (p.second.crest[0]) { const std::vector<uint8_t> &px = *p.second.crest[0]; b.resize((int64_t)px.size()); memcpy(b.ptrw(), px.data(), px.size()); }
+    e["crest"] = b; d[String::utf8(p.first.c_str())] = e; }
+  return d; }
+static PackedFloat32Array natFloats(const NatWorld &W) {
+  PackedFloat32Array a;
   if (!W.on) { a.resize(1); a.set(0, 0.f); return a; }
   const int SKF = 356, GKF = 324, ARF = 80, FXH = 40, RGF = 14; const NatFx &X = W.fx; const int nS = (int)(X.spray.size() / 5);
   const int64_t arO = 25 + (int64_t)W.sk.size() * SKF + (int64_t)W.gk.size() * GKF;

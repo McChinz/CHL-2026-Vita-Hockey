@@ -82,6 +82,8 @@ constexpr double PUCK_R = .26;   // the puck's radius (an NHL puck is small: 3 i
 void skHoldUpdate(double dt);
 void skTouchFrame();
 Skater *skMateFor(int btn);
+struct J; std::string colHex(Col c);   // (the Godot app's HUD, hud.cpp: what it draws, as words and numbers)
+void hudGui(J &o); void hudPreview(J &o);
 void skCallsUpdate(double dt);
 bool skTouchOn(int side, double &sx, double &sy, double &cx, double &cy);
 void skPuckJolt(double sp, double k);

@@ -26,7 +26,7 @@ void fragment() {
 	float d = length(q), an = atan(q.y, q.x);
 	float lump = 1.0 + 0.2 * sin(an * 3.0 + cu.z * 6.28) + 0.1 * sin(an * 7.0 + cu.z * 17.0);
 	float e = rs * lump;
-	float mist = exp(-d * d * 3.5) * 0.22 * k * (1.0 - smoothstep(0.85, 1.0, d));
+	float mist = exp(-d * d * 4.5) * 0.13 * k * (1.0 - smoothstep(0.85, 1.0, d));
 	float core = 1.0 - smoothstep(e * 0.6, e, d);
 	vec3 c = mix(vec3(0.667, 0.729, 0.824), vec3(0.99, 0.995, 1.0), core);
 	c = mix(c, vec3(0.47, 0.55, 0.67), 0.55 * smoothstep(e * 0.45, e * 0.95, d) * core);

@@ -2,6 +2,8 @@
 // goalie figures, nets, puck, effects, and the game-time HUD. Ported from the web build's renderer.
 #include "game.h"
 #include "sk_int.h"
+#include "json.h"
+#include "gui.h"
 extern bool g_view3d; Pt sk3Proj(double x, double y, double z); double sk3Scale(double x, double y, double z); void skDraw3D();
 
 // screen y just over a player's head (labels, perk pop-ups, pass buttons)
@@ -539,6 +541,29 @@ bool skFoRings(double &x, double &y, double &R, double &Rt, double &hb, double &
   double pr = skFoEase(F, (F.t - F.show) / F.close), win = skFoWindow(me);
   x = F.x; y = F.y; R = 7.5; Rt = 2.3; hb = std::max(.28, win * (R - Rt) / F.close); rg = Rt + (R - Rt) * (1 - pr); return true;
 }
+// what's over the players for the Godot app's HUD (hud.gd): where on the screen (0..1 across and down the game's
+// picture) the names go - you, the man with the puck - the perks' pop-ups, the pass buttons and calls for it, the
+// check meter, an arrow to you when you're off the picture, the bench door's tag
+static void hudTags(J &o, const Layout &lay) {
+  Puck &P = SK->puck; auto N = [](Pt q) { J a = J::arr(); a.push(q.x / W); a.push(q.y / H); return a; };
+  J &tg = o["tags"]; tg = J::arr();
+  auto tag = [&](Skater *p, const std::string &txt, const char *c) { Pt s = skW2S(lay, p->x, p->y); J e = J::obj(); e["p"] = N({s.x, headY(lay, p->x, p->y)}); e["t"] = txt; e["c"] = c; tg.push(e); };
+  if (P.owner && P.owner != SK->user) tag(P.owner, (P.owner->star ? "\u2605 " : "") + P.owner->nm, P.owner->team == 0 ? "#93c5fd" : "#fca5a5");
+  if (onTeam(0, SK->user) && !SK->uBench) tag(SK->user, "YOU", "#ffd54a");
+  J &pl = o["pkl"]; pl = J::arr();
+  auto pk = [&](double ox, double oy, const PkLabel &L, bool high) { if (!(L.t > 0)) return; Pt s = skW2S(lay, ox, oy); J e = J::obj(); e["p"] = N({s.x, headY(lay, ox, oy)});
+    e["n"] = L.n; e["c"] = colHex(L.c); e["pc"] = PERKS[L.id].col; e["t"] = L.t; e["hi"] = high; e["u"] = L.uid; pl.push(e); };
+  for (Skater *q : skAll()) pk(q->x, q->y, q->pkL, q == SK->user || q == P.owner);
+  for (auto &t : SK->T) if (!t.g.out) pk(t.g.x, t.g.y, t.g.pkL, false);
+  { Skater *u = SK->user; bool lOn = u && P.owner == u && (g_pad.btn & B_L) && SK->phase == PH_PLAY && !g_autoplay; J &pb = o["pb"]; pb = J::arr();
+    for (Skater *q : SK->T[0].on) { if (q == u) continue; int btn = -1; if (lOn) for (int k = 0; k < 3; k++) if (skMateFor(k) == q) btn = k;
+      bool call = q->call > 0 && P.owner == u; if (btn < 0 && !call) continue;
+      Pt s = skW2S(lay, q->x, q->y); J e = J::obj(); e["p"] = N({s.x, headY(lay, q->x, q->y)}); e["b"] = btn; e["call"] = call; e["own"] = q == P.owner; pb.push(e); } }
+  if (onTeam(0, SK->user)) { Skater *u = SK->user; Pt s = skW2S(lay, u->x, u->y);
+    if (SK->ck.dn) { J &c = o["ck"]; c["p"] = N(s); c["k"] = clamp(SK->ck.t / .82, 0, 1); c["early"] = SK->ck.t < .22; }
+    if (s.x < 0 || s.x > W || s.y < 0 || s.y > H) o["arw"] = N(s); }
+  if (skBenchOpen()) { BenchSpot B = skBench(); Pt q = skW2S(lay, B.x, B.y, 3.5); J &b = o["bt"]; b["p"] = N(q); b["on"] = q.x > 0 && q.x < W && q.y > 0 && q.y < H; }
+}
 void skDraw() {
   Layout lay = skLayout(); Puck &P = SK->puck; double cam = SK->cam, camY = SK->camY;
   ctx.fill("#161d2b"); ctx.fillRect(0, 0, W, H);
@@ -630,6 +655,8 @@ void skDraw() {
         ctx.lineCap(CAP_BUTT); });
       ctx.restore(); } }
   }
+  if (g_guiOn && g_view3d) {   // (the Godot app draws the HUD and what's over the players itself: scripts/gui/hud.gd)
+    J o = J::obj(); hudTags(o, lay); hudGui(o); g_hudJson = o.dump(); if (shk) ctx.restore(); return; }
   // the bench circle's tag (and an arrow at the screen edge when it's out of view)
   if (skBenchOpen()) { BenchSpot B = skBench(); Pt q = skW2S(lay, B.x, B.y); double th = .032 * U, k = .5 + .5 * std::sin(now() / 170);
     bool on = q.x > 0 && q.x < W && q.y > lay.top && q.y < H;

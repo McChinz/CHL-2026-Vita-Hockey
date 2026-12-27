@@ -9,6 +9,9 @@ struct J;
 
 extern bool g_guiOn;               // the Godot app is drawing the menus it knows (set as it starts)
 extern std::string g_guiJson;      // this frame's screen for it (empty: the game drew it)
+extern std::string g_hudJson;      // and in a game, its HUD (hud.cpp hudGui; empty: none this frame)
+extern std::string g_musJson;      // the music's now-playing pop-up (music.cpp; empty: none this frame)
+extern std::string g_trJson;       // the wipe between modes (ui.cpp drawTrans; empty: none this frame)
 extern void (*g_guiFront)();       // (the Godot app: what the game draws after this goes over its menus - what came
                                    // before, the 3D and any picture behind a screen, under them)
 bool guiOwns();                    // the screen on now is one the Godot app draws
