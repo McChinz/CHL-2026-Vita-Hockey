@@ -109,6 +109,7 @@ func _open(key: String, d: Dictionary, fresh: bool, keep := "") -> void:
 		if f and screen.is_ancestor_of(f): f.release_focus()
 		root.remove_child(screen); screen.queue_free()
 	_key = key; on = true; visible = true
+	var md := key.get_slice("|", 0); GuiKit.crumb = {"pro": "CHL 2026  /  BE A PRO", "ut": "CHL 2026  /  ULTIMATE FRANCHISE", "menu": "CHL 2026", "game": "CHL 2026  /  IN GAME"}.get(md, "CHL 2026")
 	screen = SCREENS[key].new(); screen.gui = self; screen.animate = fresh; root.add_child(screen); root.move_child(screen, 0)
 	screen.build(d)
 	if OS.get_environment("GUI_DBG") != "": print("GUI open ", key, " nodes ", screen.get_child_count(), " fresh ", fresh)
@@ -137,8 +138,9 @@ func _overlays(d: Dictionary) -> void:
 func _ask(m: Dictionary) -> void:
 	modal = Control.new(); modal.size = Vector2(GuiKit.W, GuiKit.H); modal.mouse_filter = Control.MOUSE_FILTER_STOP; root.add_child(modal)
 	var dim := ColorRect.new(); dim.color = Color(0.0, 0.01, 0.04, 0.72); dim.size = modal.size; dim.mouse_filter = Control.MOUSE_FILTER_IGNORE; modal.add_child(dim)
-	var w := 600.0; var h := 260.0; var p := GuiKit.panel(modal, Rect2((GuiKit.W - w) / 2, (GuiKit.H - h) / 2, w, h), Color(0.04, 0.07, 0.13, 0.96), 14)
-	GuiKit.text_at(p, String(m.get("t", "")), 32, 28, w - 64, 30, Color.WHITE, 900, true)
+	var w := 620.0; var h := 270.0; var p := GuiKit.panel(modal, Rect2((GuiKit.W - w) / 2, (GuiKit.H - h) / 2, w, h), Color(0.04, 0.055, 0.09, 0.97), 3)
+	var bar := ColorRect.new(); bar.color = GuiKit.ACC; bar.size = Vector2(w, 4); bar.mouse_filter = Control.MOUSE_FILTER_IGNORE; p.add_child(bar)
+	GuiKit.fit_at(p, String(m.get("t", "")).to_upper(), 32, 26, w - 64, 34, Color.WHITE, 900, true)
 	var s := GuiKit.text_at(p, String(m.get("s", "")), 32, 80, w - 64, 17, Color("#cbd5e1"), 600); s.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART; s.size.y = 80
 	var yes := GuiKit.button(p, Rect2(32, h - 76, (w - 80) / 2, 48), "mdl:yes", "YES", Color("#b91c1c")); var no := GuiKit.button(p, Rect2(48 + (w - 80) / 2, h - 76, (w - 80) / 2, 48), "mdl:no", "NO")
 	yes.tapped.connect(tap); no.tapped.connect(tap)
@@ -148,8 +150,8 @@ func _ask(m: Dictionary) -> void:
 func _toast(s: String) -> void:
 	if toast: toast.queue_free()
 	var f := GuiKit.font(800, 82); var w := minf(GuiKit.W - 120, f.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, 19).x + 64)
-	toast = GuiKit.panel(root, Rect2((GuiKit.W - w) / 2, -60, w, 46), Color(0.04, 0.07, 0.13, 0.95), 23)
-	(toast as Panel).add_theme_stylebox_override("panel", GuiKit.box(Color(0.04, 0.07, 0.13, 0.95), 23, Color(0.98, 0.75, 0.14, 0.7), 2))
+	toast = GuiKit.panel(root, Rect2((GuiKit.W - w) / 2, -60, w, 46), Color(0.04, 0.055, 0.09, 0.96), 3)
+	var sb := GuiKit.box(Color(0.04, 0.055, 0.09, 0.96), 3, GuiKit.GOLD, 0); sb.border_width_left = 4; (toast as Panel).add_theme_stylebox_override("panel", sb)
 	GuiKit.text_at(toast, s, 0, 10, w, 19, Color.WHITE, 800, false, HORIZONTAL_ALIGNMENT_CENTER)
 	var tw := toast.create_tween(); tw.tween_property(toast, "position:y", 18.0, 0.25).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_CUBIC)
 	tw.tween_interval(2.0); tw.tween_property(toast, "modulate:a", 0.0, 0.35); tw.tween_callback(toast.queue_free)

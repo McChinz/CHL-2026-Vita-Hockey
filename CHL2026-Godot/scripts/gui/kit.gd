@@ -1,7 +1,9 @@
-# The menus' look (gui.gd, the screens in scripts/gui/): EA NHL's - dark glass tiles over the arena, condensed
-# capitals, the club's colour as the accent, the one with focus lifting toward you with a bright edge. Sizes are for a
-# 1280 x 720 screen (gui.gd scales the lot to the real one). Roboto (assets/fonts, the SIL Open Font License) at its
-# condensed widths.
+# The menus' look (gui.gd, the screens in scripts/gui/): a modern NHL broadcast's - near-black panels with square-cut
+# corners and a hairline of light along their tops over the blurred arena, a bar across the top with where you are
+# and the title in tall condensed capitals (Anton), a legend bar across the foot with the buttons, the club's colour
+# as the accent, the tile with focus stepping toward you in a crisp white frame with light sweeping over it. Sizes
+# are for a 1280 x 720 screen (gui.gd scales the lot to the real one). Roboto (assets/fonts, the SIL Open Font
+# License) at its condensed widths for words, Anton (OFL) for titles.
 extends RefCounted
 class_name GuiKit
 
@@ -12,11 +14,19 @@ const INK := Color("#f1f5f9")
 const DIM := Color("#94a3b8")
 const FAINT := Color("#64748b")
 const GOLD := Color("#fde68a")
-const GLASS := Color(0.035, 0.06, 0.12, 0.8)
-const EDGE := Color(1, 1, 1, 0.09)
+const GLASS := Color(0.045, 0.06, 0.095, 0.88)
+const EDGE := Color(1, 1, 1, 0.07)
 const ACC := Color("#f26b5b")        # (the game's own accent)
+const RAD := 3                       # (corners: square-cut, barely rounded)
+const TOP := 112.0                   # (the bar across the top)
 
 static var _fonts := {}
+static var crumb := ""               # (where you are, over the title: the mode - gui.gd sets it for each screen)
+
+# the titles' face: Anton, tall and condensed
+static func display() -> Font:
+	if not _fonts.has("anton"): _fonts["anton"] = load("res://assets/fonts/Anton-Regular.ttf")
+	return _fonts["anton"]
 
 # Roboto at a weight (100-900), its width (75 condensed - 100), upright or italic
 static func font(wght := 800, wdth := 78, italic := false) -> Font:
@@ -29,14 +39,15 @@ static func font(wght := 800, wdth := 78, italic := false) -> Font:
 
 static func label(text: String, size: int, col := INK, wght := 800, italic := false, align := HORIZONTAL_ALIGNMENT_LEFT) -> Label:
 	var l := Label.new(); l.text = text; l.horizontal_alignment = align; l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	l.add_theme_font_override("font", font(wght, 78, italic)); l.add_theme_font_size_override("font_size", size)
+	var big := wght >= 900 and italic and size >= 20   # (a title: Anton, upright; the rest Roboto condensed)
+	l.add_theme_font_override("font", display() if big else font(wght, 75 if wght >= 800 else 78, italic)); l.add_theme_font_size_override("font_size", size)
 	l.add_theme_color_override("font_color", col); l.mouse_filter = Control.MOUSE_FILTER_IGNORE; l.clip_text = true
 	l.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	return l
 
 # a label placed at (x, y), w wide (its height from the size); fit: smaller until it fits on one line
 static func fit_at(parent: Control, text: String, x: float, y: float, w: float, size: int, col := INK, wght := 800, italic := false, align := HORIZONTAL_ALIGNMENT_LEFT) -> Label:
-	var f := font(wght, 78, italic); var s := size
+	var f := display() if wght >= 900 and italic and size >= 20 else font(wght, 75 if wght >= 800 else 78, italic); var s := size
 	while s > 9 and f.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, s).x > w: s -= 1
 	var l := text_at(parent, text, x, y + (size - s) * 0.5, w, s, col, wght, italic, align); return l
 
@@ -49,16 +60,26 @@ static func para_at(parent: Control, text: String, x: float, y: float, w: float,
 static func text_at(parent: Control, text: String, x: float, y: float, w: float, size: int, col := INK, wght := 800, italic := false, align := HORIZONTAL_ALIGNMENT_LEFT) -> Label:
 	var l := label(text, size, col, wght, italic, align); l.position = Vector2(x, y); l.size = Vector2(w, size * 1.35); parent.add_child(l); return l
 
+# a box's style: square-cut (radius is how round it was asked for: shown much tighter - the look's corners), its
+# edge; a panel's glass gets a hairline of light along its top instead of an edge all round
 static func box(bg: Color, radius := 10, edge := EDGE, edge_w := 1) -> StyleBoxFlat:
-	var s := StyleBoxFlat.new(); s.bg_color = bg; s.set_corner_radius_all(radius); s.border_color = edge; s.set_border_width_all(edge_w)
+	var s := StyleBoxFlat.new(); s.bg_color = bg; s.set_corner_radius_all(_r(radius)); s.border_color = edge; s.set_border_width_all(edge_w)
 	s.anti_aliasing = true; return s
+
+# the look's corners for a radius asked for (pills - big radii on small things - keep a little more round)
+static func _r(radius: int) -> int: return 0 if radius <= 0 else (RAD if radius < 18 else mini(radius, 8))
+
+static func glass_box(bg := GLASS) -> StyleBoxFlat:
+	var s := StyleBoxFlat.new(); s.bg_color = bg; s.set_corner_radius_all(RAD); s.anti_aliasing = true
+	s.border_color = Color(1, 1, 1, 0.09); s.border_width_top = 1; return s
 
 static func hexc(s: String, fallback := Color("#475569")) -> Color:
 	return Color.from_string(s, fallback) if s != "" else fallback
 
 # a rounded panel (not pressable): glass by default
 static func panel(parent: Control, r: Rect2, bg := GLASS, radius := 10) -> Panel:
-	var p := Panel.new(); p.position = r.position; p.size = r.size; p.add_theme_stylebox_override("panel", box(bg, radius)); p.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var p := Panel.new(); p.position = r.position; p.size = r.size; p.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	p.add_theme_stylebox_override("panel", glass_box(bg) if bg.a > 0.3 and bg.get_luminance() < 0.25 else box(bg, radius, Color(0, 0, 0, 0), 0))
 	parent.add_child(p); return p
 
 # a tile: pressable, focusable (pad and touch). Its look - the glass, the accent along its foot, the edge and lift
@@ -69,35 +90,62 @@ static func tile(parent: Control, r: Rect2, id: String, accent := ACC, enabled :
 
 # a plain button: words in a pill (BACK, DELETE ...)
 static func button(parent: Control, r: Rect2, id: String, text: String, accent := Color("#475569"), enabled := true, size := 20) -> GuiTile:
-	var t := tile(parent, r, id, accent, enabled, Color(accent.r, accent.g, accent.b, 0.28) if enabled else Color(0.2, 0.24, 0.3, 0.4))
+	var neutral := accent.s < 0.3   # (a plain grey button: the panels' dark; a coloured one: its colour, deep)
+	var bg := Color(0.1, 0.125, 0.17, 0.92) if neutral else Color(accent.r * 0.42, accent.g * 0.42, accent.b * 0.42, 0.94)
+	var t := tile(parent, r, id, accent if not neutral else Color("#cbd5e1"), enabled, bg if enabled else Color(0.12, 0.14, 0.18, 0.5))
 	t.flat_foot = true
-	text_at(t, text, 0, (r.size.y - size * 1.35) / 2, r.size.x, size, INK if enabled else FAINT, 800, false, HORIZONTAL_ALIGNMENT_CENTER)
+	fit_at(t, text.to_upper(), 10, (r.size.y - size * 1.35) / 2, r.size.x - 20, size, INK if enabled else FAINT, 800, false, HORIZONTAL_ALIGNMENT_CENTER)
 	return t
 
-# the screen's head: its title (big italic capitals), the line under it in the accent, the money at the right
+# the screen's head: a bar across the top - where you are (the mode) small over the title in tall capitals, the
+# line under it, the money at the right in its own block
 static func header(parent: Control, title: String, sub := "", money_label := "", money := "", accent := ACC) -> void:
-	text_at(parent, title, M, 26, W * 0.62, 46, INK, 900, true)
-	if sub != "": text_at(parent, sub, M + 2, 86, W * 0.66, 17, accent, 700)
+	var g := Gradient.new(); g.set_color(0, Color(0.01, 0.015, 0.03, 0.92)); g.set_color(1, Color(0.01, 0.015, 0.03, 0.0))
+	var gt := GradientTexture2D.new(); gt.gradient = g; gt.fill_from = Vector2(0, 0); gt.fill_to = Vector2(0, 1); gt.width = 4; gt.height = 64
+	var bar := TextureRect.new(); bar.texture = gt; bar.size = Vector2(W, TOP + 18); bar.stretch_mode = TextureRect.STRETCH_SCALE; bar.mouse_filter = Control.MOUSE_FILTER_IGNORE; parent.add_child(bar)
+	var x := M
+	if crumb != "" and crumb != title:
+		text_at(parent, crumb, x, 16, W * 0.5, 13, Color(0.8, 0.84, 0.9, 0.7), 800)
+	var tk := ColorRect.new(); tk.color = accent; tk.position = Vector2(x, 38); tk.size = Vector2(5, 42); tk.mouse_filter = Control.MOUSE_FILTER_IGNORE; parent.add_child(tk)
+	fit_at(parent, title.to_upper(), x + 16, 30, W * 0.6, 46, INK, 900, true)
+	if sub != "": fit_at(parent, sub, x + 18, 86, W * 0.66, 15, Color(0.86, 0.89, 0.93, 0.85), 700)
 	if money != "":
-		var w := 220.0; var p := panel(parent, Rect2(W - M - w, 32, w, 50), Color(0.02, 0.04, 0.09, 0.72), 25)
-		text_at(p, money_label, 18, 4, w - 36, 13, DIM, 700)
-		text_at(p, money, 18, 18, w - 36, 25, GOLD, 900, true, HORIZONTAL_ALIGNMENT_RIGHT)
+		var w := 230.0; var p := Panel.new(); p.position = Vector2(W - M - w, 30); p.size = Vector2(w, 54); p.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var sb := glass_box(Color(0.03, 0.04, 0.07, 0.9)); sb.border_color = Color(GOLD.r, GOLD.g, GOLD.b, 0.5); sb.border_width_top = 0; sb.border_width_left = 3; p.add_theme_stylebox_override("panel", sb); parent.add_child(p)
+		text_at(p, money_label.to_upper(), 16, 6, w - 30, 12, DIM, 800)
+		fit_at(p, money, 16, 20, w - 30, 26, GOLD, 900, true, HORIZONTAL_ALIGNMENT_RIGHT)
 
-# the prompts at the foot: [[button letter, what it does] ...] (A select, B back... - the Nintendo layout's letters)
+# the legend bar across the foot: [[button letter, what it does] ...] at its right (A select, B back... - the
+# Nintendo layout's letters)
 static func prompts(parent: Control, items: Array) -> void:
-	var x := W - M; var y := H - 40.0
+	_legend_bar(parent)
+	var x := W - M; var y := H - 35.0
 	for i in range(items.size() - 1, -1, -1):
-		var it: Array = items[i]; var tw := float(String(it[1]).length()) * 9.6 + 14
-		x -= tw; text_at(parent, it[1], x, y - 2, tw, 16, DIM, 700)
-		x -= 30; var c := GuiBadge.new(); c.letter = it[0]; c.position = Vector2(x, y); c.size = Vector2(24, 24); parent.add_child(c)
-		x -= 18
+		var it: Array = items[i]; var s := String(it[1]).to_upper(); var tw := font(800, 75).get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x + 4
+		x -= tw; text_at(parent, s, x, y + 1, tw, 14, Color(0.88, 0.91, 0.95), 800)
+		var bw := 22.0 if String(it[0]).length() == 1 else String(it[0]).length() * 10.0 + 10
+		x -= bw + 8; var c := GuiBadge.new(); c.letter = it[0]; c.position = Vector2(x, y); c.size = Vector2(22, 22); parent.add_child(c)
+		x -= 22
 
-# the dark wash over the arena behind a screen: heavier at the left and the foot, where the words sit
+static func _legend_bar(parent: Control) -> void:
+	if parent.has_node("legend"): return
+	var b := ColorRect.new(); b.name = "legend"; b.color = Color(0.01, 0.015, 0.03, 0.78); b.position = Vector2(0, H - 46); b.size = Vector2(W, 46); b.mouse_filter = Control.MOUSE_FILTER_IGNORE; parent.add_child(b)
+	var ln := ColorRect.new(); ln.color = Color(1, 1, 1, 0.07); ln.position = Vector2(0, 0); ln.size = Vector2(W, 1); ln.mouse_filter = Control.MOUSE_FILTER_IGNORE; b.add_child(ln)
+
+# the dark wash over the arena behind a screen: deep navy, heavier at the left and the foot where the words sit, two
+# faint shafts of light falling across it from the top right, the corners darker
 static func wash(parent: Control) -> void:
-	var g := Gradient.new(); g.set_color(0, Color(0.01, 0.02, 0.05, 0.86)); g.set_color(1, Color(0.01, 0.02, 0.05, 0.38))
-	var gt := GradientTexture2D.new(); gt.gradient = g; gt.fill_from = Vector2(0, 0.2); gt.fill_to = Vector2(1, 0.8); gt.width = 256; gt.height = 256
+	var g := Gradient.new(); g.set_color(0, Color(0.012, 0.018, 0.04, 0.9)); g.set_color(1, Color(0.012, 0.018, 0.04, 0.5))
+	var gt := GradientTexture2D.new(); gt.gradient = g; gt.fill_from = Vector2(0, 0.3); gt.fill_to = Vector2(1, 0.7); gt.width = 256; gt.height = 256
 	var r := TextureRect.new(); r.texture = gt; r.position = Vector2.ZERO; r.size = Vector2(W, H); r.stretch_mode = TextureRect.STRETCH_SCALE; r.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	parent.add_child(r)
+	for k in 2:
+		var sh := Polygon2D.new(); var x0 := W * (0.62 + 0.16 * k)
+		sh.polygon = PackedVector2Array([Vector2(x0, 0), Vector2(x0 + 90 + 60 * k, 0), Vector2(x0 - 260 + 60 * k, H), Vector2(x0 - 420, H)])
+		sh.vertex_colors = PackedColorArray([Color(0.75, 0.85, 1, 0.05), Color(0.75, 0.85, 1, 0.05), Color(0.75, 0.85, 1, 0.0), Color(0.75, 0.85, 1, 0.0)]); parent.add_child(sh)
+	var vg := Gradient.new(); vg.set_color(0, Color(0, 0, 0, 0)); vg.set_color(1, Color(0, 0, 0, 0.45))
+	var vt := GradientTexture2D.new(); vt.gradient = vg; vt.fill = GradientTexture2D.FILL_RADIAL; vt.fill_from = Vector2(0.5, 0.45); vt.fill_to = Vector2(1.05, 1.05); vt.width = 128; vt.height = 128
+	var v := TextureRect.new(); v.texture = vt; v.size = Vector2(W, H); v.stretch_mode = TextureRect.STRETCH_SCALE; v.mouse_filter = Control.MOUSE_FILTER_IGNORE; parent.add_child(v)
 
 # a rounded box's outline as points (for gradients drawn by hand: GuiCard, packs)
 static func rrect(r: Rect2, rad: float, seg := 5) -> PackedVector2Array:
@@ -126,13 +174,14 @@ static func intro(nodes: Array, delay := 0.03) -> void:
 
 # a team in a chip: its abbreviation in its colours (c0 the fill, c1 the letters)
 static func team_chip(parent: Control, r: Rect2, ab: String, c0: Color, c1: Color, size := 15) -> Panel:
-	var p := panel(parent, r, c0, 6); p.add_theme_stylebox_override("panel", box(c0, 6, c1.darkened(0.2), 2))
+	var p := panel(parent, r, c0, 6); var sb := box(c0, 2, c1, 0); sb.border_width_bottom = 3; p.add_theme_stylebox_override("panel", sb)
 	text_at(p, ab, 0, (r.size.y - size * 1.35) / 2, r.size.x, size, c1, 900, true, HORIZONTAL_ALIGNMENT_CENTER); return p
 
-# the prompts laid out from the left (x, y): [[letter, what it does] ...]
-static func prompts_left(parent: Control, items: Array, x := M, y := H - 40.0) -> void:
+# the prompts laid out from the left (x, y): [[letter, what it does] ...] (on the legend bar when they're at the foot)
+static func prompts_left(parent: Control, items: Array, x := M, y := H - 35.0) -> void:
+	if y >= H - 50: _legend_bar(parent)
 	for it in items:
-		var c := GuiBadge.new(); c.letter = it[0]; c.position = Vector2(x, y); c.size = Vector2(24, 24); parent.add_child(c)
-		var bw := 24.0 if String(it[0]).length() == 1 else String(it[0]).length() * 10.0 + 10
-		x += bw + 6; var tw := float(String(it[1]).length()) * 9.6 + 14
-		text_at(parent, it[1], x, y - 2, tw, 16, Color(0.9, 0.93, 0.97, 0.85), 700); x += tw + 14
+		var c := GuiBadge.new(); c.letter = it[0]; c.position = Vector2(x, y); c.size = Vector2(22, 22); parent.add_child(c)
+		var bw := 22.0 if String(it[0]).length() == 1 else String(it[0]).length() * 10.0 + 10
+		x += bw + 8; var s := String(it[1]).to_upper(); var tw := font(800, 75).get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x + 4
+		text_at(parent, s, x, y + 1, tw, 14, Color(0.88, 0.91, 0.95), 800); x += tw + 22

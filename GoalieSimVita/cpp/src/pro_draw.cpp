@@ -21,7 +21,9 @@ static void T(const std::string &t, double x, double y, double sz, const char *c
 static void TB(const std::string &t, double x, double y, double sz, const char *c, Align al = AL_LEFT) { tx(t, x, y, sz, hex(c), al, true); }
 static void TF(const std::string &t, double x, double y, double sz, double mw, const char *c, Align al = AL_LEFT) { txFit(t, x, y, sz, mw, hex(c), al); }
 static void panel(double x, double y, double w, double h, double a = .74) { glass(x, y, w, h, a * .8); }
-static void scrHead(const std::string &t, const std::string &sub) { double m = .03 * U, ty = safeTop + .045 * U; TB(t, m, ty, .055, "#fff"); if (!sub.empty()) { TXR = W * .7; T(sub, m, ty + .045 * U, .019, "#f26b5b", AL_LEFT, 700); TXR = 1e4; } }
+static void scrHead(const std::string &t, const std::string &sub) { double m = .03 * U, ty = safeTop + .045 * U;   // (the bar across the top: an accent tick, the title, the line under it - as the Godot app's)
+  gradRect(0, 0, W, safeTop + .13 * U, Col(2, 4, 8), .9, Col(2, 4, 8), 0, true); ctx.fill("#f26b5b"); ctx.fillRect(m, ty - .028 * U, 4, .056 * U);
+  TB(t, m + .02 * U, ty, .055, "#fff"); if (!sub.empty()) { TXR = W * .7; T(sub, m + .022 * U, ty + .045 * U, .019, "#dbe2ea", AL_LEFT, 700); TXR = 1e4; } }
 static void cashTag() { double m = .03 * U; T("CASH", W - m, safeTop + .028 * U, .016, "#94a3b8", AL_RIGHT, 700); TB("$" + fmtN(C.money), W - m, safeTop + .06 * U, .034, "#ffd54a", AL_RIGHT); }
 static void xpTagTop() { double m = .03 * U; T("XP", W - m - .2 * U, safeTop + .028 * U, .016, "#94a3b8", AL_RIGHT, 700); TB(fmtN(C.xp), W - m - .2 * U, safeTop + .06 * U, .034, "#ffd54a", AL_RIGHT); }
 static void dimOut(double x, double y, double w, double h) { ctx.fill(rgba(11, 16, 36, .62)); ctx.fillRect(x, y, w, h); if (!btns.empty()) btns.back().dis = true; }
@@ -968,7 +970,7 @@ static void drawHockeymon() {
   // the tabs
   { int door = 0, way = 0; for (int k = 0; k < HM_NP; k++) { door += C.hmDoor[k]; way += C.hmPend[k]; }
     std::string tl[3] = {"SHOP", door ? "AT YOUR DOOR (" + istr(door) + ")" : std::string("AT YOUR DOOR"), "COLLECTION"}; double tw = (W - 2 * m - .04 * U) / 3, th = .05 * U;
-    for (int i = 0; i < 3; i++) { double x = m + i * (tw + .02 * U); bool on = hmTab == i; if (on) { ctx.fill("#fff"); ctx.rr(x, top, tw, th, th / 2); ctx.fillPath(); } else glass(x, top, tw, th, .45);
+    for (int i = 0; i < 3; i++) { double x = m + i * (tw + .02 * U); bool on = hmTab == i; if (on) { ctx.fill("#fff"); ctx.rr(x, top, tw, th, 3); ctx.fillPath(); } else glass(x, top, tw, th, .45);
       T(tl[i], x + tw / 2, top + th / 2, .019, on ? "#0b1220" : "#cbd5e1", AL_CENTER, 800); pushBtn("hm:tab:" + istr(i), x, top, tw, th, tl[i]); }
     (void)way; }
   double y0 = top + .075 * U;

@@ -10,7 +10,7 @@ func _ready() -> void: mouse_filter = Control.MOUSE_FILTER_IGNORE
 
 func _draw() -> void:
 	var w := size.x; var h := size.y
-	var p := GuiKit.rrect(Rect2(0, 0, w, h + 12), 10); var q := PackedVector2Array(); var cols := PackedColorArray()
+	var p := GuiKit.rrect(Rect2(0, 0, w, h + 12), GuiKit.RAD); var q := PackedVector2Array(); var cols := PackedColorArray()
 	for v in p: q.append(Vector2(v.x, minf(v.y, h)))
 	for v in q: cols.append(c0.lightened(0.12).lerp(c0.darkened(0.35), v.y / h))
 	draw_polygon(q, cols)

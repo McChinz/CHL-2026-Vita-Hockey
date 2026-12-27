@@ -2787,8 +2787,9 @@ static void natStill(const HeroSpec &hs, int pose, float turn, double hx, double
   g_portrait = pr; g_natPort = false; g_refl = rf; g_buf = bf; g_lod = ld; g_kitOv = nullptr; C3 = C3s; g_gpu = gg; g_tex = gt;
 }
 void sk3HeroNat(const HeroSpec &hs, double t) {
-  const int pose = hs.goalie ? ((int)(t / 7) % 4) : (int)(t / 6) % 5; const float turn = (float)(std::sin(t * .45) * .55);
-  natStill(hs, pose, turn, RK.L / 2, RK.cy, 19, 2.6, 1.75, 3.6);   // (aimed to his right and below him: he stands at the right of the picture, over the band)
+  const int pose = hs.goalie ? ((int)(t / 7) % 2) : (int)(t / 6) % 5; const float turn = (float)(std::sin(t * .45) * .55);   // (a goalie: his stance or the butterfly, no dives)
+  if (hs.goalie) natStill(hs, pose, turn, RK.L / 2, RK.cy, 27, 3.4, 2.4, 5.2);   // (a goalie's bigger and wider: further back)
+  else natStill(hs, pose, turn, RK.L / 2, RK.cy, 19, 2.6, 1.75, 3.6);   // (aimed to his right and below him: he stands at the right of the picture, over the band)
 }
 // a still of a player for a card or a panel (the Godot app's portrait studio: scripts/gui/studio.gd): him at the
 // origin in the portrait's pose, written into out as a game's players are (the camera's way in out.camF)

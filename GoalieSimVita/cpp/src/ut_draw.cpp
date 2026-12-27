@@ -313,9 +313,10 @@ static void packAt(int t, double x, double y, double pw, int part = 0) {
   if (part == 0) packSheen(t, std::round(x), std::round(y), std::round(pw)); else if (part == 1) packSheen(t, std::round(x), std::round(y), std::round(pw), PK_TEAR + .02);
 }
 static void utHead(const std::string &t, const std::string &sub) {
-  double m = .035 * U, ty = safeTop + .05 * U;
-  ctx.baseline(BL_MIDDLE); ctx.fill("#fff"); utFitTx(t, m, ty, .055 * U, W * .55, AL_LEFT);
-  if (!sub.empty()) { ctx.fill(ACC); utFitTx(sub, m, ty + .045 * U, fsz(.02) * U, W * .6, AL_LEFT); }
+  double m = .035 * U, ty = safeTop + .05 * U;   // (the bar across the top: an accent tick, the title, the line under it - as the Godot app's)
+  gradRect(0, 0, W, safeTop + .13 * U, Col(2, 4, 8), .9, Col(2, 4, 8), 0, true); ctx.fill(ACC); ctx.fillRect(m, ty - .028 * U, 4, .056 * U);
+  ctx.baseline(BL_MIDDLE); ctx.fill("#fff"); utFitTx(t, m + .02 * U, ty, .055 * U, W * .55, AL_LEFT);
+  if (!sub.empty()) { ctx.fill("#dbe2ea"); utFitTx(sub, m + .022 * U, ty + .045 * U, fsz(.02) * U, W * .6, AL_LEFT); }
   if (UT) utCoins(W - m, ty, UT->coins);
 }
 // a toast that slides down from the top centre (clear of every screen's buttons), then fades away

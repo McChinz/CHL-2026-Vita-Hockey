@@ -79,12 +79,14 @@ void gradRect(double x, double y, double w, double h, Col a, double aa, Col b, d
   else { ctx.rawTri3(x0, y0, c0, x1, y0, c1, x1, y1, c1); ctx.rawTri3(x0, y0, c0, x1, y1, c1, x0, y1, c0); }
 }
 double pulseK() { return .5 + .5 * std::sin(now() / 1000 * 2.6); }
-static double gR(double w, double h) { return std::min(.02 * U, std::min(w, h) * .3); }
+// the menus' look: a modern NHL broadcast's (as the Godot app's, scripts/gui/kit.gd) - near-black panels with square-cut
+// corners and a hairline of light along their tops, the one with focus in a crisp white frame
+static double gR(double w, double h) { return std::min(3.0, std::min(w, h) * .3); }
 void glass(double x, double y, double w, double h, double dark) {
   if (w <= 1 || h <= 1) return; double r = gR(w, h);
-  ctx.fill(rgba(9, 13, 30, (float)std::min(.97, dark))); ctx.rr(x, y, w, h, r); ctx.fillPath();
-  ctx.fill(rgba(255, 255, 255, .035)); ctx.rr(x, y, w, h, r); ctx.fillPath();
-  ctx.stroke(rgba(255, 255, 255, h < .06 * U ? .05f : .1f)); ctx.lineWidth(1); ctx.rr(x + .5, y + .5, w - 1, h - 1, r); ctx.strokePath();
+  ctx.fill(rgba(8, 11, 19, (float)std::min(.97, dark + .08))); ctx.rr(x, y, w, h, r); ctx.fillPath();
+  gradRect(x, y, w, std::min(h, .12 * U), Col(255, 255, 255), .04, Col(255, 255, 255), 0, true);
+  ctx.fill(rgba(255, 255, 255, .1f)); ctx.fillRect(x + r, y, w - 2 * r, 1);
 }
 void glassTop(double x, double y, double w, double h, Col c, double dark) {
   glass(x, y, w, h, dark);
@@ -92,11 +94,12 @@ void glassTop(double x, double y, double w, double h, Col c, double dark) {
 }
 void glassHi(double x, double y, double w, double h, double a) {
   if (a <= .01) return; double r = gR(w, h), pl = pulseK();
-  ctx.fill(rgba(255, 255, 255, (float)(.07 * a))); ctx.rr(x, y, w, h, r); ctx.fillPath();
-  ctx.stroke(rgba(255, 255, 255, (float)((.45 + .3 * pl) * a))); ctx.lineWidth(2); ctx.rr(x + 1, y + 1, w - 2, h - 2, r); ctx.strokePath();
+  ctx.fill(rgba(255, 255, 255, (float)(.06 * a))); ctx.rr(x, y, w, h, r); ctx.fillPath();
+  for (int k = 1; k <= 2; k++) { ctx.stroke(rgba(255, 255, 255, (float)(.07 * a / k))); ctx.lineWidth(2); ctx.rr(x - k * 2.5, y - k * 2.5, w + k * 5, h + k * 5, r + k * 2); ctx.strokePath(); }
+  ctx.stroke(rgba(255, 255, 255, (float)((.85 + .15 * pl) * a))); ctx.lineWidth(3); ctx.rr(x + 1.5, y + 1.5, w - 3, h - 3, r); ctx.strokePath();
 }
-void accentBar(double x, double y, double h, Col c) { ctx.fill(c); if (h > .12 * U) ctx.rr(x + 5, y + .02 * U, 3, h - .04 * U, 1.5); else ctx.rr(x + 5, y + h * .2, 3, h * .6, 1.5); ctx.fillPath(); }
-void topLine(double x, double y, double w, Col c) { double r = std::min(.02 * U, w * .3); ctx.fill(c); ctx.rr(x + r, y + 1, w - 2 * r, 3, 1.5); ctx.fillPath(); }
+void accentBar(double x, double y, double h, Col c) { ctx.fill(c); ctx.fillRect(x, y, 4, h); }
+void topLine(double x, double y, double w, Col c) { ctx.fill(c); ctx.fillRect(x, y, w, 3); }
 void menuBG() {
   cached(Key("mbg2") << W << H, [] {
     Grad g = gLin(0, 0, 0, H); g.add(0, hex("#050816")); g.add(.55f, hex("#0a1230")); g.add(1, hex("#03050d"));
@@ -235,13 +238,17 @@ void hero3D(double x, double y, double w, double h, const HeroSpec &s, bool stag
 }
 void footHints(const std::vector<std::pair<std::string, std::string>> &h) {
   double fh = .055 * U, fy = H - fh / 2 - 4, hx = .05 * U;
-  for (auto &x : h) { double bh = .034 * U, bw; bool circ = x.first.size() == 1;
-    ctx.stroke(rgba(226, 232, 240, .85)); ctx.lineWidth(1.5);
-    if (circ) { bw = bh; ctx.rr(hx, fy - bh / 2, bw, bh, bh / 2); ctx.strokePath(); }
-    else { ctx.font(.019 * U); bw = ctx.measure(x.first) + .022 * U; ctx.rr(hx, fy - bh / 2, bw, bh, bh * .3); ctx.strokePath(); }
-    ctx.fill("#e2e8f0"); ctx.font(circ ? .021 * U : .019 * U); ctx.textMid(); ctx.fillText(x.first, hx + bw / 2, fy + 1);
-    ctx.textMid(AL_LEFT); ctx.font(.0222 * U); ctx.fill("#cbd5e1"); ctx.fillText(x.second, hx + bw + .012 * U, fy + 1); double tw = ctx.measure(x.second);
-    if (x.first == "O" && x.second == "BACK") pushBtn("padO", hx - 4, fy - fh / 2, bw + .02 * U + tw, fh, "", true);   // touch: the hint is a button
+  ctx.fill(rgba(2, 4, 8, .78)); ctx.fillRect(0, H - fh - 8, W, fh + 8); ctx.fill(rgba(255, 255, 255, .07)); ctx.fillRect(0, H - fh - 8, W, 1);   // (the legend bar across the foot)
+  for (auto &x0 : h) { double bh = .034 * U, bw; std::pair<std::string, std::string> x = x0; Col bc(226, 232, 240); const char *fc = "#0b1220";
+    if (g_guiOn) {   // (the Godot app: the Retroid's buttons, in the Godot menus' colours - A red, B amber, X blue, Y green)
+      static const char *PS[4] = {"X", "O", "SQUARE", "TRIANGLE"}, *NI[4] = {"A", "B", "X", "Y"}; static const char *NC[4] = {"#ef4444", "#f59e0b", "#3b82f6", "#22c55e"};
+      for (int k = 0; k < 4; k++) if (x.first == PS[k]) { x.first = NI[k]; bc = hex(NC[k]); fc = "#ffffff"; break; } }
+    bool circ = x.first.size() == 1;
+    if (circ) { bw = bh; ctx.fill(bc); ctx.disc(hx + bw / 2, fy, bh / 2); }
+    else { ctx.font(.019 * U); bw = ctx.measure(x.first) + .022 * U; ctx.fill(bc); ctx.rr(hx, fy - bh / 2, bw, bh, 3); ctx.fillPath(); }
+    ctx.fill(fc); ctx.font(circ ? .021 * U : .019 * U); ctx.textMid(); ctx.fillText(x.first, hx + bw / 2, fy + 1);
+    ctx.textMid(AL_LEFT); ctx.font(.0222 * U); ctx.fill("#e2e8f0"); std::string lb = upper(x.second); ctx.fillText(lb, hx + bw + .012 * U, fy + 1); double tw = ctx.measure(lb);
+    if (x0.first == "O" && x.second == "BACK") pushBtn("padO", hx - 4, fy - fh / 2, bw + .02 * U + tw, fh, "", true);   // touch: the hint is a button
     hx += bw + .024 * U + tw + .035 * U; }
 }
 void menuItem(const std::string &id, const std::string &label, double x, double y, double w, double h, bool big, bool on) {
@@ -253,10 +260,11 @@ void menuItem(const std::string &id, const std::string &label, double x, double 
   pushBtn(id, x, y, w, h, label);
 }
 void ui(const std::string &id, double x, double y, double w, double h, const std::string &label, Col col, bool on, double fs) {
-  double r = std::min(h * .22, 8.0); bool neutral = col == hex("#334155") || col == hex("#475569");
-  ctx.fill(on ? rgba(255, 255, 255, .07) : rgba(255, 255, 255, .025)); ctx.rr(x, y, w, h, r); ctx.fillPath();
-  if (on && !neutral) { ctx.alpha(.3); ctx.fill(col); ctx.rr(x, y, w, h, r); ctx.fillPath(); ctx.alpha(1); ctx.fill(col); ctx.fillRect(x + 2, y + h * .22, 3, h * .56); }
-  ctx.stroke(rgba(255, 255, 255, on ? .16 : .06)); ctx.lineWidth(1); ctx.rr(x + .5, y + .5, w - 1, h - 1, r); ctx.strokePath();
+  double r = std::min(h * .22, 3.0); bool neutral = col == hex("#334155") || col == hex("#475569");   // (square-cut: the colour deep in it, a bar of it along its foot)
+  if (on && !neutral) { ctx.fill(rgba((int)(col.r * .42), (int)(col.g * .42), (int)(col.b * .42), .94f)); ctx.rr(x, y, w, h, r); ctx.fillPath(); }
+  else { ctx.fill(on ? rgba(26, 32, 44, .92) : rgba(26, 32, 44, .45)); ctx.rr(x, y, w, h, r); ctx.fillPath(); }
+  gradRect(x, y, w, h * .55, Col(255, 255, 255), on ? .05 : .02, Col(255, 255, 255), 0, true); ctx.fill(rgba(255, 255, 255, on ? .12f : .05f)); ctx.fillRect(x + r, y, w - 2 * r, 1);
+  if (on && !neutral) { ctx.fill(col); ctx.fillRect(x, y + h - 3, w, 3); }
   ctx.fill(on ? "#fff" : "#64748b"); ctx.textMid();
   double px = std::min((fs ? fs : .04) * U, h * .62), mw = w - std::max(12.0, h * .4); ctx.font(px); double tw = ctx.measure(label); if (tw > mw) ctx.font(px * mw / tw);
   ctx.fillText(label, x + w / 2, y + h / 2 + 1);
@@ -777,7 +785,7 @@ void afterGame(bool won, bool quit) {
 // its hero, in 3D on the ice behind it), Quick Play, the settings, the name keyboard, a game's result
 bool menuGuiOwns() {
   if (screen == "modes" || screen == "name" || screen == "result" || screen == "soon") return true;
-  if (screen == "settings") return !(mode == "pro" && proInPhone());
+  if (screen == "settings") return true;   // (Be a Pro's phone app too: the same screen, back to the phone)
   return mode == "quick" && screen == "main";
 }
 std::string menuGuiKey() { return "menu|" + (screen == "main" ? std::string("quick") : screen); }
@@ -827,6 +835,6 @@ void menuGui(J &o) {
     multi("RULES", "Offsides, icing and penalties: here or in Be a Pro / Ultimate Franchise settings - never mid-game.", {{"set:rOff", "OFFSIDES"}, {"set:rIce", "ICING"}, {"set:rPen", "PENALTIES"}}, {settings.rOff, settings.rIce, settings.rPen});
     multi("DISPLAY", settings.fpsUnlock ? FPS_HI " FPS: unlocked, runs as fast as it can (up to " FPS_HI "). Show FPS: timings in the corner." : FPS_HI " FPS off: a steady " FPS_LO " FPS cap. Show FPS: timings in the corner. Textures off: plain shading.",
       {{"set:fps", FPS_HI " FPS"}, {"set:showFps", "SHOW FPS"}, {"set:tex", "TEXTURES"}}, {settings.fpsUnlock, g_showFps, g_texOn});
-    o["back"] = "nav:modes";
+    o["back"] = mode == "pro" && proInPhone() ? "ph:close" : "nav:modes";
   }
 }
