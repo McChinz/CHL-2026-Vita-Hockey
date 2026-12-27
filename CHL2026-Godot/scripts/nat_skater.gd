@@ -175,6 +175,17 @@ static func hand_mesh() -> ArrayMesh:
 	g.ell(t0, Vector3(0.024, 0.016, 0.016), 3, 6, W); g.tube(t0, t1, 0.014, 0.0115, 6, W); g.ell(t1, Vector3(0.0115, 0.0115, 0.0115), 2, 6, W); g.tube(t1, t2, 0.011, 0.009, 6, W); g.ell(t2, Vector3(0.009, 0.009, 0.009), 2, 6, W)
 	_hand = g.mesh(); return _hand
 
+# his build, from his weight for his height and his own frame (kit_native.gdshader build: how far the body is filled
+# out, metres along its surface - the torso, the shoulder pads, the arms, the legs): a heavy man thicker through the
+# middle and the thighs, a broad one squarer and wider at the shoulders, a light one lean all over
+var _bkey := Vector3(-1, -1, -1)
+func _build(wt: float, bld: float, k: float) -> void:
+	var key := Vector3(wt, bld, k)
+	if key == _bkey: return
+	_bkey = key
+	var ht := 72.6 * (1.0 + (k - 1.0) / 1.4); var heavy := clampf((wt - (192.0 + (ht - 72.6) * 6.5)) / 22.0, -1.2, 1.4); var broad := (bld - 0.5) * 2.0
+	setp(_mats["body"], "build", Vector4(0.006 + heavy * 0.04, broad * 0.045 + heavy * 0.012, heavy * 0.022 + broad * 0.016, heavy * 0.034 + broad * 0.01))
+
 # ---------------------------------------------------------------- his face
 # The pack's sculpted head (make_heads.py; export_godot.py head_glb) as the game's own headHQ draws it, his own: the
 # blend shapes his dials and expression (the game's weights), his eyes opened to their shape, his skin's tone, his
@@ -363,21 +374,26 @@ func apply(a: PackedFloat32Array, o: int) -> void:
 		for gl in _glove: (gl as Node3D).visible = not offi
 		for h in _hands: (h as Node3D).visible = offi
 		_marks = PackedFloat32Array(); _crest = null
+	# his size: the game poses him to his own height (s, the game's 1.6 a man of 6'0" and a half): his body, gloves,
+	# skates and head drawn to it; and his build (how heavy for his height, how broad): the body filled out to it
+	var k := clampf(a[o + 217] / 1.6, 0.85, 1.15)
+	if a.size() >= o + 394: _build(a[o + 392], a[o + 393], k)
 	var glob := []
-	for b in 12: glob.append(gfr(a, o + b * 12))
+	for b in 12: var gt := gfr(a, o + b * 12); gt.basis = gt.basis * k; glob.append(gt)
 	for b in 12:
 		var t: Transform3D = glob[b]; var p: int = _par[b]
 		if p >= 0: t = (glob[BONES.find(_skel.get_bone_name(p))] as Transform3D).affine_inverse() * t
 		_skel.set_bone_pose_position(_bi[b], t.origin); _skel.set_bone_pose_rotation(_bi[b], t.basis.get_rotation_quaternion())
-	for k in 2:
-		var h := gfr(a, o + 144 + k * 12)
-		if a[o + 168 + k] > 0.5: h.basis.y = -h.basis.y
-		(_glove[k] as Node3D).transform = h
-		if kind == 2 or kind == 4: (_hands[k] as Node3D).transform = h
-		var f := gfr(a, o + 170 + k * 12)
-		if k == 1: f.basis.y = -f.basis.y
-		(_skate[k] as Node3D).transform = f
-	var hf := gfr(a, o + 194); _head.transform = hf; _helmet.transform = hf
+		if p < 0: _skel.set_bone_pose_scale(_bi[b], Vector3.ONE * k)
+	for j in 2:
+		var h := gfr(a, o + 144 + j * 12)
+		if a[o + 168 + j] > 0.5: h.basis.y = -h.basis.y
+		h.basis = h.basis * k; (_glove[j] as Node3D).transform = h
+		if kind == 2 or kind == 4: (_hands[j] as Node3D).transform = h
+		var f := gfr(a, o + 170 + j * 12)
+		if j == 1: f.basis.y = -f.basis.y
+		f.basis = f.basis * k; (_skate[j] as Node3D).transform = f
+	var hf := gfr(a, o + 194); hf.basis = hf.basis * (1.0 + (k - 1.0) * 0.4); _head.transform = hf; _helmet.transform = hf   # (heads differ less than heights do)
 	var top := v3(a, o + 206); var blade := v3(a, o + 209); var sd := v3(a, o + 212); var side := a[o + 215]; var ba := a[o + 216]; var s := a[o + 217]
 	# the stick, as the game builds it: the shaft from the knob to the heel, the knob's tape, the blade and its taped toe
 	var a0 := top - sd * (0.07 * s); var L := (blade - a0).length(); var ax := (blade - a0) / maxf(L, 1e-4)

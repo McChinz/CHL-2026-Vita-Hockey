@@ -1559,6 +1559,7 @@ static void drawSkater3_(Skater *p) {
   // (NHL stance: about 30 degrees forward gliding, nearly 50 in full stride)
   double lean = .55 + .3 * m + (p->dash > 0 ? .1 : 0); if (p->wind > 0 || p->fakeA > 0) lean = .3 + (p->wk ? -.06 : .1) * p->wind; lean += (.08 - lean) * cel;
   if (fa > 0) lean = .3 + .32 * fa;   // (leaning into the shot, weight onto the front foot)
+  if (g_natSk && !g_portrait) lean += ((skHash(p->nm + "#lean") % 1000) / 1000.0 - .5) * .14 * (upright ? .3 : 1.0);   // (his own stance: some skate low and bent over, some up tall)
   // standing at ease for the camera (Be a Pro's player screen): up straight, one hand on the knob of his stick (planted
   // out in front of him), the other at his side; his weight goes slowly from one skate to the other, he breathes, looks round
   const bool idle = g_portrait && g_idleT >= 0; const double iT = idle ? g_idleT : 0;
@@ -1574,7 +1575,11 @@ static void drawSkater3_(Skater *p) {
   else if (p->stun > 0) base = roll(base, (p->team ? 1 : -1) * .45);
   // a left shot carries the stick on his left. (Every camera here draws the world mirrored - its right is up x forward - so
   // a skater's local +y shows as HIS RIGHT on screen, as the goalie's frame and the backhand rule in sk_core both have it)
-  double s = SCL; bool lh = p->sh != 'R'; double side = lh ? -1 : 1;
+  // his size: drawn to his own height (the roster's: 5'7" to 6'7"), the game's own scale at 6'0" and a half - in the Godot
+  // app, where his whole body, gear and head are drawn to it (nat_skater.gd); the blade stays where the game has the puck
+  double s = SCL; bool lh = p->sh != 'R'; double side = lh ? -1 : 1; const double sb = SCL;
+  float wtN = 195, bldN = .5;
+  if (g_natSk) { const Size Z = skSize(p->src); s = SCL * clamp(1 + (Z.ht / 72.6 - 1) * 1.4, .88, 1.12); /* (a little more than life: a 6'5" man looks it on a broadcast) */ wtN = (float)Z.wt; bldN = (float)((skHash(p->nm + "#build") % 1000) / 1000.0); g_natSk->wt = wtN; g_natSk->bld = bldN; }
   double hipZ = (1.84 - .14 * m - (p->dash > 0 ? .06 : 0)) * s, hipX = -.12 * s * (1 + m);   // (knees bent till they're over his toes)
   const double hipY = idle ? .13 * s * wS : 0;   // (his hips go over the skate he's standing on)
   if (idle) { hipZ = 2.17 * s; hipX = -.02 * s; }
@@ -1636,20 +1641,20 @@ static void drawSkater3_(Skater *p) {
   // a real grip: a LEFT shot (blade on his left) has his RIGHT hand on the knob and his left hand down the shaft (NHL: the
   // top hand at the knob in front of his belly, the bottom hand a forearm or more below it, about half way down)
   V3 top = tor.ap({.42 * s, -side * .1 * s, .52 * s}), hand = tor.ap({.6 * s, side * .2 * s, .3 * s});
-  V3 blade = V3{p->x, p->y, 0} + fwd * ((2.3 + poke * 1.4) * s) + lat * (.85 * s); blade.z = .1;
+  V3 blade = V3{p->x, p->y, 0} + fwd * ((2.3 + poke * 1.4) * sb) + lat * (.85 * sb); blade.z = .1;
   if (idle) {   // (the stick planted on the ice straight out in front; the knob in his top hand, at his belt)
-    blade = V3{p->x, p->y, 0} + fwd * (2.75 * s); blade.z = .1;   // (straight out in front of him)
+    blade = V3{p->x, p->y, 0} + fwd * (2.75 * sb); blade.z = .1;   // (straight out in front of him)
     const V3 ht = base.ap({.62 * s, -side * .26 * s + hipY * .7, hipZ + .4 * s}); top = blade + norm(ht - blade) * (3.3 * s); }   // (the knob in front of his top hand's hip: no reaching across)
   // the wind-up: a WRIST shot pulls the puck back along the ice beside his back foot, blade cupped over it; a SLAP shot
   // is a big backswing - the blade up past his shoulder; a BACKHAND draws it across to the other side
   bool bhd = p->shK == 2 && fu >= 0; double bs = bhd ? -1 : 1;
   if (wind > 0) {
-    if (p->wk == 0 && fk <= 0) { double w = clamp(wind / .3, 0, 1); blade = V3{p->x, p->y, 0} + fwd * ((1.6 - 2.3 * w) * s) + lat * ((1.0 + .55 * w) * s); blade.z = .1 + .25 * w * s; }
+    if (p->wk == 0 && fk <= 0) { double w = clamp(wind / .3, 0, 1); blade = V3{p->x, p->y, 0} + fwd * ((1.6 - 2.3 * w) * sb) + lat * ((1.0 + .55 * w) * sb); blade.z = .1 + .25 * w * sb; }
     else { double w = wind; blade = V3{p->x, p->y, 0} + fwd * ((-.4 - 1.3 * w) * s) + lat * ((1.3 + .5 * w) * s); blade.z = (.2 + 3.1 * w) * s; } }
   // the follow-through: the blade sweeps through where the puck was and finishes out in front, pointing where it went -
   // a wrist shot finishes about waist high, a slap shot up past his shoulders, a backhand high on his other side
   if (fa > 0 && wind <= 0) { double up = p->shK == 1 ? 3.3 : p->shK == 2 ? 2.6 : 2.0;
-    blade = V3{p->x, p->y, 0} + fwd * ((2.3 + .9 * fa) * s) + lat * (bs * (.85 - .65 * fa) * s); blade.z = .1 + up * fa * s; }
+    blade = V3{p->x, p->y, 0} + fwd * ((2.3 + .9 * fa) * sb) + lat * (bs * (.85 - .65 * fa) * sb); blade.z = .1 + up * fa * sb; }
   if (p->swOn && wind <= 0) { blade = V3{p->bx, p->by, .1}; }   // a poke-check sweep: the blade where the right stick puts it
   if (p->block > 0 || (p->stun > 0 && p->kd)) blade = hand + fwd * 2 + V3{0, 0, -1};
   if (!idle && wind <= 0 && fa <= 0 && cel <= 0 && !p->swOn && p->block <= 0 && !(p->stun > 0 && p->kd)) {   // skating: the stick its real length (about 56"), the knob in his top hand by his hip
@@ -2088,7 +2093,7 @@ static void natHead(NatSk &n, const Sk3Pose &P, double s, double turn) {
 static double natLook(const M3 &tor, V3 at) { V3 d = at - tor.O; d.z = 0; const double l = hyp3(d); if (l < .1) return 0;
   d = d * (1 / l); return clamp(std::atan2(dot(d, tor.Y), dot(d, tor.X)), -1.1, 1.1); }
 static void natBench() {
-  const double now = plat_now_ms() / 1000, yb = RK.Wd, s = SCL; const Puck &Pk = SK->puck; const V3 puck{(float)Pk.x, (float)Pk.y, 1};
+  const double now = plat_now_ms() / 1000, yb = RK.Wd; const Puck &Pk = SK->puck; const V3 puck{(float)Pk.x, (float)Pk.y, 1};
   for (int ti = 0; ti < 2; ti++) {
     Team &T = SK->T[ti]; double x0 = RK.L / 2 + (ti == 0 ? -40 : 10), len = 30;
     static const bool all = getenv("CHL_BENCHALL") != nullptr;   // (tests: both benches always, for a camera of the test's own)
@@ -2096,14 +2101,16 @@ static void natBench() {
       Pt a = sk3Proj(x0, yb + 3, 3), b = sk3Proj(x0 + len, yb + 3, 3); if (std::max(a.x, b.x) < -40 || std::min(a.x, b.x) > W + 40 || std::max(a.y, b.y) < -60 || std::min(a.y, b.y) > H + 60) continue; }
     int n = std::min(9, (int)T.bench.size()); const bool cheer = SK->phase == PH_GOAL && SK->cel.team == ti;
     for (int k = 0; k < n; k++) { const Src *q = T.bench[(size_t)k]; if (!q) continue;
+      const Size Z = skSize(q); const double s = SCL * clamp(1 + (Z.ht / 72.6 - 1) * 1.4, .88, 1.12);   // (his own size)
       const double ph = k * 1.93 + ti * .7, px = x0 + 2.2 + k * ((len - 4.4) / std::max(1, n - 1)), py = yb + 3.6;
       const double bob = cheer ? std::fabs(std::sin(now * 7 + ph)) * .45 * s : 0, sway = std::sin(now * .9 + ph) * .12, lean = cheer ? .05 : .22 + std::sin(now * .35 + ph * 2) * .08;
       Kit K = kitOf(ti); K.skin = skinOf(q->nm);
       NatSk &nk = *natPerson(K, ti, (int)(skHash(q->nm) % 98) + 1, q->nm, 1);
+      nk.wt = (float)Z.wt; nk.bld = (float)((skHash(q->nm + "#build") % 1000) / 1000.0);   // (his own build)
       const M3 base = frameAt(px, py, 0, -PI / 2 + sway * .4);
       Sk3Pose P; V3 Kn[2], An[2], gr[2]; double hipZ;
       if (!cheer) {   // sitting: thighs out toward the boards, shins down, gloves on his knees
-        hipZ = 1.34 * s;
+        hipZ = 1.34 * SCL;   // (on the bench, whatever his size)
         for (int j = 0; j < 2; j++) { const double sy = j == 0 ? 1 : -1; Kn[j] = base.ap({.95 * s, sy * .3 * s, hipZ - .06 * s}); An[j] = base.ap({1.0 * s, sy * .32 * s, .3 * s});
           gr[j] = base.ap({.78 * s, sy * .27 * s, hipZ + .14 * s + std::sin(now * 1.7 + ph + j) * .02 * s}); } }
       else {   // up on his feet for the goal, gloves in the air

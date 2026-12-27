@@ -169,6 +169,11 @@ installs over the last. No data pack: the models are inside the APK.
     them roomy and straight, fuller sleeves and elbow pads, bigger breezers; the cloth folds - long soft folds from the
     chest to the hem, bunched round his middle, crumpled a little everywhere, the breezers' broad creases
     (`kit_light.gdshaderinc folds`).
+- **Every player his own build**: drawn to his own height from the roster (5'7" to 6'7", a little exaggerated so it
+  shows on a broadcast: the game poses him to it, `sk_draw3d.cpp drawSkater3_` - his blade stays on the puck), his
+  body filled out by his weight for that height and his own frame - heavy through the middle and the thighs, broad and
+  square at the shoulder pads, or lean all over (`kit_native.gdshader build`, `nat_skater.gd _build`); his head a
+  little less different than his height; his own stance, some low and bent over, some up tall.
 - Colours: the game's own (Godot's Compatibility renderer works in the screen's colours, as the game's GL always did),
   so the picture matches the C++ app.
 - `tests/arena_test.tscn` draws the arena on its own from any camera (see the script for its options); with

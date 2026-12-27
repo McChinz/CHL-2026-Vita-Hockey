@@ -271,7 +271,7 @@ static PackedFloat32Array natFloats(const NatWorld &W) {
     for (const uint8_t *c : {n.numC, n.numO, n.numSh, n.lace}) for (int k = 0; k < 3; k++) *q++ = c[k];
     q[0] = (float)n.kind; q += 1;   // (who he is: on the ice, the bench, an official)
     memcpy(q, n.fw, sizeof n.fw); q += 31; memcpy(q, n.eyeS, sizeof n.eyeS); q += 6;   // (his face: the head's offsets, his eyes)
-    q[0] = (float)(n.face + 16 * n.brow + 256 * n.eyeC + 4096 * n.hair); q[1] = (float)(n.hairC[0] + 256 * n.hairC[1] + 65536 * n.hairC[2]); q[2] = q[3] = 0;
+    q[0] = (float)(n.face + 16 * n.brow + 256 * n.eyeC + 4096 * n.hair); q[1] = (float)(n.hairC[0] + 256 * n.hairC[1] + 65536 * n.hairC[2]); q[2] = n.wt; q[3] = n.bld;   // (and his build)
     o += SKF; }
   for (const NatGk &n : W.gk) { float *q = o;
     memcpy(q, n.v, sizeof n.v); q += 144; memcpy(q, n.gm, 48); q += 12; memcpy(q, n.bm, 48); q += 12; memcpy(q, n.hm, 48); q += 12; q[0] = n.low; q[1] = n.s; q += 2;

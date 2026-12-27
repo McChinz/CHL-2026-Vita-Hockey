@@ -28,6 +28,7 @@ uniform float gloss = 0.1;
 uniform float mirror = 0.0;        // (the next pass: his reflection, upside down under the polished ice)
 uniform int kind = 0;              // 0 a skater's body, 1 gloves, 2 a helmet, 3 skates, 4 skin, 5 a stick, 6 a goalie's body, 7 his gear, 8 his mask
 uniform float rest_uv = 0.0;       // the mesh carries its bind pose (UV, UV2.y; UV2.x: slot + .05 + .85 ao): his sweater's marks (kit_jersey)
+uniform vec4 build = vec4(0.0);    // his build (nat_skater.gd _build): how far his torso, shoulder pads, arms and legs are filled out (metres)
 
 varying vec3 wn;
 varying vec3 vw;
@@ -40,6 +41,17 @@ varying float vglow;
 varying vec3 vrest;
 
 void vertex() {
+	if (rest_uv > 0.5 && kind == 0 && dot(build, build) > 0.0) {   // (his build: the body filled out along its surface, by where on him it is)
+		vec3 r = vec3(UV, UV2.y); float ax = abs(r.x);
+		float arm = smoothstep(0.25, 0.35, ax) * smoothstep(0.98, 1.1, r.y);
+		float leg = 1.0 - smoothstep(0.84, 0.97, r.y);
+		float torso = (1.0 - arm) * (1.0 - leg);
+		float sh = smoothstep(1.3, 1.46, r.y) * smoothstep(0.1, 0.2, ax) * (1.0 - smoothstep(0.42, 0.52, ax));
+		float neck = smoothstep(1.48, 1.58, r.y) * (1.0 - smoothstep(0.08, 0.16, ax));   // (not the collar: his head stays put)
+		float thighs = leg * smoothstep(0.55, 0.7, r.y);   // (the breezers fill out most; the socks less)
+		float d = (torso * build.x + sh * build.y + arm * build.z + leg * build.w * (0.55 + 0.45 * thighs)) * (1.0 - neck);
+		VERTEX += normalize(NORMAL) * d;
+	}
 	vec3 w = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	wn = mat3(MODEL_MATRIX) * NORMAL;
 	vm = VERTEX;
