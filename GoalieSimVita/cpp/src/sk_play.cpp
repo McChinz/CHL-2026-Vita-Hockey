@@ -129,20 +129,27 @@ void skGoalieReact(Goalie &g, double px, double py, double pvx, double pvy, doub
   // (.53: the goalie leans his whole body into a save now - hips, spine, chest - and that body stops pucks, so his read
   // came down to keep scoring where it was, about 3.7 goals a night)
 #ifdef HOST_BUILD
-  static const double PSB = getenv("CHL_PSB") ? atof(getenv("CHL_PSB")) : .53;   // (tests: tuning)
+  static const double PSB = getenv("CHL_PSB") ? atof(getenv("CHL_PSB")) : .49;   // (tests: tuning)
 #else
-  const double PSB = .53;
+  const double PSB = .49;   // (.49: rebounds are rarer now - kicked to the corner, covered, sticks tied up - so a clean shot scores a little more)
 #endif
   const double PSW = .52, PLT = 72;   // (.6: his body and gear are real sizes now - 11" pads, an 8x15 blocker, a 20" trapper - and cover a real amount of net, so he reads it better)
   const double PSL = 0;   // (a weak goalie now pays mostly through his slow eyes and feet - see skGoalie - not a flat misread penalty)
   double ps = clamp(PSB + (hotK > 0 ? .24 : .18) * hotK - std::max(0.0, PLT - st) * PSL + (SK->T[g.team].score < SK->T[1 - g.team].score - 1 ? .035 * skTilt(g.team) : 0) - fat - quick - (g.broke ? .1 : 0)
     + ((st - 50) / 49) * PSW + ((gs.agi - 50) / 49) * .06 - (std::min(spd, S && S->otk ? 140.0 : 999.0) - 75) / 230 + gk + sq * .14 + (zone == 1 ? SP4[pkTg(&g, PK_STPAUL)] : 0) + (zone == 0 ? PL4[pkTg(&g, PK_PADLOCK)] : 0)
     - (S && S->flk ? FL4[S->flk] : 0) - (S && (S->tip || S->defl) ? .15 : 0) - (S && S->dk ? .04 + (S->by ? S->by->at.hand : 5) * .004 : 0)
-    - (S && S->t < .35 && P.lastPasser && now() - P.passT < 900 ? .06 : 0) - (S && S->dk && S->by ? (S->by->at.deke - 5) * .008 : 0), .2, .97);
+    - (S && S->t < .35 && P.lastPasser && now() - P.passT < 900 ? .06 : 0) - (S && S->one ? .04 : 0) - (S && S->dk && S->by ? (S->by->at.deke - 5) * .008 : 0), .2, .97);
   // distance: from out there he sees it all the way (and he's out at the top of his crease); in tight he has no time
   ps = clamp(ps + clamp(((px - g.x) * d - 22) * .007, -.1, .2), .15, .97);
+  // A SCREEN: a body between the shooter and him, close to him and right in the line of it - he loses the puck for a
+  // moment (one of theirs standing in his eyes the most; one of his own as well, a little less)
+  { double scr = 0; const double lx = g.x - px, ly = g.y - py, L = hyp(lx, ly);
+    if (L > 8) for (Skater *q : skAll()) { if (S && q == S->by) continue; const double qx = q->x - px, qy = q->y - py, al = (qx * lx + qy * ly) / L, ac = std::fabs(-qx * ly + qy * lx) / L;
+      const double toG = hyp(q->x - g.x, q->y - g.y); if (al < 3 || al > L - 2.5 || ac > 2.4 || toG > 16) continue;
+      double w = (1 - ac / 2.4) * clamp((16 - toG) / 9, 0, 1) * (q->team == g.team ? .6 : 1); scr = std::max(scr, w); }
+    if (scr > 0) { ps = clamp(ps - .16 * scr, .15, .97); g_fs.screened++; } }
   Skater *shooter = S ? S->by : nullptr; if (shooter && shooter->user) ps = std::min(.97, ps + .03);
-  if (g.cd > SK->gt) ps *= 1 - (.5 - .3 * clamp((gs.rec - 40) / 59, 0, 1)) * RS4[pkTg(&g, PK_RESET)];
+  if (g.cd > SK->gt) ps *= 1 - (.34 - .2 * clamp((gs.rec - 40) / 59, 0, 1)) * RS4[pkTg(&g, PK_RESET)];   // (still recovering from the last one: a second save is hard, not hopeless)
   int pl = pkTg(&g, PK_PADLOCK);
   bool five = S && h < .25 && centre && shooter && shooter->user && !(pl && rnd() < (pl == 1 ? .5 : pl == 2 ? .75 : 1));
   if (five) ps = std::max(.2, ps - .12);
@@ -384,7 +391,9 @@ void skHoldUpdate(double dt) {
   bool pass = false, cover = false;
   SK->hold.dec -= dt;
   if (SK->hold.dec <= 0) { SK->hold.dec = 9; Skater *best = nullptr; double bo = -1; for (Skater *p : mine) if (p->stun <= 0) { double o = open(p); if (o > bo) { bo = o; best = p; } }
-    if (best && open(best) > 11 && rnd() < .7) pass = true; else cover = true; }
+    // (an NHL goalie freezes most of what he catches; he plays it out only to a man clearly free, nobody bearing down)
+    double press = 99; for (Skater *q : SK->T[1 - t].on) press = std::min(press, hyp(q->x - g.x, q->y - g.y));
+    if (best && open(best) > 14 && press > 12 && rnd() < .45) pass = true; else cover = true; }
   if (pass && !mine.empty()) {
     Skater *to = nullptr; double bs = -1; for (Skater *p : mine) { double o = open(p); if (o > bs) { bs = o; to = p; } }
     double spd = 62, dist = hyp(to->x - P.x, to->y - P.y), tt = dist / spd, lx = to->x + to->vx * tt * .8, ly = to->y + to->vy * tt * .8, a = std::atan2(ly - P.y, lx - P.x) + (rnd() - .5) * .1;
@@ -403,6 +412,9 @@ bool skGoalieSave(Goalie &g) {
   Puck &P = SK->puck; if (g.out || P.owner || g.user) return false;
   const GS &gs = g.gs; double d = tdir(g.team), spd = hyp(P.vx, P.vy), dist = hyp(P.x - g.x, P.y - g.y);
   if (dist < 2.6 && spd < 14 && !(g.fum > SK->gt) && (P.x - g.x) * d > -.8) { skHoldAI(g); return true; }   // loose at his feet: he covers it
+  if (dist < 3.6 && spd < 20 && !(g.fum > SK->gt) && (P.x - g.x) * d > -.5 && !P.owner) {   // just out of his reach and no stick on it: he dives on it
+    bool stick = false; for (Skater *q : SK->T[1 - g.team].on) { Pt st = stickPt(q); if (hyp(st.x - P.x, st.y - P.y) < 1.8 && q->stun <= 0) stick = true; }
+    if (!stick && rnd() < .55) { skHoldAI(g); return true; } }
   if (dist > 9 || (SK->gt < g.hitT && P.vx * d >= 0)) return false;   // (just touched him: ignore it on its way out - but a puck still heading into the net hits him again)
   double n[3] = {0, 0, 1}, edge = 0; int part = skGoalieTouch(g, P.x, P.y, P.bz, PUCK_R, n, &edge);
 #ifdef HOST_BUILD
@@ -422,9 +434,10 @@ bool skGoalieSave(Goalie &g) {
     double vn = P.vx * n[0] + P.vy * n[1]; if (vn < 0) { P.vx -= 1.4 * vn * n[0]; P.vy -= 1.4 * vn * n[1]; } P.vx *= .5; P.vy *= .5; P.bvz = std::max(0.0, P.bvz) * .3;
     P.passTo = nullptr; return true; }
   // a save: the old bookkeeping (shots on goal, sound, the save pose, the recovery clock)
-  P.ice = -1; g.sv = .45; g.svSide = P.y > g.y ? 1 : -1; g.lastSv = SK->gt; sfx(S_SAVE, sndAt(g.x, g.y) * std::min(1.0, .4 + spd / 140), rand(.92, 1.08));
+  P.ice = -1; g.sv = .45; g.svSide = P.y > g.y ? 1 : -1; g.lastSv = SK->gt; g_fs.svK = 11; sfx(S_SAVE, sndAt(g.x, g.y) * std::min(1.0, .4 + spd / 140), rand(.92, 1.08));
   { double rk = clamp((gs.rec - 40) / 59, 0, 1); bool dv = g.hasAn && g.an.p == GP_DIVE; g.cd = SK->gt + (.55 - .4 * rk) * (dv ? 1.9 - .8 * rk : 1); }
   if (g.fz >= 0 && g.rid == P.id && shooter && shooter->team == 0) pushFeed(g.fz == PK_ROBBER ? "ROBBED!" : "FLASH OF LEATHER!", "#ff7a7a");
+  if (shooter) { g_fs.svD[fsBin(g_fs.lastShotD)]++; }
   if (shooter) { SK->T[shooter->team].sog++; SK->ps[shooter->team][std::min(SK->per, 4) - 1]++; if (shooter->user) { SK->me.sog++; award(2); fillStat(P.shot.kind == SH_SLAP ? "slacc" : P.shot.kind == SH_BACK ? "bha" : "sacc", .03); pushFeed(xpTag(skShotName(P) + " ON NET", 2), "#cbd5e1"); } }
   { double c0 = g.conf; g.conf = std::min(.35, g.conf + .03); g.svRun++;   // confidence: every save builds it
     if (g.team == 1 && ((c0 < .2 && g.conf >= .2) || g.svRun == 12)) pushFeed(g.form > .5 ? "THEIR GOALIE IS ON FIRE TONIGHT" : "THEIR GOALIE IS FEELING IT", "#ff7a7a");
@@ -445,7 +458,7 @@ bool skGoalieSave(Goalie &g) {
     // THE GLOVE catches: a good glove (high or low, wherever this one was) holds it - no rebound, a faceoff
     double q = sk(high ? gs.gh : gs.gl), c = clamp(.3 + .64 * q - std::max(0.0, spd - 95) / 320 - (1 - g.ast / 100) * .1 + .1 * (g.form + g.conf), .15, .98);
     if (rnd() < c || spd < 32) { if (shooter && shooter->user) pushFeed(high ? "GLOVE SAVE" : "LOW GLOVE SAVE", "#cbd5e1"); g.flashT = SK->gt; skHoldAI(g); return true; }
-    loose(3, 9, .9); P.bvz = rand(1.5, 3.5); P.wob = 1; return done("BOBBLED IT!");
+    g_fs.svK = 0; loose(3, 9, .9); P.bvz = rand(1.5, 3.5); P.wob = 1; return done("BOBBLED IT!");
   }
   if (part == GT_BLOCKER) {
     // THE BLOCKER steers it away: a good one puts it in the corner or onto a teammate's stick; a bad one leaves a
@@ -454,26 +467,26 @@ bool skGoalieSave(Goalie &g) {
     if (rnd() < .35 + .63 * q) {   // (a touch better than before: the sprawl makes the bad ones costlier)
       Skater *mate = nullptr; double md = 1e9;
       if (rnd() < .3 + .35 * q) for (Skater *m : SK->T[g.team].on) { if (m->stun > 0) continue; double fx = (m->x - g.x) * d, dd = hyp(m->x - g.x, m->y - g.y); if (fx > 4 && dd < 48 && (m->y - g.y) * blkSide > -6 && dd < md) { md = dd; mate = m; } }
-      if (mate) { Pt st2 = stickPt(mate); double dx = st2.x - P.x, dy = st2.y - P.y, dd = std::max(1.0, hyp(dx, dy)), v = clamp(dd * 1.5, 20, 40); P.vx = dx / dd * v; P.vy = dy / dd * v; P.bvz = 0;
+      if (mate) { g_fs.svK = 1; Pt st2 = stickPt(mate); double dx = st2.x - P.x, dy = st2.y - P.y, dd = std::max(1.0, hyp(dx, dy)), v = clamp(dd * 1.5, 20, 40); P.vx = dx / dd * v; P.vy = dy / dd * v; P.bvz = 0;
         P.hasShot = false; P.passTo = mate; P.lastPasser = nullptr; P.mag = 3; g.fum = SK->gt + .5; skPuckJolt(spd, .6); return true; }
       double cx = defendX(g.team) + d * rand(2, 14), cyy = RK.cy + blkSide * (RK.Wd / 2 - 2), dx = cx - P.x, dy = cyy - P.y, dd = std::max(1.0, hyp(dx, dy)), v = rand(26, 40);
-      P.vx = dx / dd * v; P.vy = dy / dd * v; P.bvz = rand(0, 2); return done(nullptr); }
+      g_fs.svK = 2; P.vx = dx / dd * v; P.vy = dy / dd * v; P.bvz = rand(0, 2); return done(nullptr); }
     if (rnd() < .14 * (1 - q)) { P.vx = -d * rand(5, 11); P.vy = (RK.cy - P.y) * rand(.5, 1.2); P.bz = 0; P.bvz = 0; P.wob = .8; return done(nullptr); }   // off the blocker and in behind him
-    loose(14, 28, .5); P.bvz = rand(0, 3); done("REBOUND!"); skSprawlCheck(g); return true;
+    g_fs.svK = 4; { const double a = (rnd() < .5 ? -1 : 1) * rand(.4, 1.05); away(a, rand(11, 22)); } P.bvz = rand(0, 3); done("REBOUND!"); skSprawlCheck(g); return true;   // (off the blocker, out wide more than back up the slot)
   }
   if (part == GT_PAD || part == GT_STICK) {
     // THE PADS (and the stick): kick it to the side with good pads, spit it out front with bad ones; a soft one off the
     // edge of a pad can keep trickling toward the line
     double q = sk(gs.pad);
-    if (spd < 34) { loose(1.5, 4, 1.2); P.bvz = 0; return done(nullptr); }
+    if (spd < 34) { g_fs.svK = 10; loose(1.5, 4, 1.2); P.bvz = 0; return done(nullptr); }
     if (edge > .72 && rnd() < .18 * (1 - q)) { P.vx *= .13; P.vy *= .2; P.bz = 0; P.bvz = 0; P.wob = .9; P.x -= n[0] / std::max(1e-6, hn) * .3; P.y -= n[1] / std::max(1e-6, hn) * .3; return done(nullptr); }   // a trickler
-    if (rnd() < .26 + .55 * q) { double sd = std::fabs(n[1]) > .2 ? sgn(n[1]) : (rnd() < .5 ? -1 : 1); P.vx = d * rand(.25, .6) * 30; P.vy = sd * rand(18, 30); P.bvz = rand(0, 1.5); return done(nullptr); }
-    loose(10, 22, .85); P.bvz = rand(0, 2); done("REBOUND!"); skSprawlCheck(g); return true;
+    if (rnd() < .4 + .5 * q) { g_fs.svK = 6; double sd = std::fabs(n[1]) > .2 ? sgn(n[1]) : (rnd() < .5 ? -1 : 1); P.vx = d * rand(0, 9); P.vy = sd * rand(24, 36); P.bvz = rand(0, 1.5); return done(nullptr); }   // (kicked away to the corner - along the goal line, not out into the slot)
+    g_fs.svK = 7; { const double a = (rnd() < .5 ? -1 : 1) * rand(.35, 1.0); away(a, rand(6, 15)); } P.bvz = rand(0, 2); done("REBOUND!"); skSprawlCheck(g); return true;   // (a rebound - more often wide of the slot than straight back out)
   }
-  if (part == GT_HEAD) { loose(6, 13, .9); P.bvz = rand(5, 8); P.wob = 1; return done("OFF THE MASK!"); }
+  if (part == GT_HEAD) { g_fs.svK = 8; loose(6, 13, .9); P.bvz = rand(5, 8); P.wob = 1; return done("OFF THE MASK!"); }
   // the chest, the arms, the legs: a good chest smothers it, otherwise it drops in front of him
-  { double q = sk(gs.chs); if (spd < 40 || rnd() < .3 + .5 * q) { skHoldAI(g); return true; }
-    loose(3, 9, 1.0); P.bvz = rand(0, 2); return done("REBOUND!"); }
+  { double q = sk(gs.chs); if (spd < 40 || rnd() < .42 + .48 * q) { skHoldAI(g); return true; }
+    g_fs.svK = 9; loose(3, 9, 1.0); P.bvz = rand(0, 2); return done("REBOUND!"); }
 }
 
 // ---------------------------------------------------------------- your skater
@@ -682,11 +695,13 @@ Want skUserControl(Skater *p, Input &I, double dt) {
             W.cd = .3; p->pokeA = .2; std::vector<double> keep; for (double t : p->pokes) if (SK->gt - t < 2.6) keep.push_back(t); keep.push_back(SK->gt); p->pokes = keep;
             if (!c) { if (!P.owner) { P.vx = P.vx * .3 + kx * 18; P.vy = P.vy * .3 + ky * 18; P.ice = -1; } }
             else {
-              bool won = skSweepWin(p, c);
+              // from behind him (his back to you, close): it's a STICK LIFT - surer, and it hardly ever trips him
+              const double cfx = std::cos(c->ang), cfy = std::sin(c->ang), bk = hyp(p->x - c->x, p->y - c->y) < 4.6 && ((p->x - c->x) * cfx + (p->y - c->y) * cfy) < -1;
+              bool won = skSweepWin(p, c) || (bk && rnd() < .3);
               if (won) { if (c->windT > 0) { c->windT = 0; c->wind = 0; } skRelease(c); c->cool = .6; p->cool = std::max(p->cool, .3);
-                double sp = rand(20, 30); P.vx = kx * sp + fx * 6 + c->vx * .3; P.vy = ky * sp + fy * 6 + c->vy * .3; P.last = c; P.hasShot = false; P.passTo = nullptr; P.ice = -1;
-                SK->me.tk++; award(1); fillStat("hand", .02); pushFeed(xpTag("POKE CHECK!", 1), "#7CFC9A"); sfx(S_PASS, .5, rand(.9, 1)); }
-              else if (rnd() < clamp(.1 - p->at.hand * .008, .02, .1) * (1 + std::max(0, (int)p->pokes.size() - 1) * 1.2)) { c->stun = std::max(c->stun, .5); skPenalty(p, "TRIPPING"); } }
+                double sp = bk ? rand(6, 12) : rand(20, 30); P.vx = kx * sp + fx * 6 + c->vx * .3; P.vy = ky * sp + fy * 6 + c->vy * .3; P.last = c; P.hasShot = false; P.passTo = nullptr; P.ice = -1;
+                SK->me.tk++; award(1); fillStat("hand", .02); pushFeed(xpTag(bk ? "STICK LIFT!" : "POKE CHECK!", 1), "#7CFC9A"); sfx(S_PASS, .5, rand(.9, 1)); if (bk) g_fs.lifts++; }
+              else if (rnd() < clamp(.1 - p->at.hand * .008, .02, .1) * (1 + std::max(0, (int)p->pokes.size() - 1) * 1.2) * (bk ? .3 : 1)) { c->stun = std::max(c->stun, .5); skPenalty(p, bk ? "SLASHING" : "TRIPPING"); } }
           } else if (c && segD(c->x, c->y) < .95) {   // through his skates, not the puck: too close to him
             W.cd = .3; std::vector<double> keep; for (double t : p->pokes) if (SK->gt - t < 2.6) keep.push_back(t); keep.push_back(SK->gt); p->pokes = keep;
             double tr = clamp(.42 - p->at.hand * .032, .06, .42) * (1 + std::max(0, (int)p->pokes.size() - 1) * .35);
@@ -743,10 +758,113 @@ static void skAISweepHit(Skater *p) {
     if (won) { g_aiStat[7]++; if (c->windT > 0) { c->windT = 0; c->wind = 0; } skRelease(c); c->cool = .6; p->cool = std::max(p->cool, .3);
       double fx = std::cos(p->ang), fy = std::sin(p->ang), sp = rand(18, 28); P.vx = -fy * p->swDir * sp + fx * 6 + c->vx * .3; P.vy = fx * p->swDir * sp + fy * 6 + c->vy * .3; P.last = c; P.hasShot = false; P.passTo = nullptr; P.ice = -1;
       sfx(S_PASS, sndAt(P.x, P.y) * .5, rand(.9, 1)); if (c->user) pushFeed("POKED AWAY", "#ff7a7a"); }
-    else if (rnd() < clamp(.1 - p->at.hand * .008, .02, .1) * .3) { g_aiStat[8]++;   // (CPU defenders are disciplined: rarely called)
-      c->stun = std::max(c->stun, .5); skPenalty(p, "TRIPPING"); } }
-  else if (dC < 3.0 && rnd() < clamp(.42 - p->at.hand * .032, .06, .42) * .15) { g_aiStat[8]++; c->stun = std::max(c->stun, .5); skPenalty(p, "TRIPPING"); }
+    else if (rnd() < clamp(.1 - p->at.hand * .008, .02, .1) * .2) { g_aiStat[8]++;   // (CPU defenders are disciplined: rarely called)
+      c->stun = std::max(c->stun, .5); skPenalty(p, rnd() < .55 ? "TRIPPING" : "SLASHING"); } }   // (his skates or his stick)
+  else if (dC < 3.0 && rnd() < clamp(.42 - p->at.hand * .032, .06, .42) * .07) { g_aiStat[8]++; c->stun = std::max(c->stun, .5); skPenalty(p, "TRIPPING"); }
 }
+// CLEARING, CHIPPING, DUMPING - the NHL's way when there's nothing on. In his own end with a man on him and no
+// outlet: off the glass, up the boards, around the back, or a flip out over the sticks (a clear that goes the length
+// is icing; a hard one off the glass can go out of play). Over the red line into a set defence with no play to make -
+// or his line's shift run long - in it goes, deep, for the chase (dump and change)
+static bool skAIClear(Skater *p, Skater *best, double bv, double nearO) {
+  Team &T = SK->T[p->team]; const double d = tdir(p->team), ownX = defendX(p->team), ownBlue = skBlueX(1 - p->team), attBlue = skBlueX(p->team);
+  const double wallD = std::min(p->y, RK.Wd - p->y), side = p->y < RK.cy ? -1 : 1, wallY = side < 0 ? .5 : RK.Wd - .5;
+  const bool longShift = T.lines.size() > 1 && T.lineT > skShiftLenPub(T.li);
+  const double hk = clamp((p->at.hand - 3.5) / 6.5, 0, 1);   // (good hands would rather keep it)
+  // ---- in his own end, pressured, nothing open
+  if ((p->x - ownBlue) * d < 0) {
+    if (nearO > 5.5 || (best && bv > .3)) return false;
+    // (ice to skate into - nobody between him and the way out - and he carries it out instead)
+    bool room = true; for (Skater *o : SK->T[1 - p->team].on) if ((o->x - p->x) * d > -1.5 && std::fabs(o->y - p->y) < 9 && hyp(o->x - p->x, o->y - p->y) < 14) room = false;
+    if (room && rnd() < .7) return false;
+    double ch = .13 + (nearO < 4 ? .2 : 0) + (wallD < 9 ? .1 : 0) - hk * .1 + (longShift ? .15 : 0);
+    if (rnd() > ch) return false;
+    const bool behind = (p->x - ownX) * d < 1;
+    if (nearO < 4 && (p->x - ownX) * d < 30 && rnd() < .22 + (longShift ? .2 : 0)) {   // heavy pressure deep in his end: fire it down the ice and get out (icing, often)
+      skClear(p, attackX(p->team) + d * rand(-2, 8), RK.cy + rand(-28, 28), rand(74, 86), rand(0, 3), false); return true; }
+    if (behind) {   // round the boards behind the net, up the far side
+      skClear(p, ownX - d * 6, RK.cy - side * 30, rand(60, 74), 0, false); return true; }
+    if (wallD < 11 && rnd() < .62) {   // off the glass and out: it should hit the glass about head high and drop at the blue line
+      const double tx = ownBlue + d * rand(-6, 6), dist = hyp(tx - p->x, wallY - p->y), spd = rand(56, 70), tw = std::max(.12, dist / spd);
+      const double Z = clamp(7.5 + (rnd() + rnd() + rnd() - 1.5) * 2.3, 4.2, 16), lift = (Z - .15 + .5 * PG * tw * tw) / tw;
+      skClear(p, tx, wallY, spd, lift, false); return true; }
+    if (wallD < 11) { skClear(p, ownBlue + d * rand(12, 30), wallY, rand(62, 76), 0, false); return true; }   // hard up the boards
+    skClear(p, RK.L / 2 + d * rand(-12, 14), RK.cy + rand(-18, 18), rand(48, 60), rand(11, 15), false); return true;   // the flip out over the sticks
+  }
+  // ---- over the red line, closing on their blue line: dump it in?
+  if ((p->x - RK.L / 2) * d > 1 && (attBlue - p->x) * d > -1 && (attBlue - p->x) * d < 18) {
+    int set = 0; for (Skater *o : SK->T[1 - p->team].on) if ((o->x - p->x) * d > -2 && std::fabs(o->y - p->y) < 24 && (o->x - attBlue) * d < 26) set++;
+    const bool change = longShift && !p->user && (p->team == 1 || !skProBench() || SK->uBench);
+    double ch = change ? .75 : set >= 2 ? .42 - hk * .25 : set == 1 && nearO < 6 ? .18 - hk * .12 : 0;
+    if (best && bv > .38) ch *= .3;
+    if (ch <= 0 || rnd() > ch) return false;
+    const bool far = rnd() < .6;   // (cross-ice to the far corner mostly; now and then chip it in his own side and chase)
+    skClear(p, attackX(p->team) + d * rand(4, 9), RK.cy + (far ? -side : side) * rand(18, 30), rand(52, 66), rand(0, 2), true); return true;
+  }
+  return false;
+}
+
+// THE ATTACKING ZONE: the men without the puck take the spots an NHL line works from, by where the carrier is - down
+// low or behind the net (the net front, the high slot), on the half-wall (the net front, the weak-side point, the low
+// cycle), up at the point (a screen in front, the other point). Each keeps his spot unless swapping is clearly
+// better (no shuffling every frame), and slides over to open a lane for the pass
+static Pt skSupportSpot(Skater *p, Skater *car, Team &T) {
+  const double d = tdir(p->team), ax = attackX(p->team), side = car->y < RK.cy ? -1 : 1, out = (ax - car->x) * d;
+  Pt S[4];
+  if (out < 12) { S[0] = {ax - d * 6.5, RK.cy - side * 3}; S[1] = {ax - d * 24, RK.cy - side * 9}; S[2] = {ax - d * 34, RK.cy + side * 16}; S[3] = {ax - d * 36, RK.cy - side * 18}; }
+  else if (out < 40) { S[0] = {ax - d * 6.5, RK.cy + side * 2}; S[1] = {ax - d * 36, RK.cy - side * 14}; S[2] = {ax - d * 3, RK.cy + side * 21}; S[3] = {ax - d * 22, RK.cy - side * 19}; }
+  else { S[0] = {ax - d * 5.5, RK.cy + side * 1.5}; S[1] = {ax - d * 33, RK.cy - side * 20}; S[2] = {ax - d * 14, RK.cy - side * 17}; S[3] = {ax - d * 14, RK.cy + side * 18}; }
+  std::vector<Skater *> sup; for (Skater *q : T.on) if (q != car) sup.push_back(q);
+  const int n = std::min((int)sup.size(), 4); if (n <= 0) return {p->x, p->y};
+  // the power play (three on two): always a man up top - the carrier, or one of the two with him - for the point shot
+  // and as the safety against the shorthanded rush; the other on the far side, for the pass across (the one-timer at
+  // the far circle) or the back door. Only these two spots
+  int ns = 4; { const Team &O = SK->T[1 - p->team];
+    if (n == 2 && T.on.size() > O.on.size()) { ns = 2;
+      if (out < 20) { S[0] = {ax - d * 8, RK.cy - side * 9}; S[1] = {ax - d * 35, RK.cy - side * 7}; }          // (him low: the back door, and the top)
+      else if (out < 31) { S[0] = {ax - d * 24, RK.cy - side * 16}; S[1] = {ax - d * 36, RK.cy + side * 2}; }   // (on the half wall: the far circle, and the top)
+      else { S[0] = {ax - d * 24, RK.cy - side * 16}; S[1] = {ax - d * 8, RK.cy + side * 4}; } } }               // (up top himself: the far circle, and the net front)
+  // the best assignment of the n men to n of the spots (every way of doing it - at most 4 x 3 x 2): the distance each
+  // skates, less a bonus for keeping the spot he has; a man the CPU doesn't drive (you) is wherever you put him
+  int perm[4] = {0, 1, 2, 3}, best[4] = {0, 1, 2, 3}; double bc = 1e18;
+  std::vector<int> idx = {0, 1, 2, 3};
+  do { double c = 0; for (int i = 0; i < n; i++) { Skater *q = sup[(size_t)i]; const Pt &sp = S[idx[(size_t)i]]; double dd = hyp(sp.x - q->x, sp.y - q->y);
+        if (q->user && !g_autoplay) dd *= .2; if (q->sup == idx[(size_t)i]) dd -= 9; if (idx[(size_t)i] >= ns) dd += 1e6; c += dd; }
+       if (c < bc) { bc = c; for (int i = 0; i < 4; i++) best[i] = idx[(size_t)i]; } } while (std::next_permutation(idx.begin(), idx.end()));
+  (void)perm; int mine = -1; for (int i = 0; i < n; i++) { sup[(size_t)i]->sup = best[i]; if (sup[(size_t)i] == p) mine = best[i]; }
+  if (mine < 0) return {p->x, p->y};
+  Pt t = S[mine];
+  // open the lane: a man in the way of the pass to him - slide a few feet the way it opens
+  if (mine > 0 && skLaneOpen(car->x, car->y, t.x, t.y, p->team) < 2) { double a = skLaneOpen(car->x, car->y, t.x, t.y - 5, p->team), b = skLaneOpen(car->x, car->y, t.x, t.y + 5, p->team); t.y += a > b ? -5 : 5; }
+  return t;
+}
+// DEFENDING: the men not on the puck each take a man - goal side of him, tighter the closer he is to the net (out at
+// the point, half way: the slot covered). Short-handed, the man left protects the slot. When they're breaking out of
+// their own end, the man furthest from it stays high as the safety
+static Pt skCoverSpot(Skater *p, Team &T, Team &O, Skater *car, Skater *press, double ownX, bool &have) {
+  have = false; const double d = tdir(p->team);
+  std::vector<Skater *> dfs; for (Skater *q : T.on) if (q != press && (!q->user || g_autoplay)) dfs.push_back(q);
+  std::vector<Skater *> att; for (Skater *q : O.on) if (q != car && q->stun <= 0) att.push_back(q);
+  if (dfs.empty() || att.empty()) return {p->x, p->y};
+  // the forecheck's safety: they're deep in their own end
+  if ((car->x - ownX) * d > 128 && dfs.size() >= 2) { Skater *far = nullptr; double fd = -1; for (Skater *q : dfs) { double v = hyp(q->x - car->x, q->y - car->y); if (v > fd) { fd = v; far = q; } }
+    if (far == p) { have = true; return {skBlueX(p->team) + d * 5, RK.cy + clamp((car->y - RK.cy) * -.3, -12, 12)}; }
+    dfs.erase(std::find(dfs.begin(), dfs.end(), far)); }
+  if (T.on.size() < O.on.size() && dfs.size() == 1) { have = true; double ax = 0, ay = 0; for (Skater *q : att) { ax += q->x; ay += q->y; } ax /= att.size(); ay /= att.size();   // killing a penalty: the slot
+    return {ownX + d * clamp((ax - ownX) * d * .45, 8, 22), RK.cy + clamp((ay - RK.cy) * .35, -6, 6)}; }
+  // the most dangerous men (nearest the net) first; the best assignment of defenders to them, keeping who he has
+  std::stable_sort(att.begin(), att.end(), [&](Skater *a, Skater *b) { return hyp(a->x - ownX, a->y - RK.cy) < hyp(b->x - ownX, b->y - RK.cy); });
+  const int n = (int)std::min(dfs.size(), att.size()), m = (int)std::min(att.size(), (size_t)4);
+  std::vector<int> idx; for (int i = 0; i < m; i++) idx.push_back(i);
+  std::vector<int> best(idx); double bc = 1e18;
+  do { double c = 0; for (int i = 0; i < n; i++) { Skater *q = dfs[(size_t)i], *a = att[(size_t)idx[(size_t)i]]; double dd = hyp(a->x - q->x, a->y - q->y) + idx[(size_t)i] * 4; if (q->mark == a) dd -= 10; c += dd; }
+       if (c < bc) { bc = c; best = idx; } } while (std::next_permutation(idx.begin(), idx.end()));
+  Skater *mk = nullptr; for (int i = 0; i < n; i++) { dfs[(size_t)i]->mark = att[(size_t)best[(size_t)i]]; if (dfs[(size_t)i] == p) mk = att[(size_t)best[(size_t)i]]; }
+  if (!mk) { have = true; return {ownX + d * 7, RK.cy}; }   // (a man spare: the front of the net)
+  have = true; const double dn = hyp(mk->x - ownX, mk->y - RK.cy), k = clamp(.2 + dn / 110, .2, .55) * (p->tend == TD_CRASH ? .7 : 1);
+  return {mk->x + (ownX + d * 3 - mk->x) * k + mk->vx * .2, mk->y + (RK.cy - mk->y) * k + mk->vy * .2};
+}
+
 Want skAI(Skater *p, double dt) {
   Puck &P = SK->puck; Team &T = SK->T[p->team], &O = SK->T[1 - p->team]; double d = tdir(p->team); Skater *car = P.owner; double ms = skMaxSpd(p); const SkD &D = SKD();
   double tx = p->x, ty = p->y;
@@ -798,7 +916,7 @@ Want skAI(Skater *p, double dt) {
       bool userOpen = p->team == 0 && user && user != p && user->stun <= 0;
       if (p->team == 0 && SK->callPass > 0 && userOpen) { skPass(p, user); SK->callPass = 0; return {p->vx, p->vy}; }
       if (skShort(p->team)) { bool brk = !anyO([&](Skater *o) { return !((o->x - p->x) * d < 0); }) && (p->x - RK.L / 2) * d > -10;
-        if (!brk && (p->x - RK.L / 2) * d < 25) { double ty2 = RK.cy + (p->y < RK.cy ? -1 : 1) * rand(18, 30); skShoot(p, ax + d * 4 - p->x, ty2 - p->y, .9, SH_WRIST, .1); return {p->vx, p->vy}; } }
+        if (!brk && (p->x - RK.L / 2) * d < 25) { double ty2 = RK.cy + (p->y < RK.cy ? -1 : 1) * rand(18, 30); skClear(p, ax + d * 4, ty2, rand(70, 82), rand(0, 2), false); return {p->vx, p->vy}; } }   // (killing a penalty: down the ice - icing's allowed)
       double nearO = 99; for (Skater *o : O.on) if (o->stun <= 0) nearO = std::min(nearO, hyp(o->x - p->x, o->y - p->y));
       double ai = D.ai, sk = (p->at.wacc + p->at.lacc) / 20; auto noise = [&] { return 1 + (rnd() - .5) * (p->team == 1 ? .5 / ai : .3); };
       double sq = skShotQ(p->team, p->x, p->y) * (.7 + .5 * sk) * noise() * (1 + .15 * skTilt(p->team));
@@ -815,8 +933,15 @@ Want skAI(Skater *p, double dt) {
         double v = qq * 1.5 + std::min(lane, 8.0) * .045 + std::min(rcv, 12.0) * .03 + clamp((lx - p->x) * d, -30, 40) * .006 - (dl > 60 ? (dl - 60) * .012 : 0) + (q->user ? .02 : 0);
         if (v > bv) { bv = v; best = q; bq = qq; } }
       if (p->team == 0 && SK->callPass > 0 && userOpen && skLaneOpen(p->x, p->y, user->x, user->y, 0) > .8) { skPass(p, user); SK->callPass = 0; return {p->vx, p->vy}; }
-      bool oneT = SK->gt - p->gotT < .35 && sq > .26;
-      bool shootNow = front && (p->st > 8 || dn < 20) && (oneT || sq > .5 || (sq > .3 && nearO < 6) || (sq > .22 && nearO < 3.5)) && !(!oneT && best && bq > sq * 1.35 + .12 && nearO > 3);
+      if (skAIClear(p, best, bv, nearO)) return {p->vx, p->vy};
+      bool oneT = SK->gt - p->gotT < .35 && sq > .3;
+      // PATIENCE: on a rush (in with speed, as many of them coming as there are back) a shot's there to be taken; but set up
+      // in the zone they work it - move it, find the lane - before shooting at the first half chance
+      bool rush = false; { int back = 0, fwd = 0; for (Skater *o : O.on) if ((o->x - p->x) * d > 0) back++; for (Skater *q : T.on) if ((q->x - p->x) * d > -12) fwd++; rush = SK->ozPos[p->team] >= 0 && SK->gt - SK->ozPos[p->team] < 2.2 && fwd >= back; }
+      const double settle = SK->ozPos[p->team] >= 0 ? SK->gt - SK->ozPos[p->team] : 9;
+      const bool early = !rush && settle < 2.2 && !oneT;
+      const double tA = early ? .64 : .5, tB = early ? .42 : .3, tC = early ? .3 : .22;
+      bool shootNow = front && (p->st > 8 || dn < 20) && (oneT || sq > tA || (sq > tB && nearO < 6) || (sq > tC && nearO < 3.5)) && !(!oneT && best && bq > sq * 1.35 + .12 && nearO > 3);
       // THE FAKE: in close, the goalie set, good hands - sell the shot first (the goalie may bite), then shoot next look
       Goalie &og = O.g;
       if (shootNow && dn < 32 && !og.out && SK->gt > SK->aiFakeCd[p->team] && !(og.hasBite) && p->at.deke >= 5 && rnd() < (.05 + (p->at.deke - 5) * .03) * std::min(1.0, ai + .2)) {
@@ -830,8 +955,12 @@ Want skAI(Skater *p, double dt) {
       if (userOpen && user->x * d > p->x * d + 5 && best == user && rnd() < .35) { skPass(p, user); return {p->vx, p->vy}; }
     }
   } else if (car && car->team == p->team) {
-    bool deep = (car->x - RK.L / 2) * d > 10;
+    bool deep = (car->x - RK.L / 2) * d > 10, inZone = (car->x - skBlueX(p->team)) * d > 1;
     if (P.passTo == p) { tx = P.x; ty = P.y; }
+    else if (inZone) { Pt sp = skSupportSpot(p, car, T); tx = sp.x; ty = sp.y; }
+    // (trailing the play going the other way: get up the ice and join it)
+    if (P.passTo != p && (car->x - p->x) * d > 12 && p->st > 30 && (inZone || (skBlueX(p->team) - p->x) * d > 28)) p->wantSprint = true;   // (not into the blue line ahead of the puck)
+    if (P.passTo == p || inZone) {}
     else if (p->lane == 0) { tx = deep ? ax - d * 15 : car->x + d * (car->role == R_C ? 14 : 6); ty = RK.cy + (std::fabs(car->y - RK.cy) < 6 ? (car->y < RK.cy ? 9 : -9) : 0); }
     else { tx = deep ? ax - d * 30 : car->x - d * (car->role == R_C ? 10 : 2); ty = RK.cy + p->lane * (deep ? 20 : 17); }
   } else if (car) {
@@ -848,6 +977,21 @@ Want skAI(Skater *p, double dt) {
       }
       double dd = hyp(car->x - p->x, car->y - p->y), uk = car->user ? D.poke : 1;
       p->wantSprint = dd > 10 && p->st > 35;
+      // KILLING A PENALTY: the power play regrouping in its own end - he doesn't chase it in there two men short of
+      // help; he waits for it up at their blue line, in the middle, shading to the puck's side (and takes it on there)
+      if (skShort(p->team) && (car->x - skBlueX(p->team)) * d > 4 && dd > 7) { tx = skBlueX(p->team) - d * 6; ty = RK.cy + clamp((car->y - RK.cy) * .5, -16, 16); p->wantSprint = false; }
+      // THE STICK LIFT: right on his back, the stick under his and up - the puck's left behind for a teammate (clean)
+      { const double cfx = std::cos(car->ang), cfy = std::sin(car->ang), bh2 = (p->x - car->x) * cfx + (p->y - car->y) * cfy;
+        if (dd < 3.8 && bh2 < -1 && p->poke <= 0 && !(car->spin > 0) && rnd() < dt * .7 * (car->user ? D.ai : 1)) { p->poke = 1.3 / std::min(1.0, D.ai);
+          if (rnd() < clamp(.32 + (p->at.hand + p->at.chk - 2 * car->at.hand) * .03, .1, .6) * (car->user ? SKD().poke * 1.3 : 1)) { g_fs.lifts++; if (car->windT > 0) { car->windT = 0; car->wind = 0; }
+            skRelease(car); car->cool = .55; P.vx = car->vx * .5 + rand(-3, 3); P.vy = car->vy * .5 + rand(-3, 3); P.last = car; P.hasShot = false; P.passTo = nullptr; P.ice = -1; if (car->user) pushFeed("STICK LIFTED", "#ff7a7a"); } } }
+      // HOOKING: beaten and chasing him from behind, the stick goes round him - it slows him (now and then the puck goes
+      // too), and the referee sees some of them
+      { const double cs = hyp(car->vx, car->vy), ps = hyp(p->vx, p->vy), bh = cs > 1 ? ((p->x - car->x) * car->vx + (p->y - car->y) * car->vy) / cs : 0;
+        if (dd < 5.2 && cs > 13 && bh < -.5 && cs > ps - 3 && p->dcd <= 0 && p->poke <= 0 && rnd() < dt * .9 * (car->user ? D.ai : 1)) {
+          p->dcd = 1.4; p->poke = .8; car->vx *= .78; car->vy *= .78; g_aiStat[8]++;
+          if (rnd() < .2) { skRelease(car); car->cool = .4; P.vx = car->vx * .6 + rand(-6, 6); P.vy = car->vy * .6 + rand(-6, 6); P.last = car; P.hasShot = false; P.passTo = nullptr; P.ice = -1; if (car->user) pushFeed("HOOKED OFF THE PUCK", "#ff7a7a"); }
+          if (rnd() < .4) skPenalty(p, "HOOKING"); } }
       // BACK-CHECKING: a rush coming at him and he's between it and his net - skate backwards, facing it, gap up
       { double cv = (car->vx * -d), ahead = (car->x - p->x) * d; if (cv > 8 && ahead > 2 && dd < 26 && dd > 5 && std::fabs(car->x - ownX) > 12) { p->back = true; g_aiStat[9]++; } }
       // THE SWEEP POKE: a stick's length off him, sweep it through his puck (stickhandling vs his hands); too close and
@@ -857,17 +1001,25 @@ Want skAI(Skater *p, double dt) {
       // a CHECK, charged: the better his checking, the more he loads it up (a bump to a big hit)
       if (dd < 4 && p->dcd <= 0 && hyp(p->vx, p->vy) > 10 && rnd() < dt * (.15 + p->at.chk * .07) * D.ai * (car->user ? D.hit : 1)) {
         double pw = clamp(.5 + (p->at.chk - 3) * .13 + rand(-.15, .2), .5, 1.45); if (skStartCheck(p, car->x - p->x, car->y - p->y, pw)) { p->dash = .28; p->dcd = 1.6; g_aiStat[10]++; if (pw > 1.1) g_aiStat[11]++; } }
-    } else if (job == 2) { tx = ownX + d * 6; ty = RK.cy + clamp((car->y - RK.cy) * .25, -2.5, 2.5); }
+    } else if (job == 2) { tx = ownX + d * 6; ty = RK.cy + clamp((car->y - RK.cy) * .25, -2.5, 2.5);
+      // clearing the front of the net: now and then the stick goes in two-handed - a cross-check
+      for (Skater *o : O.on) if (o != car && hyp(o->x - p->x, o->y - p->y) < 3.6 && std::fabs(o->x - ownX) < 14 && rnd() < dt * .06) { o->stun = std::max(o->stun, .35); if (rnd() < .5) skPenalty(p, "CROSS-CHECKING"); break; } }
     else if (job == 3) { tx = ownX + d * 15; ty = RK.cy + (car->y < RK.cy ? 5 : -5); }
     else {
+      bool have = false; Pt cs = skCoverSpot(p, T, O, car, T.prs, ownX, have);
       Skater *mk = nullptr; double bd = 1e9; for (Skater *q : O.on) if (q != car) { double dd = hyp(q->x - p->x, q->y - p->y); if (dd < bd) { bd = dd; mk = q; } }
+      if (mk && bd < 3.6 && std::fabs(mk->x - ownX) < 14 && std::fabs(mk->y - RK.cy) < 10 && rnd() < dt * .04) { mk->stun = std::max(mk->stun, .35); if (rnd() < .5) skPenalty(p, "CROSS-CHECKING"); }   // (moving him out of the front of the net)
       double tight = p->tend == TD_CRASH ? .16 : .38;
-      if (mk) { tx = mk->x + (ownX - mk->x) * tight; ty = mk->y + (RK.cy - mk->y) * tight; } else { tx = ownX + d * 18; ty = RK.cy; }
+      if (have) { tx = cs.x; ty = cs.y; }
+      else if (mk) { tx = mk->x + (ownX - mk->x) * tight; ty = mk->y + (RK.cy - mk->y) * tight; } else { tx = ownX + d * 18; ty = RK.cy; }
     }
   } else {
     bool shotAt = P.hasShot && P.shot.team != p->team, ourShot = P.hasShot && P.shot.team == p->team;
     double px = P.x + P.vx * .35, py = P.y + P.vy * .35, dOwn = std::fabs(P.x - ownX);
-    if (shotAt) {
+    Skater *mk = p->mark && onTeam(1 - p->team, p->mark) && hyp(p->mark->x - ownX, p->mark->y - RK.cy) < 30 ? p->mark : nullptr;
+    if (shotAt && mk && mk != P.shot.by) {   // a shot coming in: onto his man in front, goal side of him and tight - his stick tied up for the rebound
+      tx = mk->x + (ownX + d * 2 - mk->x) * .12; ty = mk->y + (RK.cy - mk->y) * .12; p->wantSprint = p->st > 20; }
+    else if (shotAt) {
       if (p->tend == TD_NET || p->tend == TD_USER) { tx = ownX + d * 7; ty = RK.cy; }
       else if (p->tend == TD_REB) { tx = ownX + d * 6; ty = RK.cy + (P.y < RK.cy ? 6.5 : -6.5); }
       else { Skater *o = nullptr; double bd = 1e9; for (Skater *q : O.on) if (q != P.shot.by) { double v = std::fabs(q->x - ownX); if (v < bd) { bd = v; o = q; } }
@@ -890,6 +1042,12 @@ Want skAI(Skater *p, double dt) {
   // offsides: off the puck, hold up at the blue line until it's in (and tag up when it comes out)
   if (g_rOff && car != p && !SK->drill) { double bx = RK.L / 2 + d * SK_BLUE / 2; bool pin = (P.x - bx) * d > .5;
     if (!pin && (tx - bx) * d > -3) tx = bx - d * (P.passTo == p ? 1.2 : 3 + std::max(0.0, p->vx * d) * .3); }   // (a man taking a pass waits for it at the line)
+  // carrying it up to their blue line with a teammate still inside: hold up at the line (along it) until he's tagged up
+  if (g_rOff && car == p && !SK->drill) { const double bx = skBlueX(p->team);
+    if ((p->x - bx) * d < 0 && (bx - p->x) * d < 9) { bool off = false; for (Skater *q : T.on) if (q != p && (q->x - bx) * d > 1.2) off = true;
+      if (off) { tx = bx - d * 3.5; ty = clamp(p->y + (p->y < RK.cy ? -1 : 1) * 4, 6, RK.Wd - 6); p->wantSprint = false; } } }
+  // a delayed offside against them: everyone back out over the line to tag up - and nobody touches it till then
+  if (SK->dOff.on && SK->dOff.team == p->team && car != p) { const double bx = skBlueX(p->team); tx = bx - d * 2.5; ty = clamp(p->y, 8, RK.Wd - 8); p->wantSprint = p->st > 25; }
   tx = clamp(tx, 3, RK.L - 3); ty = clamp(ty, 3, RK.Wd - 3);
   if (p->dash > 0) return {p->dx * ms * 1.4, p->dy * ms * 1.4};
   double dx = tx - p->x, dy = ty - p->y, dd = hyp(dx, dy);

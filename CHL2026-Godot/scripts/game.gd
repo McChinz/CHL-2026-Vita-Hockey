@@ -21,6 +21,7 @@ const Broadcast := preload("res://scripts/broadcast.gd")
 const Gui := preload("res://scripts/gui/gui.gd")
 const MenuStage := preload("res://scripts/menu_stage.gd")
 const AptWorld := preload("res://scripts/apt/apt_world.gd")
+const Replay := preload("res://scripts/replay.gd")
 var game: Object
 var natives: Node3D
 var sv: SubViewport
@@ -43,6 +44,10 @@ var asset_dir := ""
 var _shot := ""
 var _dump := ""
 var _world := PackedFloat32Array()
+var replay: RefCounted    # (the instant replay after a goal: replay.gd)
+var _a_prev := false      # (A or a touch last frame: the replay's skip is a fresh press)
+var _skip := false
+var _a_mask := false      # (the skip's press kept from the game till it's let go)
 var _frames := 0
 var _keys := {}
 var _script := []
@@ -110,6 +115,7 @@ func _ready() -> void:
 	music = load("res://scripts/gui/music_pop.gd").new(); lf.add_child(music)   # (the now-playing pop-up, over that)
 	game = ClassDB.instantiate("ChlGame"); add_child(game); gui.game = game; apt3d.game = game
 	game.setup(back2d.get_canvas_item(), front2d.get_canvas_item(), sv.find_world_3d().scenario)
+	replay = Replay.new(game)
 	studio.game = game; studio.main_vp = sv; studio.look = look
 	_resize(); get_viewport().size_changed.connect(_resize)
 	audio = AudioStreamPlayer.new(); var gen := AudioStreamGenerator.new(); gen.mix_rate = 48000; gen.buffer_length = 0.12; audio.stream = gen; add_child(audio); audio.play()
@@ -209,18 +215,26 @@ func _process(_dt: float) -> void:
 		if _k(k): btn |= keymap[k]
 	btn |= _scripted()
 	if back_pulse > 0: btn |= B_CIRCLE; back_pulse -= 1
+	# the replay: A (or a tap) skips it - that press, and A held on from it, never reach the game
+	var a_now := (btn & B_CROSS) != 0 or not touches.is_empty()
+	if a_now and not _a_prev and replay and replay.on: _skip = true
+	_a_prev = a_now
+	if replay and replay.on: _a_mask = true
+	elif _a_mask and not a_now: _a_mask = false
+	if _a_mask: btn &= ~B_CROSS
 	var j := Input.get_connected_joypads(); var d0: int = j[0] if j.size() > 0 else 0
 	var lx := Input.get_joy_axis(d0, JOY_AXIS_LEFT_X); var ly := Input.get_joy_axis(d0, JOY_AXIS_LEFT_Y)
 	if _k(KEY_J) or _k(KEY_L) or _k(KEY_I) or _k(KEY_K): lx = float(_k(KEY_L)) - float(_k(KEY_J)); ly = float(_k(KEY_K)) - float(_k(KEY_I))
 	var sz := get_viewport().get_visible_rect().size; var s := minf(sz.x / 960.0, sz.y / 544.0); var ox := (sz.x - 960.0 * s) * 0.5; var oy := (sz.y - 544.0 * s) * 0.5
 	var tp := PackedVector3Array()
 	for i in touches:
+		if _a_mask: break
 		var p: Vector2 = touches[i]; tp.append(Vector3(i, (p.x - ox) / s, (p.y - oy) / s))
 	game.set_input(btn, _stick(lx), _stick(ly), _stick(Input.get_joy_axis(d0, JOY_AXIS_RIGHT_X)), _stick(Input.get_joy_axis(d0, JOY_AXIS_RIGHT_Y)), tp)
 	if game.draw_frame():
-		_world = game.world(); natives.update(_world)
+		_world = game.world(); natives.update(replay.feed(_world, _dt, gui.on, _skip)); _skip = false
 		var apt_on: bool = apt3d.frame(game.apt_state(), _dt)
-		gui.frame(game.gui_state()); hud.frame(game.hud_state(), _dt); music.frame(game.music_state(), _dt); wipe.frame(game.wipe_state())
+		gui.frame(game.gui_state()); hud.replay = replay.hud(); hud.frame(game.hud_state(), _dt); music.frame(game.music_state(), _dt); wipe.frame(game.wipe_state())
 		stage.arena = natives.arena; stage.frame(gui.on and gui.bg == "" and not natives.visible, _dt)
 		# (the broadcast look: in a game, on what the camera's on; behind the menus, everything soft - the arena, or the
 		# game's own 3D behind its phone)

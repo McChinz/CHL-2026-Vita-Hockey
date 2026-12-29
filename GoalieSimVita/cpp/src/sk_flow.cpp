@@ -4,7 +4,12 @@
 #include "sk_int.h"
 #include "pro.h"
 #include <set>
+#include <atomic>
 #include "menu.h"
+
+// the Godot app's instant replay (CHL2026-Godot scripts/replay.gd): while it plays, the goal's celebration waits for it
+// (ChlGame.replay_hold) - never longer than 15 s, whatever happens on Godot's side
+std::atomic<bool> g_replayHold{false};
 
 void skGoal(int team);
 static void skGoalCredit(int team, Skater *sc, Skater *as, const std::string &shotNm, int shotKind, bool hadShot);
@@ -24,6 +29,9 @@ static bool skChangeLine(int ti, bool fly);
 static double skShiftLen(int li);
 void skToFaceoff(const std::string &name, Col col, const std::string &sub);
 void skBattleStart(Skater *a, Skater *b);
+bool skIcingRace(int ti);
+bool skPuckInZone(int t);
+void skOutOfPlay();
 void skBattleUpdate(double dt, const Input &I);
 void skBenchCheck();
 void skNetPuck(double dt);
@@ -127,8 +135,10 @@ void skUpdate(double dt, const Pad &pad, uint32_t press) {
   if (SK->phase == PH_INTRO) { skIntroTick(dt); return; }
   if (SK->lineNote.t > 0) SK->lineNote.t -= dt;
   SK->tick.t += dt;
-  if (SK->phase == PH_HOLD) { SK->gt += dt; skHoldUpdate(dt); return; }
+  if (SK->phase == PH_HOLD) { SK->gt += dt; if (SK->dPen.on && SK->hold.g && SK->hold.g->team == SK->dPen.team) { skDelayedEnd(false); return; } skHoldUpdate(dt); return; }
   if (SK->phase == PH_STOP || SK->phase == PH_GOAL) {
+    { static double held = 0; if (SK->phase == PH_GOAL && g_replayHold.load() && held < 15) { held += dt; return; } held = 0; }   // (the replay's on)
+    if (SK->dPen.on && SK->phase == PH_STOP) skDelayedEnd(false);
     SK->stopT -= dt;
     if (SK->phase == PH_GOAL) { SK->goalT += dt; skNetPuck(dt); skCeleb(dt); skBottleUpdate(dt); }
     else for (Skater *p : all) { p->vx *= .9; p->vy *= .9; p->x += p->vx * dt; p->y += p->vy * dt; skBoardsP(p, 1.3, .2); }
@@ -198,7 +208,7 @@ void skUpdate(double dt, const Pad &pad, uint32_t press) {
   // your team in Be a Pro while you're on the bench (on your line, you decide when to go off)
   for (int ti = 0; ti < 2; ti++) { Team &T = SK->T[ti];
     if (SK->drill || T.lines.size() < 2 || !T.box.empty() || T.pulled || T.lineT < skShiftLen(T.li)) continue;
-    if (ti == 0 && !(skProBench() && SK->uBench)) continue;
+    if (ti == 0 && !(skProBench() && SK->uBench) && !(mode == "quick" && !SK->ut)) continue;   // (quick play: your linemates change on the fly too - you stay out)
     if (P.owner && onTeam(ti, P.owner)) { if (T.lineT < skShiftLen(T.li) + 12) continue; }
     else if ((P.x - RK.L / 2) * tdir(ti) < -20 && T.lineT < skShiftLen(T.li) + 10) continue;   // not with the puck deep in their own end
     if (skChangeLine(ti, true) && ti == 0) SK->lineNote = {3, T.li}; }
@@ -225,12 +235,13 @@ void skUpdate(double dt, const Pad &pad, uint32_t press) {
     else if (p->hb > 0) p->hb -= dt;
     double wm = hyp(want.vx, want.vy), cs = hyp(p->vx, p->vy);
     if (p->dash <= 0 && wm < 1) {
-      double dec = (p->block > 0 ? 34 : p->user ? 5 : 8) * dt; if (cs > dec) { p->vx -= p->vx / cs * dec; p->vy -= p->vy / cs * dec; } else { p->vx = p->vy = 0; }
+      double dec = (p->block > 0 ? 34 : p->user ? 5 : 8) * clamp(195 / p->wt, .88, 1.1) * dt; /* (a heavier man glides further) */ if (cs > dec) { p->vx -= p->vx / cs * dec; p->vy -= p->vy / cs * dec; } else { p->vx = p->vy = 0; }
     } else {
       double turn = cs > 4 && wm > 1 ? (p->vx * want.vx + p->vy * want.vy) / (cs * wm) : 1, sk = clamp((p->at.agl - 3.5) / 6.5, 0, 1);
       double hard = turn < .6 ? clamp((.6 - turn) / 1.6, 0, 1) * clamp((cs - 6) / 22, 0, 1) : 0; p->turnHard = hard > .2;
       if (p->user) { if (cs > 20) fillStat("skate", .00009 * dt * 60); if (cs > 12 && p->turnHard) fillStat("edge", .00016 * dt * 60); /* (slow: about half a point a game) */ }
-      double acc = (p->dash > 0 ? 140 : (p->user ? 33 + sk * 24 : 38 + sk * 24) * (p->hb > 0 ? 1.35 + sk * .9 : 1 - hard * (p->user ? .72 - .4 * sk : .5 - .3 * sk))) * dt;
+      const double massK = clamp(1 + (195 - p->wt) / 550, .9, 1.06);   // (a big man takes a little longer to get going; a small one jumps)
+      double acc = (p->dash > 0 ? 140 : (p->user ? 33 + sk * 24 : 38 + sk * 24) * massK * (p->hb > 0 ? 1.35 + sk * .9 : 1 - hard * (p->user ? .72 - .4 * sk : .5 - .3 * sk))) * dt;
       double dvx = want.vx - p->vx, dvy = want.vy - p->vy, dm = hyp(dvx, dvy);
       if (p->dash > 0 || cs < 3) { if (dm > acc) { p->vx += dvx / dm * acc; p->vy += dvy / dm * acc; } else { p->vx = want.vx; p->vy = want.vy; } }
       else {
@@ -253,7 +264,8 @@ void skUpdate(double dt, const Pad &pad, uint32_t press) {
   all = skAll();
   for (size_t i = 0; i < all.size(); i++) for (size_t j = i + 1; j < all.size(); j++) {
     Skater *a = all[i], *b = all[j]; double dx = b->x - a->x, dy = b->y - a->y, d = hyp(dx, dy);
-    if (d < 3.3 && d > 0) { double push = (3.3 - d) / 2 * std::min(1.0, dt * 20), nx = dx / d, ny = dy / d; a->x -= nx * push; a->y -= ny * push; b->x += nx * push; b->y += ny * push; }
+    if (d < 3.3 && d > 0) { double push = (3.3 - d) * std::min(1.0, dt * 20), nx = dx / d, ny = dy / d, fa = b->wt / (a->wt + b->wt), fb = 1 - fa;   // (the lighter man gives more ground)
+      a->x -= nx * push * fa; a->y -= ny * push * fa; b->x += nx * push * fb; b->y += ny * push * fb; }
   }
   // no one skates through a goalie: a man who runs into him stops against his pads (and slides off round him)
 #ifdef HOST_BUILD
@@ -270,6 +282,16 @@ void skUpdate(double dt, const Pad &pad, uint32_t press) {
   for (auto &t : SK->T) { Goalie &g = t.g; if (g.pkF > 0) g.pkF -= dt; if (g.pkL.t > 0) g.pkL.t -= dt; skGoalie(g, dt); }
   if (SK->phase == PH_PLAY) skPuck(dt);
   if (SK && SK->phase == PH_PLAY) skOffside(dt);
+  if (SK && SK->phase == PH_PLAY) skDelayedTick();
+  if (SK && SK->phase == PH_PLAY) for (int t = 0; t < 2; t++) { const Puck &Q = SK->puck; const bool in = skPuckInZone(t);   // (possession set up in the zone)
+    if (!in || (Q.owner && Q.owner->team != t)) SK->ozPos[t] = -1; else if (Q.owner && Q.owner->team == t && SK->ozPos[t] < 0) SK->ozPos[t] = SK->gt; }
+#ifdef HOST_BUILD
+  if (SK && SK->phase == PH_PLAY) { const int man = (int)SK->T[1].box.size() - (int)SK->T[0].box.size();   // (tests: the man advantage, which way it's being played)
+    if (man != 0) { const int pp = man > 0 ? 0 : 1; g_fs.ppT += dt; if (skPuckInZone(pp)) g_fs.ppZoneT += dt; if (skPuckInZone(1 - pp)) g_fs.pkZoneT += dt;
+      if (getenv("CHL_PPDBG")) { static double acc = 0; acc += dt; if (acc > .5) { acc = 0; const Puck &Q = SK->puck; std::string on0, on1; for (Skater *q : SK->T[0].on) on0 += std::to_string((int)q->x) + ","; for (Skater *q : SK->T[1].on) on1 += std::to_string((int)q->x) + ",";
+        fprintf(stderr, "PP t%d  puck %.0f,%.0f owner %d  T0 on [%s] box %zu  T1 on [%s] box %zu  g %.0f/%.0f\n", pp, Q.x, Q.y, Q.owner ? Q.owner->team : -1, on0.c_str(), SK->T[0].box.size(), on1.c_str(), SK->T[1].box.size(), SK->T[0].g.x, SK->T[1].g.x); } } } }
+#endif
+  if (SK && SK->dPen.on && SK->phase != PH_PLAY && SK->phase != PH_GOAL && !(SK->phase == PH_HOLD && SK->hold.g && SK->hold.g->team != SK->dPen.team)) skDelayedEnd(false);   // (play stopped for something else: it's called now)
 }
 // offsides: the puck has to cross the blue line before any attacker does (the man carrying it in is fine). A man
 // already over when it goes in kills the play - faceoff at the neutral-zone dot outside that line. Off in Settings,
@@ -277,27 +299,44 @@ void skUpdate(double dt, const Pad &pad, uint32_t press) {
 double skBlueX(int t) { return RK.L / 2 + tdir(t) * SK_BLUE / 2; }
 bool skPuckInZone(int t) { return (SK->puck.x - skBlueX(t)) * tdir(t) > .5; }
 long g_offN = 0;
+// the whistle: faceoff at the neutral-zone dot outside that blue line, on the puck's side
+static void skOffsideCall(int t, Skater *off) {
+  Puck &P = SK->puck; const double bx = skBlueX(t), d = tdir(t);
+  P.owner = nullptr; P.vx = P.vy = 0; P.hasShot = false; P.passTo = nullptr; P.ice = -1; SK->dOff.on = false;
+  SK->phase = PH_STOP; SK->stopT = 1.2; SK->hasNextFo = true; SK->nextFo = {bx - d * 5, P.y < RK.cy ? RK.cy - 22 : RK.cy + 22};
+  if (off && off->user) SK->me.offs++;
+  g_offN++; SK->banner = {1.2, "OFFSIDE", off ? (off->user ? std::string("YOU") : off->nm) + " - over the line before the puck" : std::string("they didn't tag up"), hex("#93c5fd")};
+  if (SK->hasRef) SK->ref.arm = 1.4;
+}
 void skOffside(double dt) {
   Puck &P = SK->puck;
   if (SK->user && onIce(SK->user) && skPuckInZone(SK->user->team)) SK->me.ozt += dt;
   for (int t = 0; t < 2; t++) {
     int in = skPuckInZone(t) ? 1 : 0, was = SK->pzIn[t]; SK->pzIn[t] = in;
     if (was == 1 && in == 0) SK->pzOut[t] = SK->gt;
+    const double bx = skBlueX(t), d = tdir(t);
+    // a DELAYED OFFSIDE running: over when the puck leaves the zone or every one of them is back over the line (tagged
+    // up); whistled the moment one of them plays the puck first
+    if (SK->dOff.on && SK->dOff.team == t) {
+      if (!in) { SK->dOff.on = false; continue; }
+      bool any = false; for (Skater *q : SK->T[t].on) if ((q->x - bx) * d > .5) any = true;
+      if (!any) { SK->dOff.on = false; g_fs.dOffUp++; if (SK->user && SK->user->team == t) pushFeed("TAGGED UP - YOU'RE ONSIDE", "#7CFC9A"); continue; }
+      if ((P.owner && P.owner->team == t) || (P.last && P.last->team == t && P.last != SK->dOff.by)) { g_fs.dOffCall++; skOffsideCall(t, P.owner ? P.owner : P.last); return; }
+      continue; }
     if (SK->gt - SK->pzOut[t] < 2.5) continue;   // just came out and straight back in: the linesman lets it go (they had no time to tag up)
     if (!g_rOff || SK->drill || mode == "practice" || was != 0 || in != 1) continue;
     Skater *by = P.owner ? P.owner : P.last; if (!by || by->team != t) continue;
-    double bx = skBlueX(t), d = tdir(t); Skater *off = nullptr;
+    Skater *off = nullptr;
     for (Skater *q : SK->T[t].on) if (q != by && q != P.owner && (q->x - bx) * d > 1.5) { off = q; break; }
     if (!off) continue;
 #ifdef HOST_BUILD
     if (getenv("CHL_OFFDBG")) fprintf(stderr, "OFF team %d pass %d passTo %d owner %d dist %.1f offvx %.1f byx %.1f user %d\n", t, (int)P.pl, (int)(off == P.passTo), (int)(P.owner != nullptr), (off->x - bx) * d, off->vx * d, (by->x - bx) * d, (int)off->user);
 #endif
-    P.owner = nullptr; P.vx = P.vy = 0; P.hasShot = false; P.passTo = nullptr; P.ice = -1;
-    SK->phase = PH_STOP; SK->stopT = 1.2; SK->hasNextFo = true; SK->nextFo = {bx - d * 5, P.y < RK.cy ? RK.cy - 22 : RK.cy + 22};
-    if (off->user) SK->me.offs++;
-    g_offN++; SK->banner = {1.2, "OFFSIDE", (off->user ? std::string("YOU") : off->nm) + " - over the line before the puck", hex("#93c5fd")};
-    if (SK->hasRef) SK->ref.arm = 1.4;
-    return;
+    // carried in with a man already over: offside now. Passed, dumped or shot in: the arm goes up - delayed
+    if (P.owner || (P.passTo && P.passTo->team == t)) { skOffsideCall(t, off); return; }
+    SK->dOff.on = true; SK->dOff.team = t; SK->dOff.t0 = SK->gt; SK->dOff.by = by; g_fs.dOff++;
+    if (SK->hasRef) SK->ref.arm = 2.0;
+    if (SK->user && SK->user->team == t) pushFeed("DELAYED OFFSIDE - TAG UP", "#facc15"); else pushFeed("DELAYED OFFSIDE", "#cbd5e1");
   }
 }
 
@@ -350,6 +389,7 @@ static void skPuck(double dt) {
     double dl = o->dkLat, sw = std::sin(o->ph * 2.2) * .5 * (dl || o->dbS ? .3 : 1) + dl + o->dbS, fw = 2.2 + o->dkF - std::fabs(o->dbS) * .35;
     if (o->lax > 0) { double k = clamp((SK->gt - o->laxT0) / .3, 0, 1); P.bz = 2.6 * k; fw = 1.6; sw = .9 * (o->dbT >= 0 ? 1 : -1); }   // scooped up onto the blade
     P.x = o->x + std::cos(o->ang) * fw - std::sin(o->ang) * sw; P.y = o->y + std::sin(o->ang) * fw + std::cos(o->ang) * sw; P.vx = o->vx; P.vy = o->vy;
+    P.lpx = P.x; P.lpy = P.y; P.lpt = o->team; P.clr = false;
     return; }
   skPuckBounce(dt);
   int steps = std::max(1, (int)std::ceil(hyp(P.vx, P.vy) * dt / .6)); double h = dt / steps;   // fine steps: the puck can't jump through a pad
@@ -369,10 +409,12 @@ static void skPuck(double dt) {
         if (over && off < RK.post + .6) { if (P.hasShot && P.shot.by && P.shot.by->user) pushFeed("OVER THE NET", "#94a3b8"); continue; }
         if (off < RK.post - .25) { skGoal(1 - ti); return; }
         if (off < RK.post + .4) { sfx(S_POST, sndAt(P.x, P.y) * std::min(1.0, .45 + hyp(P.vx, P.vy) / 120), rand(.97, 1.03)); skPuckJolt(hyp(P.vx, P.vy), 1.4); P.vx = -P.vx * .6; P.x = gx + d * .3; pushFeed("POST!", "#ffb300"); skShake(.38); }
-        else if (g_rIce && P.ice == 1 - ti && !skShort(1 - ti)) { skIcing(1 - ti); return; }
+        else if (g_rIce && P.ice == 1 - ti && !skShort(1 - ti)) { if (skIcingRace(ti)) { skIcing(1 - ti); return; } P.ice = -1; }
       }
     }
-    { double sp0 = hyp(P.vx, P.vy); bool b1 = skBoardsPuck(.4, .55); bool b2 = over ? false : skNetBox(P.x, P.y, P.vx, P.vy, .4, .4, true); if (b1 || b2) { if (P.hasShot) P.shot.gnd = true; skPuckJolt(sp0, .8); } }
+    { double sp0 = hyp(P.vx, P.vy), z0 = P.bz; bool b1 = skBoardsPuck(.4, .55);
+      if (b1 && z0 > SK_BH + SK_GH) { skOutOfPlay(); return; }   // over the glass
+      bool b2 = over ? false : skNetBox(P.x, P.y, P.vx, P.vy, .4, .4, true); if (b1 || b2) { if (P.hasShot) P.shot.gnd = true; skPuckJolt(sp0, .8); } }
     double spd = hyp(P.vx, P.vy);
     if (spd < 48) { Skater *mp = nullptr; double md = 1e9; Pt ms{0, 0};
       for (Skater *p : AL) { if (p->stun > 0 || p->cool > 0 || (P.hasShot && P.shot.by == p && P.shot.t < .3)) continue; Pt st = stickPt(p); double dd = hyp(st.x - P.x, st.y - P.y); if (dd < md) { md = dd; mp = p; ms = st; } }
@@ -415,6 +457,10 @@ static void skPuck(double dt) {
         }
       }
       double r = r0;
+      // TIED UP: a loose puck in front of the other team's net, a defender right on him - his stick's tied up and he can't get to it
+      if (!P.owner && !P.passTo && (dd < r || bd < 1.9) && hyp(P.x - defendX(1 - p->team), P.y - RK.cy) < 22) {
+        bool tied = false; for (Skater *o : SK->T[1 - p->team].on) if (o->stun <= 0 && hyp(o->x - p->x, o->y - p->y) < 3.2 && hyp(o->x - defendX(o->team), o->y - RK.cy) < hyp(p->x - defendX(o->team), p->y - RK.cy) + 2) { tied = true; break; }
+        if (tied && rnd() < .6) { p->cool = std::max(p->cool, .3); g_fs.tied++; continue; } }
       if ((dd < r || (bd < 1.9 && spd < 30)) && !(P.bz > .9) && (spd < 70 || P.passTo == p) && !(P.hasShot && P.shot.by == p && P.shot.t < .3)) {
         if (!P.owner && !P.passTo && !P.hasShot && SK->phase == PH_PLAY && !SK->hasBat && !(SK->batCd > SK->gt) && !(p->stun > 0)) {
           Wall w = skWall(P.x, P.y); if (hyp(P.x - w.x, P.y - w.y) < 5) {
@@ -445,7 +491,46 @@ static void skPuck(double dt) {
     if (P.passTo && sp < 8) { P.passTo = nullptr; P.saucer = false; }
     if (P.hasShot && (sp < 22 || P.shot.t > 1.6)) P.hasShot = false; }
 }
+FlowStat g_fs;
+// the faceoff dot for a stoppage at (x, y): the nearest of the eight (the centre dot is for the period starts and goals);
+// an attacker's own play in his attacking zone goes out to the neutral-zone dot outside that line (team: who played it)
+Pt skFoSpot(double x, double y, int team) {
+  const double sy = y < RK.cy ? RK.cy - 22 : RK.cy + 22;
+  if (team >= 0 && (x - skBlueX(team)) * tdir(team) > 0) return {skBlueX(team) - tdir(team) * 5, sy};
+  const double xs[4] = {defendX(0) + 20, RK.L / 2 - SK_BLUE / 2 + 5, RK.L / 2 + SK_BLUE / 2 - 5, defendX(1) - 20};
+  double bx = xs[0], bd = 1e9; for (double q : xs) if (std::fabs(q - x) < bd) { bd = std::fabs(q - x); bx = q; }
+  return {bx, sy};
+}
+// THE PUCK OUT OF PLAY: over the glass. The faceoff goes to the dot nearest where it was last played - and a clear
+// straight out of his own end, touched by nobody, is a minor for delay of game
+void skOutOfPlay() {
+  Puck &P = SK->puck; const bool dog = P.clr && g_rPen && P.last && P.last->team == P.lpt && onIce(P.last) && SK->T[P.lpt].box.empty();
+  Skater *by = P.last; const Pt f = skFoSpot(P.lpx, P.lpy, P.lpt);
+  P.owner = nullptr; P.vx = P.vy = 0; P.bz = 0; P.bvz = 0; P.hasShot = false; P.passTo = nullptr; P.ice = -1; P.clr = false; P.x = clamp(P.x, 3, RK.L - 3); P.y = clamp(P.y, 3, RK.Wd - 3);
+  g_fs.oop++; sfx(S_POST, .25, .6);
+  if (dog) { g_fs.dog++; skPenalty(by, "DELAY OF GAME", true); if (SK->phase != PH_PLAY) { SK->banner.sub = (by->user ? std::string("YOU") : by->nm) + " - OVER THE GLASS (2:00 = 20s)"; return; } }
+  SK->phase = PH_STOP; SK->stopT = 1.2; SK->hasNextFo = true; SK->nextFo = f;
+  SK->banner = {1.2, "OUT OF PLAY", "over the glass", hex("#93c5fd")};
+  if (SK->hasRef) SK->ref.arm = 1.4;
+}
+// HYBRID ICING (the NHL's rule since 2013): when an iced puck crosses the goal line the linesman judges the race to
+// the end-zone faceoff dots. A man of the team that iced it there first: waved off, play on. A defender first (or
+// level with him - a tie goes to the defence): icing. ti: the team defending that end
+static double skRaceT(const Skater *p, int ti) {
+  const double xd = defendX(ti) + tdir(ti) * 20, dist = (p->x - xd) * tdir(ti);   // (how far he still has to go to the dots' line)
+  if (dist <= 0) return 0; const double toward = -p->vx * tdir(ti), ms = skMaxSpd(p);
+  return dist / std::max(8.0, .5 * (std::max(0.0, toward) + ms)) + (p->stun > 0 ? p->stun : 0);
+}
+bool skIcingRace(int ti) {
+  double tDef = 99, tAtt = 99;
+  for (Skater *q : SK->T[ti].on) tDef = std::min(tDef, skRaceT(q, ti));
+  for (Skater *q : SK->T[1 - ti].on) tAtt = std::min(tAtt, skRaceT(q, ti));
+  if (tAtt < tDef - .15) { g_fs.iceWave++; const int ut = SK->user ? SK->user->team : -1;
+    pushFeed("ICING WAVED OFF", ut == 1 - ti ? "#7CFC9A" : ut == ti ? "#ff7a7a" : "#cbd5e1"); return false; }
+  return true;
+}
 void skIcing(int t) {
+  g_fs.icing++; SK->iceNoChg = t;
   Puck &P = SK->puck; P.owner = nullptr; P.vx = P.vy = 0; P.hasShot = false; P.passTo = nullptr; P.ice = -1;
   SK->phase = PH_STOP; SK->stopT = 1.3;
   SK->hasNextFo = true; SK->nextFo = {defendX(t) + tdir(t) * 20, P.y < RK.cy ? RK.cy - 22 : RK.cy + 22};
@@ -468,6 +553,7 @@ static void skPullCheck(int gt) {
 // ---------------------------------------------------------------- board battles
 static double skBattleStr(const Skater *p) { return .8 + .4 * ((p->at.chk + p->at.hand) / 2 - 5) / 5; }
 void skBattleStart(Skater *a, Skater *b) {
+  g_fs.battles++;
   Puck &P = SK->puck; Wall w = skWall(P.x, P.y); double tx = -w.ny, ty = w.nx; if (a->team != 0 && b->team == 0) std::swap(a, b);
   P.x = w.x - w.nx * 1.2; P.y = w.y - w.ny * 1.2; P.vx = P.vy = 0; P.bz = 0; P.bvz = 0; P.passTo = nullptr; P.hasShot = false; P.roll = 0;
   for (auto pr : {std::make_pair(a, 1.0), std::make_pair(b, -1.0)}) { Skater *p = pr.first; double s = pr.second;
@@ -487,6 +573,7 @@ void skBattleUpdate(double dt, const Input &I) {
   if (B.prog >= 1 || B.prog <= 0 || B.t > lim) { Skater *win = B.prog >= .5 ? B.a : B.b, *lose = win == B.a ? B.b : B.a;
     P.owner = win; win->gotT = SK->gt; win->gotPass = false; P.last = win; win->vx = -B.w.nx * 11; win->vy = -B.w.ny * 11; win->ang = std::atan2(-B.w.ny, -B.w.nx);
     lose->stun = std::max(lose->stun, .35); lose->cool = .6; SK->hasBat = false; SK->batCd = SK->gt + 18;
+    if (!lose->user && rnd() < .07) { SK->phase = PH_PLAY; skPenalty(lose, "HOLDING"); }   // (beaten on the wall, he grabbed him)
     if (win->user) pushFeed("WON THE BOARD BATTLE", "#7CFC9A"); else if (lose->user) pushFeed("LOST THE BATTLE", "#ff7a7a");
     sfx(S_HIT, sndAt(P.x, P.y) * .5, 1.15); }
 }
@@ -521,6 +608,10 @@ static void skGoalCredit(int team, Skater *sc, Skater *as, const std::string &sh
 static int skGIFound(int team) { double t = SK->gt; if (t - SK->gi.kT[team] < 1.0) return 1; if (t - SK->gi.cT[team] < .25) return 2; return 0; }
 void skGoal(int team) {
   if (SK->drill) { pracGoal(team); return; }
+#ifdef HOST_BUILD
+  if (getenv("CHL_ENDBG") && (SK->T[1 - team].g.out)) { const Puck &Q = SK->puck; fprintf(stderr, "EMPTYNET by %d dPull %d dPen %d dPenTeam %d per %d clock %.1f last %s team %d hasShot %d pl %d owner %d x %.0f\n", team, (int)SK->T[1 - team].dPull, (int)SK->dPen.on, SK->dPen.team, SK->per, SK->clock, Q.last ? Q.last->nm.c_str() : "-", Q.last ? Q.last->team : -1, (int)Q.hasShot, (int)Q.pl, (int)(Q.owner != nullptr), Q.lpx); }
+#endif
+  if (SK->dPen.on) skDelayedEnd(team != SK->dPen.team);   // a delayed penalty: their goal wipes it out (an own goal: it's called)
   Puck &P = SK->puck; Team &T = SK->T[team];
   Skater *sc = P.last && P.last->team == team ? P.last : (P.hasShot && P.shot.by) ? P.shot.by : P.last;
   Skater *as = P.lastPasser && P.lastPasser->team == team && P.lastPasser != sc && now() - P.passT < 9000 ? P.lastPasser : nullptr;
@@ -537,10 +628,25 @@ void skGoal(int team) {
   if (getenv("CHL_GDBG")) { const Goalie &G = SK->T[ch].g; const Puck &Pz = SK->puck; fprintf(stderr, "GOAL pose %d an %d out %d dx %.2f ry %.2f z %.2f shot %d touched %d spd %.0f\n", G.hasAn ? (int)G.an.p : -1, (int)G.hasAn, (int)G.out, std::fabs(G.x - Pz.x), Pz.y - G.y, Pz.bz, (int)hadShot, (int)(SK->gt - G.hitT < 1.0), hyp(Pz.vx, Pz.vy)); }
   { extern int g_gzStat[6]; const Puck &Pz = SK->puck; double hz = Pz.bz; int zb = hz < .6 ? 0 : hz < 2.2 ? 1 : 2; g_gzStat[zb]++; g_gzStat[3 + (std::fabs(Pz.y - RK.cy) < 1.2 ? 0 : std::fabs(Pz.y - RK.cy) < 2.4 ? 1 : 2)]++; }   // (tests: where the goals go in)
 #endif
+  const int fsMan = (int)SK->T[1 - team].box.size() - (int)T.box.size();   // (tests: a power-play goal? - before the credit lets the man out)
   if (chal) { auto &R = SK->rev; R = decltype(SK->rev)(); R.on = true; R.team = team; R.kind = gk; R.gi = gk > 0; R.sc = sc; R.as = as; R.shotNm = shotNm; R.shotKind = shotKind;
     R.over = gk == 1 ? rnd() < .82 : gk == 2 ? rnd() < .65 : false; Skater *by = gk == 1 ? SK->gi.kBy[team] : SK->gi.cBy[team]; R.who = by ? (by->user ? std::string("YOU") : by->nm) : "";
     (void)hadShot; }
   else skGoalCredit(team, sc, as, shotNm, shotKind, hadShot);
+  { const bool recent = SK->gt - g_fs.lastShotT < 2.5; const Goalie &cg = SK->T[1 - team].g;   // (tests: what kind of goal)
+    if (cg.out || SK->T[1 - team].pulled) g_fs.gEmpty++; else if (!recent) g_fs.gNoShot++; else { g_fs.goalD[fsBin(g_fs.lastShotD)]++;
+      if (SK->gt - cg.lastSv < 2.5) { if (g_fs.lastShotT > cg.lastSv) g_fs.gReb++; else g_fs.gPiece++;
+#ifdef HOST_BUILD
+        if (getenv("CHL_REBDBG") && g_fs.lastShotT > cg.lastSv) fprintf(stderr, "REB save->shot %.2f s  shot dist %.1f  goalie cd %.2f  pose %d an %d spr %.2f  gpos x %.1f y %.1f  puck y %.1f z %.2f\n", g_fs.lastShotT - cg.lastSv, g_fs.lastShotD, cg.cd - SK->gt, (int)cg.an.p, (int)cg.hasAn, cg.spr, (cg.x - defendX(cg.team)) * tdir(cg.team), cg.y - RK.cy, P.y - RK.cy, P.bz);
+#endif
+      } /* (a second shot off the rebound / the first one, through him) */ if (P.shot.tip || P.shot.defl) g_fs.gTip++; if (g_fs.lastOneT) g_fs.gOne++;
+      if (shotKind == SH_SLAP) g_fs.gSlap++; else if (shotKind == SH_BACK) g_fs.gBack++; else g_fs.gWrist++; }
+    if (fsMan > 0) g_fs.gPP++; else if (fsMan < 0) g_fs.gSH++;
+#ifdef HOST_BUILD
+    if (fsMan != 0 && getenv("CHL_PPDBG")) { std::string a, b; for (Skater *q : T.on) a += std::to_string((int)q->x) + ","; for (Skater *q : SK->T[1 - team].on) b += std::to_string((int)q->x) + ",";
+      fprintf(stderr, "PPGOAL %s team %d  empty %d  shot recent %d dist %.1f one %d  per %d clock %.0f  scorers [%s] others [%s] goalie %.0f\n", fsMan > 0 ? "PP" : "SH", team, (int)(cg.out || SK->T[1 - team].pulled), (int)recent, g_fs.lastShotD, (int)g_fs.lastOneT, SK->per, SK->clock, a.c_str(), b.c_str(), cg.x); }
+#endif
+  }
   SK->banner = {2.2, team == 0 ? "GOAL!" : "GOAL", (sc ? sc->nm : "") + (as ? "  (A: " + as->nm + ")" : ""), team == 0 ? hex("#60a5fa") : hex("#ff5252")};
   SK->gcol = team == 0 ? hex("#22c55e") : hex("#ef4444"); SK->goalT = 0;
   if (team == SK->homeTi) { sfx(S_HORN, .85, 1); sfx(S_CHEER, .8, rand(.97, 1.03)); } else sfx(S_BOO, .85, rand(.96, 1.03));   // the home crowd: cheers for theirs, boos for the road team
@@ -654,6 +760,7 @@ void skPeriodEnd() {
 bool skProBench() { return SK && mode == "pro" && !SK->ut && !SK->drill && SK->T[0].lines.size() == 3 && SK->uLine >= 0 && SK->uLine < 3 && SK->T[0].lines[(size_t)SK->uLine].size() == 2; }
 // how long a line stays out (game seconds): the top line plays the longest shifts, the third line the shortest
 static double skShiftLen(int li) { static const double S[3] = {38, 28, 20}; return S[std::max(0, std::min(2, li))]; }
+double skShiftLenPub(int li) { return skShiftLen(li); }
 static double skBenchRest(const Src *src, double f) {
   if (!src || src->en < 0) return 100; double r = std::max(0.0, SK->gt - src->et - 3); static const double LG[4] = {1, 1.1, 1.2, 1.3};
   return std::min(100.0, src->en + r * 2.75 * (.7 + .6 * f) * LG[src->lg]);
@@ -679,6 +786,7 @@ static bool skChangeLine(int ti, bool fly) {
   bool youOn = ti == 0 && U && !ut && (!pb || T.li == SK->uLine);   // Be a Pro: you are on the ice only with your line
   std::vector<Role> roles = youOn ? skMateRoles(skUserRole()) : std::vector<Role>{R_C, R_LW, R_RW};
   for (Skater *o : olds) if (o->src) { o->src->en = o->st; o->src->et = SK->gt; o->src->lg = pkT(o, PK_LUNGS); }
+  (fly ? g_fs.chgFly : g_fs.chgStop)++; g_fs.shiftSum += T.lineT;
   std::vector<Skater *> nw;
   for (size_t k = 0; k < L.size(); k++) { Role r = k < roles.size() ? roles[k] : R_RW; Skater *np = skMk(ti, r, L[k], false);
     Skater *op = nullptr; for (Skater *o : olds) if (o->role == r) { op = o; break; } if (!op && k < olds.size()) op = olds[k];
@@ -789,6 +897,7 @@ void skToFaceoff(const std::string &name, Col col, const std::string &sub) {
   SK->benchRun = false;
   if (name != "FINAL") for (int ti = 0; ti < 2; ti++) { Team &T = SK->T[ti];
     if (T.lines.size() < 2 || !T.box.empty() || T.pulled) continue;
+    if (SK->iceNoChg == ti) { if (ti == 0 && SK->user && onTeam(0, SK->user)) pushFeed("ICING - NO LINE CHANGE", "#ffb300"); continue; }   // (they iced it: they stay out)
     if (ti == 0 && skProBench()) {   // Be a Pro: a long shift ends at the whistle; you come off if you're spent
       bool chg = SK->uBench ? T.lineT > skShiftLen(T.li) * .6 : (SK->user->st < 35 || SK->user->tired || T.lineT > skShiftLen(T.li) * 1.6);   // (the coach shortens a lower line's shifts)
       if (chg && skChangeLine(0, false)) SK->lineNote = {3, T.li}; else for (Skater *p : T.on) p->st = std::min(100.0, p->st + 5); continue; }
@@ -796,6 +905,7 @@ void skToFaceoff(const std::string &name, Col col, const std::string &sub) {
     if (cur < 72 || T.lineT > 45) { int nx = skNextLine(T, false);
       if (nx >= 0) { T.li = (nx + T.lines.size() - 1) % T.lines.size(); if (skChangeLine(ti, false) && ti == 0) SK->lineNote = {3, T.li}; } }
     else for (Skater *p : T.on) p->st = std::min(100.0, p->st + 5); }
+  SK->iceNoChg = -1;
   SK->phase = PH_TRANS; goMode(name, [] { if (SK && SK->phase == PH_TRANS) skResume(); }, col, true, sub);
 }
 

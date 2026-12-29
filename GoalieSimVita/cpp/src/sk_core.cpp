@@ -76,6 +76,7 @@ Skater *skMk(int team, Role role, Src *src, bool user) {
   p->team = team; p->role = role; p->src = src; p->user = user; p->nm = user ? "ROOKIE" : src ? src->nm : "?"; p->star = src && src->star;
   p->at = skAttr(src, user); p->ang = team == 0 ? 0 : PI; p->ph = rnd() * 6;
   p->pks = user ? proUserPerks() : pkOfSrc(src); p->sh = user ? g_meSh : skShoots(src); p->tend = user ? TD_USER : skTend(src);
+  { const Size Z = skSize(src); p->wt = Z.wt; p->htIn = Z.ht; }
   p->dec = rnd() * .3; { Look L = user && g_meLookOn ? g_meLook : lookOf(p->nm); p->skin = skinTone(L.skin); p->face = L.face; p->hair = L.hair; p->hairC = L.hairC; p->brow = L.brow; p->build = L.build; p->expr = L.expr; p->eye = L.eye; p->eyeC = L.eyeC; p->her = L.her; p->herW = L.herW; }
   return p;
 }
@@ -283,7 +284,7 @@ void skPosLine(std::vector<Src *> &L, const std::vector<Role> &roles) {
   L = out;
 }
 void skFaceoff(double x, double y) {
-  SK->gcd = false; SK->hasBat = false;
+  SK->gcd = false; SK->hasBat = false; SK->dOff.on = false;
   Puck &P = SK->puck; P.owner = nullptr; P.vx = P.vy = 0; P.x = x; P.y = y; P.passTo = nullptr; P.hasShot = false; P.chk = -1; P.bz = 0; P.bvz = 0; P.wob = 0;
   double tl = trLeft();
   SK->phase = PH_FACEOFF; SK->fo = Faceoff(); SK->fo.x = x; SK->fo.y = y; SK->fo.show = rand(1.15, 2.4) + (tl > 0 ? tl + .7 : 0); SK->fo.close = rand(.5, 1.15); SK->fo.ease = (int)std::floor(rnd() * 4);
@@ -349,8 +350,8 @@ void skStart() {
 #ifdef HOST_BUILD
     if (const char *e = getenv("CHL_GFORM")) g.form = atof(e);   // test: every goalie's form tonight
 #endif
+    if (const char *e = getenv("CHL_GOVR")) { double v = atof(e); GS &q = g.gs; q.agi = q.glv = q.blk = q.pad = q.chs = q.sta = q.rec = q.rd = q.ovr = q.gh = q.gl = q.bh = q.bl = v; }   // test: every goalie at one rating (the Godot app's recordings too)
 #ifdef HOST_BUILD
-    if (const char *e = getenv("CHL_GOVR")) { double v = atof(e); GS &q = g.gs; q.agi = q.glv = q.blk = q.pad = q.chs = q.sta = q.rec = q.rd = q.ovr = q.gh = q.gl = q.bh = q.bl = v; }   // test: every goalie at one rating
     if (const char *e = getenv("CHL_GSET")) { double a, b, c, dd; if (sscanf(e, "%lf,%lf,%lf,%lf", &a, &b, &c, &dd) == 4) { g.gs.gh = a; g.gs.gl = b; g.gs.bh = c; g.gs.bl = dd; } }   // test: every goalie's glove/blocker splits
 #endif
   }
@@ -490,6 +491,8 @@ void skShoot(Skater *p, double dx, double dy, double charge, ShotKind kind, doub
   { double dn0 = hyp(attackX(p->team) - p->x, RK.cy - p->y);
     if (kind == SH_WRIST && dn0 < 45 && skInZone(p)) { int t = pkCan(p, PK_FLICK); if (t) { flk = t; spd *= (t == 1 ? 1.15 : t == 2 ? 1.25 : 1.35); err *= .85; pkSpend(p, PK_FLICK); } }
     if (p->gotPass && SK->gt - p->gotT < .6 && dn0 < 50) { int t = pkCan(p, PK_OTKING); if (t) { otk = t; spd *= (t == 1 ? 1.15 : t == 2 ? 1.25 : 1.35); pkSpend(p, PK_OTKING); } } }
+  // THE ONE-TIMER: off the pass without stopping it - a little harder, a little less sure, and the goalie's still moving across
+  const bool oneT = p->gotPass && SK->gt - p->gotT < .45 && kind != SH_BACK; if (oneT) { spd *= 1.07; err *= 1.12; if (p->user) pushFeed("ONE-TIMER", "#93c5fd"); }
   double fat = p->tired ? 0 : clamp(p->st / 30, 0, 1); spd *= .8 + .2 * fat; err *= 1 + (1 - fat) * .7;
   { double near = 1e9; for (Skater *o : SK->T[1 - p->team].on) near = std::min(near, hyp(o->x - p->x, o->y - p->y));   // POISE: shooting with a man on you
     if (near < 7) err *= 1 + (1 - near / 7) * (1 - clamp(p->at.poise / 10, 0, 1)) * .8; }
@@ -505,13 +508,25 @@ void skShoot(Skater *p, double dx, double dy, double charge, ShotKind kind, doub
     if (zt < .75) { P.bz = .06; P.bvz = rand(.5, 2); } else { P.bz = .15; P.bvz = (zt - .15 + .5 * PG * tt * tt) / tt; }
     P.wob = kind == SH_SLAP ? .15 : .05; }
   P.id++;
-  P.mag = 0; P.hasShot = true; P.shot = Shot(); P.shot.team = p->team; P.shot.by = p; P.shot.spd = spd; P.shot.h = hh; P.shot.flk = flk; P.shot.otk = otk;
+  P.mag = 0; P.hasShot = true; P.shot = Shot(); P.shot.team = p->team; P.shot.by = p; P.shot.spd = spd; P.shot.h = hh; P.shot.flk = flk; P.shot.otk = otk; P.shot.one = oneT;
   P.shot.dk = (p->hasDk && p->dk.drag) || (p->hasDk && p->dk.t < .6); P.shot.kind = slapT ? SH_SLAP : kind == SH_BACK ? SH_BACK : SH_WRIST;
   skGoalieReact(SK->T[1 - p->team].g, P.x, P.y, P.vx, P.vy, hh);   // after the shot is set up: his read uses what kind of shot it is
-  P.pl = false; P.clearTips(); P.last = p; P.passTo = nullptr; P.chk = -1; P.saucer = false;
+  P.pl = false; P.clearTips(); P.last = p; P.passTo = nullptr; P.chk = -1; P.saucer = false; P.lpx = p->x; P.lpy = p->y; P.lpt = p->team; P.clr = false;
   p->wind = 0; p->windT = 0; p->shK = slapT ? 1 : P.shot.kind == SH_BACK ? 2 : 0; p->folK = slapT ? 1 : p->shK == 2 ? .7 : .62; p->folT = slapT ? .42 : .32;   // (a longer follow-through, drawn)
   skTagIcing(p);
   SK->T[p->team].shots++;
+  { const int man = (int)SK->T[1 - p->team].box.size() - (int)SK->T[p->team].box.size(); if (man > 0) g_fs.ppSF++; else if (man < 0) g_fs.ppSA++;
+#ifdef HOST_BUILD
+    if (man != 0 && getenv("CHL_PPDBG")) { double nd = 99; for (Skater *o : SK->T[1 - p->team].on) nd = std::min(nd, hyp(o->x - p->x, o->y - p->y));
+      fprintf(stderr, "PPSHOT %s dist %.1f across %.1f  nearest D %.1f  one %d kind %d  defenders %zu\n", man > 0 ? "PP" : "SH", hyp(attackX(p->team) - p->x, RK.cy - p->y), p->y - RK.cy, nd, (int)(p->gotPass && SK->gt - p->gotT < .6), (int)P.shot.kind, SK->T[1 - p->team].on.size()); }
+#endif
+  }
+  { const double dn = hyp(attackX(p->team) - p->x, RK.cy - p->y); g_fs.shots++; if (SK->gt - SK->T[1 - p->team].g.lastSv < 2.5) { g_fs.rebShots++; if (g_fs.svK >= 0 && g_fs.svK < 12) g_fs.rebK[g_fs.svK]++;
+#ifdef HOST_BUILD
+    if (getenv("CHL_REB2")) { double nd = 99; for (Skater *o : SK->T[1 - p->team].on) nd = std::min(nd, hyp(o->x - p->x, o->y - p->y)); const Goalie &G = SK->T[1 - p->team].g;
+      fprintf(stderr, "RSHOT svK %d after %.2f  got it %.2f before  at out %.1f across %.1f  dist %.1f  nearest D %.1f  goalie out %.1f y %.1f an %d pose %d  tend %d\n", g_fs.svK, SK->gt - G.lastSv, SK->gt - p->gotT, (p->x - attackX(p->team)) * -tdir(p->team), p->y - RK.cy, dn, nd, (G.x - defendX(G.team)) * tdir(G.team), G.y - RK.cy, (int)G.hasAn, (int)G.an.p, (int)p->tend); }
+#endif
+  } g_fs.shotD[fsBin(dn)]++; g_fs.lastShotD = dn; g_fs.lastShotT = SK->gt; g_fs.lastOneT = p->gotPass && SK->gt - p->gotT < .6; if (g_fs.lastOneT) g_fs.oneT++; }
   if (p->user) { SK->me.shots++; fillStat(slapT ? "spow" : "wpow", .018); }   // power grows with every shot you take
 }
 // auto aim: the best shot on the goalie - the bigger gap, high or low by which of glove / blocker / pads is weakest
@@ -549,12 +564,26 @@ void skPass(Skater *p, Skater *to, double pw, bool sau) {
   sfx(S_PASS, sndAt(p->x, p->y) * (.7 + .35 * pw), rand(.95, 1.08));
   SK->T[p->team].pa++;
   if (saucer) { double ft = hyp(lx - p->x, ly - p->y) / spd; P.bz = .15; P.bvz = clamp(PG * ft * .5 * (.85 + p->at.pass * .012), 5, 12.5); }
-  p->passT = SK->gt; P.passTo = to; P.lastPasser = p; P.passT = now(); P.last = p; P.hasShot = false; P.id++; P.saucer = saucer;
+  p->passT = SK->gt; P.passTo = to; P.lastPasser = p; P.passT = now(); P.last = p; P.hasShot = false; P.id++; P.saucer = saucer; P.lpx = p->x; P.lpy = p->y; P.lpt = p->team; P.clr = false;
   P.mag = perk ? (otT == 1 ? 3 : otT == 2 ? 5 : 8) : 0; P.pl = true; P.clearThru(); P.clearTips(); P.pp = pw;
   if (perk) pkSpend(p, PK_ONETOUCH);
   if (pw > .3 && p->user) pushFeed("POWER PASS", "#93c5fd");
   if (saucer && p->user) pushFeed("SAUCER PASS", "#93c5fd");
   skTagIcing(p);
+}
+// a CLEAR or a DUMP: the puck sent somewhere, to nobody - up the boards, off the glass, a flip out over the sticks,
+// in deep for the chase. Not a shot and not a pass: an iced one is icing; one straight over the glass from his own
+// end is delay of game (skOutOfPlay)
+void skClear(Skater *p, double tx, double ty, double spd, double lift, bool dump) {
+  Puck &P = SK->puck; if (P.owner != p || p->chopT > 0) return;
+  const double acc = clamp(p->at.pass, 1, 10), a = std::atan2(ty - p->y, tx - p->x) + (11 - acc) * .8 * PI / 180 * (rnd() + rnd() - 1);
+  skRelease(p); P.vx = std::cos(a) * spd; P.vy = std::sin(a) * spd; P.x = p->x + std::cos(a) * 2; P.y = p->y + std::sin(a) * 2;
+  P.bz = lift > 0 ? .15 : 0; P.bvz = std::max(0.0, lift); P.wob = lift > 6 ? .2 : 0;
+  sfx(lift > 10 ? S_WRIST : S_PASS, sndAt(p->x, p->y) * .8, rand(.86, .98));
+  p->passT = SK->gt; P.passTo = nullptr; P.lastPasser = p; P.passT = now(); P.last = p; P.hasShot = false; P.id++; P.saucer = false; P.mag = 0; P.pl = false;
+  P.clearThru(); P.clearTips(); P.pp = 0; P.lpx = p->x; P.lpy = p->y; P.lpt = p->team;
+  P.clr = (p->x - skBlueX(1 - p->team)) * tdir(p->team) < 0;   // (behind his own blue line)
+  skTagIcing(p); (dump ? g_fs.dumps : g_fs.clears)++;
 }
 double skSpinCost(const Skater *p) { return 50 - p->at.stam * 1.5; }
 bool skSpin(Skater *p) {
@@ -599,7 +628,7 @@ void skDekeUpdate(Skater *p, double dt) {
   }
   p->dkLat = lat; p->dkF = fw;
 }
-void skPenalty(Skater *p, const char *kind);
+// (skPenalty: sk_int.h)
 // the sweep poke check (sk_play): does a sweep through his puck knock it loose? Your stickhandling against his hands
 // and dekes (a toe drag pulls it out of reach); EYES ON THE PRIZE and DANGLE as for the old poke
 // dribbling (shifting it forehand-backhand) protects the puck from poke checks for a moment: how much is your hands
@@ -627,7 +656,8 @@ bool skPoke(Skater *p, Skater *c, double base) {
     skRelease(c); c->cool = .6; p->cool = std::max(p->cool, .4); { double a = p->ang + rand(-.75, .75), sp = rand(26, 38); P.vx = std::cos(a) * sp + c->vx * .35; P.vy = std::sin(a) * sp + c->vy * .35; }
     P.last = c; P.hasShot = false; P.passTo = nullptr; P.ice = -1; return true;
   }
-  if (rnd() < (p->user ? (p->pokes.size() >= 3 ? .38 : .03) : (p->pokes.size() >= 3 ? .08 : .012))) { c->stun = std::max(c->stun, .5); skPenalty(p, "TRIPPING"); }
+  // a jab that misses the puck and gets him instead: on his hands or his stick it's a slash, into his skates a trip
+  if (rnd() < (p->user ? (p->pokes.size() >= 3 ? .38 : .03) : (p->pokes.size() >= 3 ? .08 : .012))) { c->stun = std::max(c->stun, .5); skPenalty(p, rnd() < .65 ? "SLASHING" : "TRIPPING"); }
   return false;
 }
 double skStam(Skater *p, bool want, bool moving, double dt) {
@@ -658,6 +688,7 @@ static Job skDefJob(Skater *p, Team &T, Skater *car, double ownX) {
   if (T.prs && T.prs != press && std::find(cand.begin(), cand.end(), T.prs) != cand.end() && dc(T.prs) < dc(press) + 7) press = T.prs;
   T.prs = press;
   if (p == press) return J_PRESS;
+  return J_MARK;   // (everyone else takes a man: sk_play.cpp skCoverSpot - the net front only when there's a man spare)
   if (std::fabs(car->x - ownX) > 75) return J_MARK;
   std::vector<Skater *> rest; for (Skater *q : T.on) if (q != press && (!q->user || g_autoplay)) rest.push_back(q);
   auto want = [](Skater *q) { return q->tend == TD_NET ? 0 : q->tend == TD_REB ? 1 : 2; };
@@ -783,8 +814,14 @@ void skHit(Skater *a, Skater *b) {
   }
   Puck &P = SK->puck; bool had = P.owner == b, nearP = !P.owner && hyp(P.x - b->x, P.y - b->y) < 5;
   double hp = a->hitPow ? a->hitPow : 1; a->hitPow = 1;
-  double bp = b->at.poise, pw = clamp((.65 + (a->at.chk - bp) * .06 + a->at.chk * .025) * hp, .25, 1.7);
   double dx = b->x - a->x, dy = b->y - a->y, d = hyp(dx, dy); if (!d) d = 1;
+  // MOMENTUM: his weight and how fast he's going into the man, against the man's weight - a big man moving rocks a
+  // small one; a small man running into a big one bounces off him
+  const double va = std::max(0.0, (a->vx * dx + a->vy * dy) / d), mk = clamp(std::pow(a->wt / std::max(150.0, b->wt), .6) * clamp(.78 + va / 70, .8, 1.25), .55, 1.5);
+  if (mk < .72 && !a->user && rnd() < .7) { a->vx = -dx / d * 9; a->vy = -dy / d * 9; a->stun = std::max(a->stun, .3); a->dash = 0; SK->T[a->team].hits++; g_fs.bounce++;
+    { double v = sndAt(b->x, b->y); sfx(S_HIT, v * .6, rand(1.0, 1.1)); } if (b->user) pushFeed("HE BOUNCED OFF YOU", "#7CFC9A"); return; }
+  if (mk < .72 && a->user) pushFeed("HE'S BIGGER THAN YOU", "#cbd5e1");
+  double bp = b->at.poise, pw = clamp((.65 + (a->at.chk - bp) * .06 + a->at.chk * .025) * hp * mk, .25, 1.7);
   double bs = hyp(b->vx, b->vy), into = bs > 6 ? (-(b->vx * dx + b->vy * dy) / (bs * d)) : 0, spdK = clamp(bs / 24, 0, 1);
   bool headOn = into > .45, behind = into < -.45;
   b->vx += dx / d * 15 * pw; b->vy += dy / d * 15 * pw;
@@ -822,25 +859,81 @@ void skHit(Skater *a, Skater *b) {
   if (b->user) { pushFeed(stunned ? "YOU GOT ROCKED" : "YOU GOT HIT", "#ff7a7a"); fillStat("poise", stunned ? .02 : .012); }
   bool justHad = SK->gt - b->passT < .8 || (SK->puck.last == b && SK->gt - b->lostT < .8);
   if (!had && !nearP && !justHad && rnd() < (hp < .7 ? .1 : .42) + a->at.chk * .015) skPenalty(a, rnd() < .6 ? "INTERFERENCE" : "ROUGHING");
+  else if (stunned && !a->user && rnd() < .03) skPenalty(a, "HIGH-STICKING");   // (the stick came up with the hit)
 }
 bool g_rOff = true, g_rIce = true, g_rPen = true;
 void pracPenalty(Skater *p, const char *kind);
 // a goalie's height, from his name (so he is always the same size): 5'10" to 6'7", most of them 6'1" to 6'4" like the NHL's
 int gHeightOf(const std::string &nm) { unsigned h = 2166136261u; for (char c : nm) { h ^= (unsigned char)c; h *= 16777619u; } if (nm.empty()) return 74;
   int a = (int)(h % 5), b = (int)((h >> 8) % 5), c = (int)((h >> 16) % 2); return 70 + a + b + c; }
-void skPenalty(Skater *p, const char *kind) {
-  if (SK->drill) { pracPenalty(p, kind); return; }   // (a drill: called, counted - nobody goes to the box)
-  if (!g_rPen) return;   // penalties off (Settings)
-  Team &T = SK->T[p->team]; if (!T.box.empty() || SK->phase != PH_PLAY) return;
-  if (SK->hasRef) SK->ref.arm = 2.6;
-  auto it = std::find(T.on.begin(), T.on.end(), p); if (it == T.on.end()) return;
+// into the box and the books (no whistle of its own)
+static bool skToBox(Skater *p, const std::string &kind) {
+  Team &T = SK->T[p->team]; auto it = std::find(T.on.begin(), T.on.end(), p); if (it == T.on.end() || !T.box.empty()) return false;
+  if (SK->puck.owner == p) SK->puck.owner = nullptr;
   T.on.erase(it); T.box.push_back({p, SK_PEN, false, 0}); p->stun = 0; p->dash = 0;
-  T.pen++; SK->T[1 - p->team].ppn++;
+  T.pen++; SK->T[1 - p->team].ppn++; g_fs.pen[kind]++;
   if (p->user) SK->me.pim += 2;
+  return true;
+}
+static void skPenBanner(Skater *p, const std::string &kind) { SK->banner = {1.6, "PENALTY", (p->user ? std::string("YOU") : p->nm) + " - " + kind + " (2:00 = 20s)", hex("#ffb300")}; }
+// the whistle on a penalty: he goes off, the faceoff's in his end
+static void skPenaltyStop(Skater *p, const std::string &kind) {
+  if (SK->hasRef) SK->ref.arm = 2.6;
+  if (!skToBox(p, kind)) return;
   Puck &P = SK->puck; P.owner = nullptr; P.vx = P.vy = 0; P.hasShot = false; P.passTo = nullptr; P.ice = -1;
   SK->phase = PH_STOP; SK->stopT = 1.6;
   SK->hasNextFo = true; SK->nextFo = {defendX(p->team) + tdir(p->team) * 20, P.y < RK.cy ? RK.cy - 22 : RK.cy + 22};
-  SK->banner = {1.6, "PENALTY", (p->user ? std::string("YOU") : p->nm) + " - " + kind + " (2:00 = 20s)", hex("#ffb300")};
+  skPenBanner(p, kind);
+}
+void skPenalty(Skater *p, const char *kind, bool now) {
+  if (SK->drill) { pracPenalty(p, kind); return; }   // (a drill: called, counted - nobody goes to the box)
+  if (!g_rPen) return;   // penalties off (Settings)
+  Team &T = SK->T[p->team]; if (!T.box.empty() || SK->phase != PH_PLAY || SK->dPen.on) return;
+  if (std::find(T.on.begin(), T.on.end(), p) == T.on.end()) return;
+  // THE DELAYED PENALTY: his team hasn't got the puck - the arm goes up and play goes on until they touch it
+  const Puck &P = SK->puck;
+  if (!now && !(P.owner && P.owner->team == p->team)) {
+    SK->dPen.on = true; SK->dPen.team = p->team; SK->dPen.p = p; SK->dPen.kind = kind; SK->dPen.t0 = SK->gt; g_fs.dPen++;
+    if (SK->hasRef) SK->ref.arm = 30;   // (up until the whistle)
+    const int ut = SK->user ? SK->user->team : -1;
+    pushFeed(std::string("DELAYED PENALTY - ") + kind + (p->user ? " (YOU)" : ""), ut == p->team ? "#ff7a7a" : ut >= 0 ? "#7CFC9A" : "#cbd5e1");
+    return; }
+  skPenaltyStop(p, kind);
+}
+// the goalie to the bench for the extra man while a delayed penalty's on (and back at the whistle)
+void skDelayPull(int ti, bool on) {
+  Team &t = SK->T[ti];
+  if (on) { if (t.pulled || t.g.out || t.bench.empty()) return;
+    t.pulled = true; t.dPull = true; t.g.out = true; Src *s = t.bench.front(); t.bench.erase(t.bench.begin());
+    Skater *x = skMk(ti, R_X, s, false); x->lane = 0; t.on.push_back(x); t.extra = x; x->x = RK.L / 2 - tdir(ti) * 4; x->y = RK.Wd - 3; x->ang = ti == 0 ? 0 : PI;
+    g_fs.dPenPull++; pushFeed(ti == 0 ? "GOALIE TO THE BENCH - EXTRA ATTACKER" : t.name + " GOALIE TO THE BENCH", "#ff9800"); return; }
+  if (!t.dPull) return;
+  t.dPull = false; t.pulled = false; t.g.out = false; Skater *ex = nullptr;
+  if (std::find(t.on.begin(), t.on.end(), t.extra) != t.on.end()) ex = t.extra;
+  else for (auto it = t.on.rbegin(); it != t.on.rend(); ++it) if (!(*it)->user) { ex = *it; break; }
+  if (ex && t.on.size() > 3) { if (SK->puck.owner == ex) SK->puck.owner = nullptr; if (SK->puck.passTo == ex) SK->puck.passTo = nullptr; t.on.erase(std::find(t.on.begin(), t.on.end(), ex)); if (ex->src) t.bench.push_back(ex->src); }
+  t.extra = nullptr;
+}
+void skDelayedTick() {
+  auto &D = SK->dPen; if (!D.on) return; Puck &P = SK->puck;
+  if (!D.p || !onTeam(D.team, D.p)) { D.on = false; skDelayPull(1 - D.team, false); return; }   // (he's off the ice - a change: let it go)
+  // the whistle: his team has the puck (or it's run on long enough)
+  if ((P.owner && P.owner->team == D.team) || SK->gt - D.t0 > 30) { Skater *p = D.p; std::string k = D.kind; D.on = false; skDelayPull(1 - D.team, false); skPenaltyStop(p, k); return; }
+  // the extra attacker: once they have it out of their own end, their goalie heads for the bench
+  const int N = 1 - D.team; Team &TN = SK->T[N];
+  if (!TN.pulled && !TN.g.out && P.owner && P.owner->team == N && (P.x - skBlueX(1 - N)) * tdir(N) > 2 && SK->gt - D.t0 > .8 && TN.box.size() <= SK->T[D.team].box.size()) skDelayPull(N, true);
+}
+void skDelayedEnd(bool goalByOther) {
+  auto &D = SK->dPen; if (!D.on) return; D.on = false;
+  skDelayPull(1 - D.team, false);
+  if (SK->hasRef) SK->ref.arm = std::min(SK->ref.arm, 1.6);
+  if (goalByOther) { g_fs.dPenWiped++; pushFeed("GOAL ON THE DELAYED PENALTY - IT'S WIPED OUT", "#ffd54a"); return; }
+  Skater *p = D.p; if (!p || !skToBox(p, D.kind)) return;
+  const bool perEnd = SK->clock <= 0 || SK->nextPer || SK->endAfter;
+  if (!perEnd && SK->phase != PH_GOAL) { SK->hasNextFo = true; SK->nextFo = {defendX(D.team) + tdir(D.team) * 20, SK->puck.y < RK.cy ? RK.cy - 22 : RK.cy + 22}; }
+  if (SK->phase == PH_HOLD) { SK->hold.on = false; SK->phase = PH_STOP; SK->stopT = 1.6; Puck &P = SK->puck; P.owner = nullptr; P.vx = P.vy = 0; }
+  if (SK->phase == PH_STOP) SK->stopT = std::max(SK->stopT, 1.6);
+  if (SK->phase != PH_GOAL) skPenBanner(p, D.kind);
 }
 void skBoxOut(Team &T, int ti, Skater *p) {
   if (p->benchGhost) return;

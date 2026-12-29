@@ -31,6 +31,10 @@ void skShoot(Skater *p, double dx, double dy, double charge, ShotKind kind, doub
 void skAutoShot(Skater *p, ShotKind kind, double charge);
 bool skLaneBlocked(const Skater *p, const Skater *to);
 void skPass(Skater *p, Skater *to, double pw = 0, bool sau = false);
+void skClear(Skater *p, double tx, double ty, double spd, double lift, bool dump);   // a clear or a dump: sent somewhere, to nobody
+Pt skFoSpot(double x, double y, int team);   // the faceoff dot for a stoppage there (an attacker's own play in his attacking zone: outside the line)
+double skShiftLenPub(int li);
+double skBlueX(int t);
 bool skSpin(Skater *p);
 double skDekeSide(const Skater *p, double mx, double my);
 bool skDeke(Skater *p, double s);
@@ -50,7 +54,10 @@ void skGlassHit(double x, double y, double a);
 void skSpray(Skater *p, double v);
 void skSprayUpd(double dt);
 void skHit(Skater *a, Skater *b);
-void skPenalty(Skater *p, const char *kind);
+void skPenalty(Skater *p, const char *kind, bool now = false);   // now: called at once (delay of game) - otherwise delayed while the other team has the puck
+void skDelayedTick();                  // a delayed penalty, each frame of play
+void skDelayedEnd(bool goalByOther);   // play stopped (or a goal): the penalty's called - or wiped out by their goal
+void skDelayPull(int ti, bool on);     // the goalie to the bench for the extra man on a delayed penalty / back
 void skBoxOut(Team &T, int ti, Skater *p);
 void skBoxTick(double dt);
 void skRefUpdate(double dt);

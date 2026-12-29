@@ -73,6 +73,7 @@ void skHUD(const Layout &lay) {
     if (inBox) { txt = (inBox->ob ? std::string("OVER THE BOARDS  ") : std::string("YOU ARE IN THE BOX  ")) + istr((int)std::ceil(inBox->t)) + "s" + (skProBench() ? "   TRIANGLE: SIM" : ""); col = hex("#ffb300"); }
     else if (b1.size() > b0.size()) { bool ko = false; for (auto &b : b1) if (b.ko) ko = true; txt = (ko ? std::string("3 ON 2  ") : std::string("POWER PLAY  ")) + istr((int)std::ceil(b1[0].t)) + "s"; col = hex("#7CFC9A"); }
     else if (b0.size() > b1.size()) { bool ko = false; for (auto &b : b0) if (b.ob) ko = true; txt = (ko ? std::string("MAN DOWN  ") : std::string("PENALTY KILL  ")) + istr((int)std::ceil(b0[0].t)) + "s"; col = hex("#ff7a7a"); }
+    if (txt.empty() && (SK->dPen.on || SK->dOff.on)) { const bool pen = SK->dPen.on; txt = pen ? "DELAYED PENALTY  " + upper(SK->T[SK->dPen.team].name) : "DELAYED OFFSIDE  " + upper(SK->T[SK->dOff.team].name); col = hex(pen ? "#facc15" : "#93c5fd"); }
     if (!txt.empty()) { double yy = SK->bugB.y + SK->bugB.h + 4 + .04 * U + .019 * U, bxx = SK->bugB.x;
       cached(Key("skpp") << txt << col << bxx << std::round(yy) << U, [&] { ctx.font(.022 * U); ctx.textMid(AL_LEFT);
         double tw2 = ctx.measure(txt) + .03 * U; ctx.fill(rgba(8, 12, 24, .8)); ctx.rr(bxx, yy - .018 * U, tw2, .036 * U, .008 * U); ctx.fillPath(); ctx.fill(col); ctx.fillText(txt, bxx + .015 * U, yy); }); } }
@@ -201,6 +202,9 @@ void hudGui(J &o) {
     else if (b1.size() > b0.size()) { bool ko = false; for (auto &b : b1) if (b.ko) ko = true; txt = ko ? "3 ON 2" : "POWER PLAY"; left = b1[0].t; col = "#7CFC9A"; }
     else if (b0.size() > b1.size()) { bool ko = false; for (auto &b : b0) if (b.ob) ko = true; txt = ko ? "MAN DOWN" : "PENALTY KILL"; left = b0[0].t; col = "#ff7a7a"; }
     if (!txt.empty()) { J &p = o["pp"]; p["t"] = txt; p["c"] = col; p["s"] = (int)std::ceil(left); p["f"] = clamp(left / 120, 0, 1); } }
+  // the arm's up: a delayed penalty (on whom), a delayed offside (whose men have to tag up)
+  if (SK->dPen.on || SK->dOff.on) { J &q = o["dl"]; const bool pen = SK->dPen.on; const int t = pen ? SK->dPen.team : SK->dOff.team;
+    q["t"] = pen ? "DELAYED PENALTY" : "DELAYED OFFSIDE"; q["w"] = upper(SK->T[t].ab.size() == 3 ? SK->T[t].ab : abbr(SK->T[t].name)); q["c"] = pen ? "#facc15" : "#93c5fd"; q["k"] = pen ? SK->dPen.kind : std::string("TAG UP"); }
   { Skater *me = SK->user; double f = me->st / 100;
     if (SK->uBench) { J &u = o["ub"]; u["li"] = SK->T[0].li + 1; u["f"] = clamp(f, 0, 1); }
     else { J &s = o["st"]; s["f"] = clamp(f, 0, 1); s["c"] = me->tired ? "#ff5252" : me->sprint ? "#ff9800" : f < .25 ? "#ff5252" : "#38bdf8";

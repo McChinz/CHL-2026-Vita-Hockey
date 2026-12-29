@@ -5,6 +5,8 @@
 //    two canvas items - what came before the frame's first 3D (backgrounds) under the 3D, the rest (HUD, menus) over it;
 //  - the 3D: each batch a mesh in the 3D world (a SubViewport set up by game.gd), drawn with the game's own clip matrix
 //    and blending (solid; painted on the ice; see-through; shadows; added light), the broadcast grade on the scene.
+#include <atomic>
+extern std::atomic<bool> g_replayHold;   // (sk_flow.cpp: the goal's celebration waits for the replay)
 #include "chl_game.h"
 #include "gui.h"
 #include <godot_cpp/classes/rendering_server.hpp>
@@ -87,6 +89,8 @@ void ChlGame::_bind_methods() {
   ClassDB::bind_method(D_METHOD("portrait", "key", "spec"), &ChlGame::portrait);
   ClassDB::bind_method(D_METHOD("portraits"), &ChlGame::portraits);
   ClassDB::bind_method(D_METHOD("gui_tap", "key", "id"), &ChlGame::gui_tap);
+  ClassDB::bind_method(D_METHOD("replay_hold", "on"), &ChlGame::replay_hold);
+  ClassDB::bind_method(D_METHOD("mix_world", "a", "b", "k"), &ChlGame::mix_world);
 }
 
 void ChlGame::start(const String &data_dir, const String &asset_dir) { chlb::start(data_dir.utf8().get_data(), asset_dir.utf8().get_data()); }
@@ -184,6 +188,7 @@ bool ChlGame::draw_frame() {
       rs->canvas_item_add_triangle_array(item, idx, a[Mesh::ARRAY_VERTEX], a[Mesh::ARRAY_COLOR], a[Mesh::ARRAY_TEX_UV], PackedInt32Array(), PackedFloat32Array(), t);
       n2++; }
     else if (c.kind == 4) front2 = true;
+    else if (c.kind == 1 && hide3d) { seen3d = true; continue; }   // (the replay's on: what the game draws itself belongs to the live picture - its kept meshes are hidden below)
     else if (c.kind == 1) { seen3d = true; if (dyn >= pool.size()) pool.push_back(makeSlot()); draw3d(c, fr, pool[dyn++], order++); n3++; }
     else if (c.kind == 2) { seen3d = true; auto it = statics.find(c.key);
       if (it == statics.end()) { if (c.n == 0) continue; it = statics.emplace(c.key, makeSlot()).first; }
@@ -192,7 +197,7 @@ bool ChlGame::draw_frame() {
   for (size_t i = dyn; i < pool.size(); i++) if (pool[i].vis) { rs->instance_set_visible(pool[i].inst, false); pool[i].vis = false; }
   for (auto it = statics.begin(); it != statics.end();) {
     Slot &s = it->second;
-    if (s.used != nFrames && s.vis) { rs->instance_set_visible(s.inst, false); s.vis = false; }   // (kept until the game says it's done with it)
+    if ((s.used != nFrames || hide3d) && s.vis) { rs->instance_set_visible(s.inst, false); s.vis = false; }   // (kept until the game says it's done with it; hidden while the replay's on)
     ++it; }
   last2d = n2; last3d = n3; lastV = (int)fr.v.size();
   return true; }
@@ -231,6 +236,26 @@ PackedByteArray ChlGame::apt_crest() const {
 }
 static PackedFloat32Array natFloats(const NatWorld &W);
 PackedFloat32Array ChlGame::world() const { return natFloats(fr.nat); }
+void ChlGame::replay_hold(bool on) { ::g_replayHold.store(on); hide3d = on; }
+// a frame between two of world()'s (k: 0 a, 1 b), for the replay's slow motion: the positions, the bones and the camera
+// blended; anything that counts or names (who's who, the phase, a hand's side) from the nearer frame. If the two aren't
+// the same people in the same order (a change, a man off to the bench) it's simply the nearer frame
+PackedFloat32Array ChlGame::mix_world(const PackedFloat32Array &a, const PackedFloat32Array &b, float k) const {
+  k = std::clamp(k, 0.f, 1.f); const PackedFloat32Array &n = k < .5f ? a : b;
+  const int64_t N = a.size(); if (N != b.size() || N < 25 || a[0] < .5f || b[0] < .5f || a[1] != b[1] || a[2] != b[2]) return n;
+  const int SKF = 408, GKF = 324, ARF = 80; const int nsk = (int)a[1], ngk = (int)a[2]; const int64_t arO = 25 + (int64_t)nsk * SKF + (int64_t)ngk * GKF;
+  if (arO + ARF + 2 > N) return n;
+  for (int i = 0; i < nsk; i++) { const int64_t o = 25 + (int64_t)i * SKF; for (int f : {326, 327, 352, 390, 391}) if (a[o + f] != b[o + f]) return n; }
+  for (int i = 0; i < ngk; i++) { const int64_t o = 25 + (int64_t)nsk * SKF + (int64_t)i * GKF; for (int f : {293, 294, 295}) if (a[o + f] != b[o + f]) return n; }
+  if (a[arO + 18] != b[arO + 18] || a[arO + ARF] != b[arO + ARF] || a[arO + ARF + 1] != b[arO + ARF + 1]) return n;   // (the phase; the rings and snow on the ice)
+  PackedFloat32Array o; o.resize(N); const float *pa = a.ptr(), *pb = b.ptr(), *pn = n.ptr(); float *q = o.ptrw();
+  for (int64_t i = 0; i < N; i++) q[i] = pa[i] + (pb[i] - pa[i]) * k;
+  auto near = [&](int64_t i, int cnt) { for (int j = 0; j < cnt; j++) q[i + j] = pn[i + j]; };
+  near(0, 3);
+  for (int i = 0; i < nsk; i++) { const int64_t s = 25 + (int64_t)i * SKF; near(s + 168, 2); near(s + 215, 2); near(s + 326, 2); near(s + 328, 25); near(s + 390, 2); }   // (his hands' sides, the stick's side and its blade's yaw; his number, team, name, colours, kind; his face's codes)
+  for (int i = 0; i < ngk; i++) { const int64_t g = 25 + (int64_t)nsk * SKF + (int64_t)i * GKF; near(g + 180, 1); near(g + 293, GKF - 293); }
+  near(arO + 18, 2); near(arO + 22, 56); near(arO + 79, 1); near(arO + ARF, N - arO - ARF);   // (the phase and whose goal; the nets, names, crests, the score, the period - the clock blended; what's painted on the ice)
+  return o; }
 // a player's still for a card or a panel (scripts/gui/studio.gd): asked for by key (spec: JSON - nm, j, s, k (skin),
 // g (a goalie), r (shoots right), num, tm (his club), pose, turn); the game's thread poses him (a couple a frame) and
 // portraits() hands over the ones done since: key -> {w: his world (as world()), crest: his club's crest (RGBA)}

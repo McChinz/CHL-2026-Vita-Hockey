@@ -235,6 +235,7 @@ static void loadFont() {
 void chlb::fontAtlas(int &w, int &h, std::vector<uint8_t> &rgba) { std::lock_guard<std::mutex> lk(g_fontMx); w = g_fontW; h = g_fontH; rgba = g_font; }
 
 // ---- starting and stopping
+extern bool g_autoplay;   // (sk_play.cpp)
 static std::string slash(std::string d) { if (!d.empty() && d.back() != '/') d += '/'; return d; }
 void chlb::start(const std::string &dataDir, const std::string &assetDir) {
   if (g_started.exchange(true)) return;
@@ -246,6 +247,7 @@ void chlb::start(const std::string &dataDir, const std::string &assetDir) {
     loadFont(); mus_init();
     g_mus = std::thread([] { while (!g_quit) { mus_pump(); usleep(5000); } });
     g_rng.s ^= (uint64_t)(plat_now_ms() * 1000) | 1; appInit();
+    if (getenv("CHL_AUTOPLAY")) g_autoplay = true;   // (tests: the AI plays your man too - recordings of a game)
     while (!g_quit) frameStep(true); });
 }
 bool chlb::running() { return g_started && !g_quit; }

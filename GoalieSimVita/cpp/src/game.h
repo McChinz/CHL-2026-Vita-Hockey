@@ -67,6 +67,8 @@ struct Skater {
   int num = -1;
   Col skin; int face = 0, hair = 0, hairC = 1, brow = 0, build = 0, expr = 0, eye = 0, eyeC = 0, her = 0, herW = 100;
   double call = 0;   // a teammate calling for the puck (the "!" over his head)
+  double wt = 195; int htIn = 73;   // his weight (lbs) and height (inches): momentum in a hit, how quick he gets going, how far he glides
+  int sup = -1; Skater *mark = nullptr;   // the CPU's positions: his support spot in the attacking zone (0 the net front, 1 high...), the man he's covering
 };
 
 struct PortTri { float x[3], y[3], z; uint32_t c[3]; };   // a card portrait's triangle: projected (y down), per-corner colour
@@ -97,14 +99,18 @@ struct Team {
   std::vector<std::vector<Src *>> lines; int li = 0; std::vector<Src *> allSk; Skater *extra = nullptr; double pullC = -1; Skater *prs = nullptr;
   int hits = 0, pa = 0, pc = 0, fow = 0, pen = 0, ppn = 0, shg = 0; double ppt = 0, toa = 0; bool swapped = false;
   GSrc *bk = nullptr;   // Ultimate Franchise: the G2 card (comes in if the starter is pulled)
+  bool dPull = false;   // the goalie's on the bench for the extra man on a delayed penalty (back at the whistle)
 };
 enum ShotKind { SH_WRIST, SH_SLAP, SH_BACK, SH_MANUAL };
-struct Shot { int team = 0; Skater *by = nullptr; double t = 0, spd = 0, h = .3; int flk = 0, otk = 0; bool dk = false; ShotKind kind = SH_WRIST; bool gnd = false, tip = false, defl = false, lax = false; };
+struct Shot { int team = 0; Skater *by = nullptr; double t = 0, spd = 0, h = .3; int flk = 0, otk = 0; bool dk = false; ShotKind kind = SH_WRIST; bool gnd = false, tip = false, defl = false, lax = false, one = false; };   // one: a one-timer
 struct Puck {
   double x = RK.L / 2, y = RK.cy, vx = 0, vy = 0; Skater *owner = nullptr, *last = nullptr, *lastPasser = nullptr, *passTo = nullptr;
   bool hasShot = false; Shot shot; long chk = -1; int id = 0; int ice = -1; double bz = 0, bvz = 0, wob = 0, mag = 0; bool pl = false;
   bool tipOn = false; int8_t tipT[16]; int8_t thru[16]; int8_t sth[16]; int sthId = -1; bool saucer = false; double passT = -1e9, pp = 0;
   long lbk = -1, blk = -1; double hop = 0, roll = 0; int hopN = 0; std::map<int, int> hopR; int hopRid = -1;
+  // where it was last played from, and by which team (a puck out of play: the faceoff's dot); clr: cleared from that
+  // team's own end, untouched since (straight over the glass from there is delay of game)
+  double lpx = RK.L / 2, lpy = RK.cy; int lpt = -1; bool clr = false;
   void clearTips() { tipOn = true; memset(tipT, -1, sizeof tipT); }
   void clearThru() { memset(thru, -1, sizeof thru); }
 };
@@ -136,6 +142,14 @@ struct Pt { double x, y; };
 struct Game {
   int per = 1; double clock = SK_PER; Phase phase = PH_FACEOFF; double stopT = 0, cam = RK.L / 2, camY = RK.Wd / 2;
   int pzIn[2] = {-1, -1}; double pzOut[2] = {-99, -99};   // offsides: is the puck in team t's attacking zone (-1: not known yet)
+  double ozPos[2] = {-1, -1};   // when each team last set up with the puck in its attacking zone (-1: it hasn't got it there) - the CPU works it before shooting
+  int iceNoChg = -1;   // the team that iced it: no line change at that whistle (the NHL's rule - the tired men stay out for the faceoff)
+  // DELAYED OFFSIDE: the puck sent into the zone with an attacker already over the line - the linesman's arm is up,
+  // play goes on until they've all tagged up (or the puck comes out); one of theirs plays it first and it's whistled
+  struct { bool on = false; int team = 0; double t0 = 0; Skater *by = nullptr; } dOff;
+  // DELAYED PENALTY: a foul by the team without the puck - the referee's arm is up and play goes on until his team
+  // has the puck (or play stops); the other team pulls its goalie for the extra man meanwhile. Their goal wipes it out
+  struct { bool on = false; int team = 0; Skater *p = nullptr; std::string kind; double t0 = 0; } dPen;
   int homeTi = 0; Team T[2]; Puck puck; MeStats me; int pg[2][4] = {{0}}, ps[2][4] = {{0}};   // goals and shots by period (OT is the 4th)
   double gt = 0; Banner banner; Faceoff fo; double callPass = 0;
   Skater *user = nullptr; int foN = 0; bool ftUsed = false; bool ftU[2] = {false, false};
@@ -177,6 +191,14 @@ struct Rosters {
 };
 extern bool g_rOff, g_rIce, g_rPen;   // the rules: offsides, icing, penalties (Settings; never changed during a game)
 extern bool g_autoplay;   // tests: the CPU plays your skater
+// tests (chl_host flow): what the games were made of - shots, saves and goals by distance and kind, line changes,
+// icings, battles, penalties by kind (only counted: nothing reads them in a game)
+struct FlowStat { long bounce = 0, lifts = 0; int svK = -1; long rebK[12] = {}; long tied = 0, rebShots = 0, screened = 0, icing = 0, iceWave = 0, dPen = 0, dPenWiped = 0, dPenPull = 0, dOff = 0, dOffUp = 0, dOffCall = 0, clears = 0, dumps = 0, oop = 0, dog = 0, chgFly = 0, chgStop = 0, battles = 0, shots = 0, oneT = 0; double shiftSum = 0, lastShotD = 99, lastShotT = -99; bool lastOneT = false;
+  double ppT = 0, ppZoneT = 0, pkZoneT = 0; long ppSF = 0, ppSA = 0;   // (man advantage: its time, the puck in the PP team's attacking zone / the PK team's; the shots each way)
+  long shotD[4] = {}, svD[4] = {}, goalD[4] = {}, gReb = 0, gPiece = 0, gTip = 0, gOne = 0, gSlap = 0, gBack = 0, gWrist = 0, gEmpty = 0, gNoShot = 0, gPP = 0, gSH = 0;
+  std::map<std::string, int> pen; };
+extern FlowStat g_fs;
+inline int fsBin(double d) { return d < 15 ? 0 : d < 30 ? 1 : d < 45 ? 2 : 3; }
 
 struct Feed { std::string txt; Col col; double t = 0, y = -1; };
 extern std::vector<Feed> feed;

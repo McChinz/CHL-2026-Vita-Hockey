@@ -196,6 +196,63 @@ installs over the last. No data pack: the models are inside the APK.
   the same folder as the C++ app, so careers carry over. Without it, the app keeps its own.
 - The soundtrack, looks and the data pack are inside the APK (`chl/game.pak`, unpacked on the first start).
 
+## Build 35: playing like an NHL game
+
+Still 3 on 3 and 2-minute periods (penalties 20 s), now called and played the way the NHL does it:
+
+- **The rules**:
+  - *Delayed penalties*: the arm goes up and play goes on until the guilty team touches the puck. The other team pulls
+    its goalie for an extra skater once it has the puck out of its own end. If it scores, the penalty's wiped out. The
+    score bug shows DELAYED PENALTY, the team and the call.
+  - *Delayed offside*: the puck dumped or passed in with a man still offside: the attackers tag up (DELAYED OFFSIDE on
+    the bug). It's whistled if one of them touches the puck first. Carried in offside, it's whistled at once.
+  - *Hybrid icing*: the race to the faceoff dots decides it, and an attacker who wins it waves it off. The team that
+    iced it can't change lines. Shorthanded, icing is allowed.
+  - *Out of play*: a puck over the glass is out of play. From behind your own blue line, with nothing touching it on
+    the way, it's delay of game.
+  - *Penalties*: tripping, hooking (chasing a man from behind), slashing (a missed poke), holding (losing a board
+    battle), cross-checking at the net front, high-sticking, interference and roughing.
+- **The plays**: one-timers off a quick pass (harder, a little less accurate, harder for the goalie to read) and stick
+  lifts from behind, for you and the CPU. Hits work by momentum, from each man's weight and speed: a small man running
+  at a big one can bounce off him. Men in front of the goalie screen him.
+- **Skating by weight**: a lighter man gets going quicker, a heavier one glides further and wins the collisions. The
+  controls don't change.
+- **The CPU plays positions**:
+  - *Attacking*: spots in the zone by where the puck is (low, half wall, point). Support skates hard on the rush. The
+    carrier waits at the line for an offside mate.
+  - *Defending*: each defender takes a man and stays goal side of him.
+  - *Getting it out*: under pressure in their own end they clear it - off the boards, glass and out, or the flip.
+  - *Changes*: a dump-in when the defence is set or a shift's run long.
+  - *The power play*: always keeps a man up top.
+  - *The penalty kill*: waits at the blue line instead of chasing into the corners.
+- **The goalies**: pad saves kicked out to the side, not back into the slot. He covers when there's pressure and
+  dives on a loose puck at the crease.
+- **Lines change on the fly** (about 30 s shifts).
+- **The instant replay** after every goal, a few seconds into the celebration:
+  - A stinger in the scoring team's colour wipes the screen to the replay, then wipes it back.
+  - It shows the last seconds before the goal again, the end of it in slow motion, from up in the corner behind the
+    net.
+  - The bug shows REPLAY (and SLOW MOTION while it's slowed). A skips it.
+  - `scripts/replay.gd` keeps the game's own frames and draws them from its own camera. `ChlGame.mix_world` blends
+    between frames for the slow motion. `ChlGame.replay_hold` makes the celebration wait for it.
+- **Checking it**: `chl_host flow 100` plays 100 CPU-vs-CPU games and prints the game's flow: whistles and why,
+  shots by distance, save %, rebounds, how goals are scored, power plays and penalty kills, icings, offsides, delayed
+  calls, changes, penalties by kind. Last run:
+
+  | | per game |
+  |---|---|
+  | Goals | 4.4 |
+  | Shots | 48 |
+  | Save % | .910 (NHL 2025-26: .896) |
+  | Power play | 20% (NHL 2025-26: 21%) |
+  | Penalties | 1.0 |
+  | Offsides | 1.0 |
+  | Icings | 0.15 |
+  | Delayed penalties | 1.1 |
+  | Changes on the fly | 21 |
+
+  `chl_host trace OUT.csv [SEED] [FRAMES]` writes every frame's positions (for a picture of a game from above).
+
 ## What's next
 
 1. A real stick model (curved blade, tape), faces with each player's own look, richer animation.

@@ -35,6 +35,79 @@ int main(int argc, char **argv) {
   { extern bool g_hq; if (getenv("CHL_HQ")) g_hq = atoi(getenv("CHL_HQ")) != 0; }   // (the Android models on the PC) setvbuf(stdout, nullptr, _IOLBF, 0);
   plat_init(); appInit();
   std::string mode = argc > 1 ? argv[1] : "games";
+  if (mode == "trace") {   // chl_host trace OUT.csv [SEED] [FRAMES]: one CPU-vs-CPU quick-play game, every 3rd frame: phase, clock, puck, every skater and goalie
+    ::mode = "quick"; for (auto k : FKEYS) g_stats[k] = 75; g_rng.s = argc > 3 ? strtoull(argv[3], nullptr, 10) : 777; g_autoplay = true;
+    long maxF = argc > 4 ? atol(argv[4]) : 20000; FILE *o = fopen(argc > 2 ? argv[2] : "trace.csv", "w"); if (!o) return 1;
+    skStart(); state = ST_PLAY; long f = 0;
+    while (state == ST_PLAY && SK && f < maxF) { frameStep(false); plat_end_frame(); f++; if (!SK || f % 3) continue;
+      const Game *G = SK; const Puck &P = G->puck;
+      fprintf(o, "F,%ld,%d,%.2f,%d,%.1f,%.1f,%.2f,%d,%s|%s,%d,%d\n", f, (int)G->phase, G->clock, G->per, P.x, P.y, P.bz, P.owner ? P.owner->team * 10 + 1 : 0, G->banner.t > 0 ? G->banner.txt.c_str() : "", feed.empty() ? "" : feed.back().txt.c_str(), G->T[0].score, G->T[1].score);
+      for (int t = 0; t < 2; t++) { for (Skater *q : G->T[t].on) fprintf(o, "S,%d,%.1f,%.1f,%d,%d,%d\n", t, q->x, q->y, q == P.owner, q->user ? 1 : 0, q->sup); const Goalie &g = G->T[t].g; fprintf(o, "G,%d,%.1f,%.1f,%d\n", t, g.x, g.y, (int)g.out); } }
+    fclose(o); printf("trace: %ld frames\n", f); return 0; }
+  if (mode == "flow") {   // chl_host flow N [OVR]: N CPU-vs-CPU quick-play games - how they flow, against an NHL game's numbers
+    int n = argc > 2 ? atoi(argv[2]) : 50; int ovArg = argc > 3 ? atoi(argv[3]) : 75; for (auto k : FKEYS) g_stats[k] = ovArg; ::mode = "quick";
+    g_rng.s = getenv("CHL_SEED") ? strtoull(getenv("CHL_SEED"), nullptr, 10) : 777; g_autoplay = true;
+    std::map<std::string, long> why; long stops = 0, holds = 0, goals = 0, sog = 0, shots = 0, hits = 0, pens = 0, fo = 0, pa = 0, pc = 0, turn = 0, playF = 0, ppn = 0;
+    double playT = 0, segT = 0, near12 = 0, crowd = 0, dbl = 0, mates8 = 0, ozT = 0, nzT = 0, longest = 0; std::vector<double> segs; long seg = 0;
+    long frames = 0; int scoreH[16] = {0};
+    for (int gi = 0; gi < n; gi++) {
+      skStart(); state = ST_PLAY; long f = 0; int lastOwnTeam = -1; Phase lastPh = PH_PREVIEW; double segStart = -1;
+      while (state == ST_PLAY && f < 400000) {
+        Game *G = SK; if (!G) break;
+        Phase ph0 = G->phase; double clk0 = G->clock; int per0 = G->per;
+        frameStep(false); plat_end_frame(); f++;
+        G = SK; if (!G) break;
+        if (state != ST_PLAY) break;
+        Phase ph = G->phase;
+        if (ph0 == PH_PLAY && ph != PH_PLAY) {   // a whistle (or a goalie holding it)
+          std::string w = ph == PH_GOAL ? "GOAL" : ph == PH_HOLD ? "HOLD" : G->banner.txt.empty() ? (G->per != per0 || G->clock <= 0 ? "PERIOD END" : "OTHER") : G->banner.txt;
+          if (ph == PH_HOLD) holds++; else { why[w]++; stops++; if (segStart >= 0) { double L = segStart - (G->per == per0 ? G->clock : 0); if (L > 0) { segs.push_back(L); segT += L; longest = std::max(longest, L); } } segStart = -1; } }
+        if (lastPh == PH_HOLD && ph == PH_STOP) { why["HOLD > FROZEN"]++; }
+        if (lastPh == PH_HOLD && ph == PH_PLAY) { why["HOLD > OUTLET (no whistle)"]++; }
+        if (ph == PH_PLAY && ph0 != PH_PLAY && ph0 != PH_HOLD) segStart = G->clock;
+        if (ph == PH_PLAY && segStart < 0) segStart = G->clock;
+        lastPh = ph;
+        if (ph == PH_PLAY) {
+          playF++; Puck &P = G->puck; int c12 = 0, c15 = 0;
+          for (Skater *q : skAll()) { double d = hyp(q->x - P.x, q->y - P.y); if (d < 12) c12++; if (d < 15) c15++; }
+          near12 += c12; if (c15 >= 4) crowd++;
+          if (P.owner) { int dn = 0; for (Skater *q : G->T[1 - P.owner->team].on) if (hyp(q->x - P.owner->x, q->y - P.owner->y) < 7) dn++; if (dn >= 2) dbl++;
+            if (lastOwnTeam >= 0 && lastOwnTeam != P.owner->team) turn++; lastOwnTeam = P.owner->team; }
+          for (int t = 0; t < 2; t++) { auto &on = G->T[t].on; bool close = false; for (size_t i = 0; i < on.size(); i++) for (size_t j = i + 1; j < on.size(); j++) if (hyp(on[i]->x - on[j]->x, on[i]->y - on[j]->y) < 8) close = true; if (close) mates8 += .5; }
+          double bx = SK_BLUE / 2; if (std::fabs(P.x - RK.L / 2) > bx) ozT++; else nzT++;
+        }
+        (void)clk0;
+      }
+      for (int t = 0; t < 2; t++) { /* last numbers are in RS */ }
+      goals += RS.hs + RS.as; scoreH[std::min(15, RS.hs + RS.as)]++;
+      frames += f;
+      if (gi == n - 1 || true) { /* per-game team numbers come from the counters below */ }
+    }
+    (void)frames;
+    printf("FLOW: %d CPU-vs-CPU quick-play games (OVR %d), 3 x %.0f s periods\n", n, ovArg, SK_PER);
+    printf("goals/game %.2f\n", goals / (double)n);
+    printf("whistles/game %.1f (goalie holds %.1f/game)\n", stops / (double)n, holds / (double)n);
+    for (auto &kv : why) printf("  %-28s %6.2f /game\n", kv.first.c_str(), kv.second / (double)n);
+    std::sort(segs.begin(), segs.end()); double med = segs.empty() ? 0 : segs[segs.size() / 2];
+    printf("play between whistles: mean %.1f s  median %.1f s  longest %.1f s  (of clock)\n", segs.empty() ? 0 : segT / segs.size(), med, longest);
+    printf("shots %.1f/game (one-timers %.1f)  by distance <15 %ld  15-30 %ld  30-45 %ld  45+ %ld\n", g_fs.shots / (double)n, g_fs.oneT / (double)n, g_fs.shotD[0], g_fs.shotD[1], g_fs.shotD[2], g_fs.shotD[3]);
+    long sv = 0; for (int i = 0; i < 4; i++) sv += g_fs.svD[i]; long gl = 0; for (int i = 0; i < 4; i++) gl += g_fs.goalD[i];
+    printf("saves %ld  goals off a shot %ld  -> save%% %.3f  (screened reads %.1f/game)  rebound shots %.1f/game (%.0f%% of shots; they score %.0f%%)  sticks tied up %.1f/game\n", sv, gl, sv + gl ? sv / (double)(sv + gl) : 0, g_fs.screened / (double)n, g_fs.rebShots / (double)n, 100.0 * g_fs.rebShots / std::max(1L, g_fs.shots), 100.0 * g_fs.gReb / std::max(1L, g_fs.rebShots), g_fs.tied / (double)n);
+    printf("rebound shots by the save before:"); { const char *kn[12] = {"bobble", "blocker-mate", "blocker-corner", "-", "blocker-rebound", "-", "pad-kick", "pad-rebound", "mask", "chest-drop", "slow-pad", "other"}; for (int i = 0; i < 12; i++) if (g_fs.rebK[i]) printf(" %s %ld", kn[i], g_fs.rebK[i]); } printf("\n");
+    for (int i = 0; i < 4; i++) { const char *nm[4] = {"<15 ft", "15-30", "30-45", "45+"}; long s0 = g_fs.svD[i], g0 = g_fs.goalD[i]; printf("  %-7s on net %5ld  goals %4ld  shooting%% %.1f\n", nm[i], s0 + g0, g0, s0 + g0 ? 100.0 * g0 / (s0 + g0) : 0); }
+    printf("man advantage %.1f s/game: puck in the PP team's zone %.0f%%, in the PK team's %.0f%%  shots PP %.2f PK %.2f /game\n", g_fs.ppT / n, 100 * g_fs.ppZoneT / std::max(1e-9, g_fs.ppT), 100 * g_fs.pkZoneT / std::max(1e-9, g_fs.ppT), (double)g_fs.ppSF / n, (double)g_fs.ppSA / n);
+    printf("goals: rebounds %ld (off him and in %ld)  tips/deflections %ld  one-timers %ld  wrist %ld slap %ld backhand %ld  no shot (scramble/bank) %ld  empty net %ld  PP %ld  SH %ld\n", g_fs.gReb, g_fs.gPiece, g_fs.gTip, g_fs.gOne, g_fs.gWrist, g_fs.gSlap, g_fs.gBack, g_fs.gNoShot, g_fs.gEmpty, g_fs.gPP, g_fs.gSH);
+    printf("icings %.2f/game  line changes: on the fly %.1f, at whistles %.1f /game  mean shift %.1f s  battles %.1f/game\n", g_fs.icing / (double)n, g_fs.chgFly / (double)n, g_fs.chgStop / (double)n, g_fs.chgFly + g_fs.chgStop ? g_fs.shiftSum / (g_fs.chgFly + g_fs.chgStop) : 0, g_fs.battles / (double)n);
+    printf("small men bouncing off big ones %.2f/game  stick lifts %.2f/game\n", g_fs.bounce / (double)n, g_fs.lifts / (double)n);
+    printf("penalties:"); for (auto &kv : g_fs.pen) printf(" %s %.2f", kv.first.c_str(), kv.second / (double)n); printf(" /game\n");
+    printf("in play: skaters within 12 ft of the puck %.2f  crowd (4+ within 15 ft) %.0f%%  carrier double-teamed %.0f%%  two mates within 8 ft %.0f%%  puck in a zone %.0f%%  turnovers/game %.1f\n",
+      near12 / std::max(1L, playF), 100 * crowd / std::max(1L, playF), 100 * dbl / std::max(1L, playF), 100 * mates8 / std::max(1L, playF), 100 * ozT / std::max(1.0, ozT + nzT), turn / (double)n);
+    printf("total goals: "); for (int i = 0; i < 16; i++) if (scoreH[i]) printf(" %d:%d", i, scoreH[i]); printf("\n");
+    { extern long g_offN; printf("offsides %.2f/game  clears %.1f  dumps %.1f  icings waved off %.2f  out of play %.2f (delay of game %.2f) /game\n", g_offN / (double)n, g_fs.clears / (double)n, g_fs.dumps / (double)n, g_fs.iceWave / (double)n, g_fs.oop / (double)n, g_fs.dog / (double)n);
+      printf("delayed offsides %.2f (tagged up %.2f, whistled %.2f)  delayed penalties %.2f (goalie pulled %.2f, wiped out by a goal %.2f) /game\n", g_fs.dOff / (double)n, g_fs.dOffUp / (double)n, g_fs.dOffCall / (double)n, g_fs.dPen / (double)n, g_fs.dPenPull / (double)n, g_fs.dPenWiped / (double)n); }
+    (void)sog; (void)shots; (void)hits; (void)pens; (void)fo; (void)pa; (void)pc; (void)ppn; (void)playT; (void)seg;
+    return 0;
+  }
   if (mode == "games") {
     int n = argc > 2 ? atoi(argv[2]) : 10; int ovArg = argc > 3 ? atoi(argv[3]) : 50; for (auto k : FKEYS) g_stats[k] = ovArg; mode = "quick";
     g_rng.s = getenv("CHL_SEED") ? strtoull(getenv("CHL_SEED"), nullptr, 10) : 12345;

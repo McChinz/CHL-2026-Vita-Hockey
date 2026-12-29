@@ -26,6 +26,8 @@ var _org := Vector2.ZERO
 var _ban := ""                 # (the banner on now, and when it came)
 var _ban_t := 0.0
 var _crests := [null, null]
+var replay := {}               # (the instant replay's on: replay.gd hud() - its stage, the stinger's progress, slow motion)
+var _rp_col := Color("#38bdf8")   # (the stinger's colour: the team that scored)
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE; set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -90,10 +92,13 @@ func _draw() -> void:
 	var vs := get_viewport_rect().size; _k = minf(vs.y / H, vs.x / W); _org = Vector2((vs.x - W * _k) / 2, (vs.y - H * _k) / 2)
 	draw_set_transform(_org, 0.0, Vector2(_k, _k))
 	if d.has("pv"): _preview(d.pv); return
+	if not replay.is_empty(): _replay(); return
+	if d.has("goal"): _rp_col = _c(d.goal.get("c"), _rp_col)
 	if d.has("goal"): _goal(d.goal)
 	_over_players()
 	if d.has("bug"): _bug(d.bug)
 	if d.has("pp"): _pp(d.pp)
+	if d.has("dl"): _delayed(d.dl)
 	if d.has("ln"): _line(d.ln)
 	if d.has("feed"): _feed(d.feed)
 	if d.has("fo"): _fo(d.fo)
@@ -154,6 +159,45 @@ func _pp(p: Dictionary) -> void:
 	_tx("%d" % int(p.get("s", 0)), x + w - 14, y + 15, 19, INK, _anton, 2)
 	_rr(Rect2(x + 16, y + 27, w - 32, 3), 1.5, Color(1, 1, 1, 0.12)); _rr(Rect2(x + 16, y + 27, (w - 32) * float(p.get("f", 0)), 3), 1.5, c)
 	if d.has("boxSim"): _tx(pad_words("TRIANGLE: SIM"), x + w + 12, y + 17, 14, Color("#93c5fd"), _f(800))
+
+# the referee's arm is up: a delayed penalty (and on whom) or a delayed offside, under the bug (or the power play's box)
+func _delayed(q: Dictionary) -> void:
+	var x := 26.0; var y := 20.0 + 48 + 22 + 6 + (32.0 if d.get("bug", {}).has("me") else 0.0) + (40.0 if d.has("pp") else 0.0)
+	var c := _c(q.get("c"), Color.WHITE); var txt := String(q.get("t", "")); var sub := "%s  %s" % [String(q.get("w", "")), String(q.get("k", ""))]
+	var w := maxf(_tw(txt, 15, _f(900)), _tw(sub, 12, _f(800))) + 40
+	var pulse := 0.55 + 0.45 * absf(sin(t * 4.0))
+	_rr(Rect2(x, y, w, 38), 8, GLASS); draw_rect(Rect2(x, y + 4, 4, 30), Color(c.r, c.g, c.b, pulse))
+	_tx(txt, x + 16, y + 13, 15, c, _f(900, true)); _tx(sub, x + 16, y + 28, 12, Color(0.85, 0.89, 0.95), _f(800))
+
+# ---------------------------------------------------------------- the instant replay
+# while it's on: the score bug, the replay's own bug (and SLOW MOTION, and A to skip) while its picture's up, and the
+# stinger - the scoring team's colour sweeping across the whole screen - each way in and out
+func _replay() -> void:
+	var st := String(replay.get("stage", "")); var k := float(replay.get("k", 0.0))
+	var up := st == "play" or (st == "in" and k >= 0.5) or (st == "out" and k < 0.5)
+	if d.has("bug"): _bug(d.bug)
+	if up:
+		var w := 214.0; var x := W - 26.0 - w; var y := 20.0
+		_rr(Rect2(x, y, w, 48), 10, GLASS); draw_rect(Rect2(x, y + 44, w, 4), _rp_col)
+		var pulse := 0.55 + 0.45 * absf(sin(t * 3.2))
+		draw_circle(Vector2(x + 26, y + 22), 8.0, Color(0.94, 0.27, 0.27, pulse))
+		_tx("REPLAY", x + 44, y + 22, 26, INK, _anton)
+		if bool(replay.get("slow", false)): _tx("SLOW MOTION", x + w - 14, y + 22, 13, Color("#93c5fd"), _f(800), 2)
+		var hint := "A  SKIP"; var hw := _tw(hint, 15, _f(900)) + 28
+		_rr(Rect2(W - 26.0 - hw, H - 64.0, hw, 34), 17, GLASS); _tx(hint, W - 26.0 - hw / 2, H - 47.0, 15, INK, _f(900), 1)
+	if st == "in" or st == "out": _stinger(k)
+
+func _stinger(k: float) -> void:
+	var vs := get_viewport_rect().size; var x0 := -_org.x / _k; var sw := vs.x / _k; var y0 := -_org.y / _k; var sh := vs.y / _k
+	var sl := sh * 0.36; var e := k * k * (3.0 - 2.0 * k)
+	var R := lerpf(x0 - sl, x0 + 2.0 * sw + 3.0 * sl, e); var L := R - (sw + 2.0 * sl)
+	var c := _rp_col; var dk := c.darkened(0.45)
+	draw_colored_polygon(PackedVector2Array([Vector2(L, y0 + sh), Vector2(R, y0 + sh), Vector2(R + sl, y0), Vector2(L + sl, y0)]), dk)
+	var m := L + (R - L) * 0.18
+	draw_colored_polygon(PackedVector2Array([Vector2(m, y0 + sh), Vector2(R, y0 + sh), Vector2(R + sl, y0), Vector2(m + sl, y0)]), c)
+	draw_colored_polygon(PackedVector2Array([Vector2(R, y0 + sh), Vector2(R + 22, y0 + sh), Vector2(R + 22 + sl, y0), Vector2(R + sl, y0)]), Color(1, 1, 1, 0.9))
+	var cx := (L + R) / 2 + sl / 2; var cy := y0 + sh / 2
+	_tx("REPLAY", cx, cy, 120, Color(1, 1, 1, 0.95), _anton, 1, -1, 6, Color(0, 0, 0, 0.35))
 
 # ---------------------------------------------------------------- the banner: GOAL! and the like
 func _banner(b: Dictionary) -> void:

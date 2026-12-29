@@ -42,6 +42,8 @@ public:
   String wipe_state() const;                     // the wipe between modes (gui.h g_trJson)
   void portrait(const String &key, const String &spec);   // a player's still for a card (scripts/gui/studio.gd)
   Dictionary portraits();                        // the ones posed since: key -> {w, crest}
+  void replay_hold(bool on);                     // the instant replay's on (scripts/replay.gd): the goal's celebration waits, the game's own 3D is hidden
+  PackedFloat32Array mix_world(const PackedFloat32Array &a, const PackedFloat32Array &b, float k) const;   // between two of world()'s frames (the replay's slow motion)
   void gui_tap(const String &key, const String &id);   // this frame's crest of a team (natworld.h): 128 x 128 RGBA, empty if none
 private:
   struct Slot { RID inst, mesh, mat; bool vis = false; uint64_t used = 0; int mode = -1; };
@@ -53,7 +55,7 @@ private:
   chlb::Frame fr;
   float vScale = 2, vOx = 0, vOy = 0, vW = 1920, vH = 1080;
   uint64_t nFrames = 0; int last3d = 0, last2d = 0, lastV = 0;
-  bool ready = false;
+  bool ready = false; bool hide3d = false;
 };
 
 }
