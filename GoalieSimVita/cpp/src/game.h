@@ -91,6 +91,12 @@ struct Goalie {
   double pushAt = -1, pushT = 0, pushY = 0, pushV = 0;   // bit on a fake: a hard push off his skate to get back across (reflexes)   // skating, for the picture only: his smoothed velocity, stride phase, turn toward where he's going
   std::vector<PerkE> pks; double pkCd[PK_N] = {0}; double pkF = 0; PkLabel pkL;
   std::vector<Waypt> iw; double idel = 0;
+  // between the saves (sk_play.cpp skGoalieRest, sk_draw3d.cpp gBody): down in his butterfly after a low save while the
+  // rebound's loose in front of him, pushing across on his knees to stay square to it (dnK); each leg's own way back up
+  // - one knee, then the other (legHold; lowRaw: how low the last body was); leaning to see round a screen (peek: which
+  // way, in his frame); at a stoppage, standing up out of his crouch (idleK) - a couple of stick taps, a stretch, the
+  // glove fixed, or head down after a goal against (idleA, idleT); a blocker save punched out to the corner (punchT)
+  double dnK = 0, legHold[2] = {0, 0}, lowRaw = 0, peek = 0, idleK = 0, idleT = 0, punchT = -99; int idleA = -1;
 };
 struct Box { Skater *p; double t; bool ko = false; int ob = 0; };   // ob: 1 over the boards, 2 through the glass
 struct Team {

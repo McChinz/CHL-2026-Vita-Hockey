@@ -1854,6 +1854,7 @@ static void gBody(Goalie &g, int ti, GBody &B, bool gait = true) {
 #endif
   { double hug = aim ? 0 : g.hugK; if (hug > .01) { sj = dot(V3{0, g.hugS, 0}, base.Y) > 0 ? 1 : -1; low = std::max(low, .85 * hug); split = std::max(split, .7 * hug); }   // sealing the post
     low = std::max(low, .9 * g.slideK * (aim ? .5 : 1)); }                                                                                                  // a butterfly slide
+  if (SK) low = std::max(low, .95 * g.dnK);   // (down on a rebound, square to it)
   if (P == GP_DIVE) base = roll(base, -side * 1.15 * k);
   else if (P == GP_SPRAWL) { base = pitchF(base, 1.38 * k); base.O.z += .45 * s * k; }   // flat out on his chest, the gloves reaching out in front
   else if (aim) { double lean = clamp((std::fabs(aty) - 2.3) / 1.6, 0, 1) * (.45 - .25 * drop) * k; if (lean > 0) base = roll(base, -sj * lean); }
@@ -1893,8 +1894,32 @@ static void gBody(Goalie &g, int ti, GBody &B, bool gait = true) {
   // out in front, still (no bounce) - ready to go
   double setK = 0;
   if (SK && P == GP_NONE && !aim) { const Skater *c = SK->puck.owner;
-    if (c && c->team != g.team && (c->wind > 0 || c->fakeA > 0)) { const double fx = dot(V3{c->x, c->y, 0} - base0.O, base0.X); if (fx > 2 && fx < 60) setK = clamp(std::max(c->wind * 3, c->fakeA > 0 ? 1.0 : 0.0), 0, 1); } }
-  low = std::max(low, .14 * setK); B.low = low; leanIn += .16 * setK;
+    if (c && c->team != g.team && (c->wind > 0 || c->fakeA > 0)) { const double fx = dot(V3{c->x, c->y, 0} - base0.O, base0.X); if (fx > 2 && fx < 60) setK = clamp(std::max(c->wind * 3, c->fakeA > 0 ? 1.0 : 0.0), 0, 1); }
+    if (g.hasRq && g.rq.p != GP_LOOK) setK = 1; }   // (the shot's on its way: set and still, till he moves into the save)
+  low = std::max(low, .14 * setK); leanIn += .16 * setK;
+  // HIS LEGS COME UP ONE AT A TIME: on the way up out of the butterfly the knee on the puck's side lifts first (that skate
+  // plants under him), the other a beat later (skGoalieRest); his hips and hands come up with the pair of them. Going
+  // down is never held back - the pads are on the ice when the puck gets there
+  if (SK) g.lowRaw = low;
+#ifdef HOST_BUILD
+  static const bool noLh = getenv("CHL_NOLEGHOLD") != nullptr;
+#else
+  const bool noLh = false;
+#endif
+  const double lh[2] = {SK && !noLh ? std::max(low, g.legHold[0]) : low, SK && !noLh ? std::max(low, g.legHold[1]) : low}, lowP = std::max(low, .5 * (lh[0] + lh[1]));
+  auto JL = [&](V3 a, V3 b, double l) { return L(lerp3(a, b, l)); };
+  B.low = lowP;
+  // A STOPPAGE: up out of his crouch (idleK), and what he does with the breather (idleA, idleT: skGoalieRest)
+  const double rst = (SK && P == GP_NONE && !aim) ? g.idleK : 0; const int ia = rst > .01 ? g.idleA : -1; const double it = g.idleT;
+  const double tapK = ia == 0 ? rst * std::max(0.0, std::sin(clamp(it / .55, 0, 3) * PI)) * (it < 1.65 ? 1 : 0) : 0;   // two taps of the stick on the ice
+  const double strK = ia == 1 ? rst * std::sin(clamp(it / 1.9, 0, 1) * PI) : 0;                                         // a stretch to his blocker side
+  const double fixK = ia == 2 ? rst * std::sin(clamp(it / 1.5, 0, 1) * PI) : 0;                                         // the glove fixed on his hand
+  const double dejK = ia == 3 ? rst * clamp(it / .6, 0, 1) : 0;                                                         // a goal against: head down
+  // THE SCREEN: he leans (hips and shoulders) to see round the man in front of him
+  if (SK && P == GP_NONE && !aim) { shY += g.peek * .1; bendY += g.peek * .3; }
+  if (strK > 0) bendY += -.38 * strK;
+  // THE LANDING: dropping into the butterfly, the knees hit the ice and he settles (a small dip and back)
+  double dip = 0; if (g.hasAn && (P == GP_LO || P == GP_KICK || drop > .6) && g.an.t > g.an.i) { const double e = g.an.t - g.an.i; dip = .07 * s * std::exp(-e * 11) * std::sin(e * 24) * k; }
   // THE SHOVE: the hand on that side into the man's chest, his shoulder behind it, leaning into him
   double shvK = 0, shvX = 0, shvY = 0;
   if (P == GP_SHOVE && g.shv && SK) { shvK = k; const V3 q = V3{g.shv->x, g.shv->y, 0} - base0.O; shvX = dot(q, base0.X) / s; shvY = dot(q, base0.Y) / s;
@@ -1903,10 +1928,13 @@ static void gBody(Goalie &g, int ti, GBody &B, bool gait = true) {
   const double iph = (SK ? SK->gt : 0) * 5.6 + ti * 2.3, bob = -idle * .03 * s * (.5 + .5 * std::sin(iph));   // a small bounce, set on his toes
   for (int li = 0; li < 2; li++) { int j = li ? 1 : -1;
     double sx = j == sj ? split : 0;   // this leg kicks out along the ice
-    V3 ank = J({.1, j * ST[0], .3 * G_ICE}, {-.15 + .4 * sx, j * (1.65 + 1.05 * sx), .3 * G_ICE}), kn = J({.72, j * ST[1], 1.3}, {.48 - .08 * sx, j * (.33 + .8 * sx), (.5 - .08 * sx) * G_ICE})   /* (butterfly: knees together - an 11" pad leaves no five-hole only if they touch) */, hip = J({-.25, j * .3, 1.98}, {-.12, j * .32, 1.38});
-    hip = hip + base.Y * (shY * s) + base.Z * bob;   // (his hips shifting to the shot, the bounce: the knees follow)
+    const double lw = lh[li];
+    V3 ank = JL({.1, j * ST[0], .3 * G_ICE}, {-.15 + .4 * sx, j * (1.65 + 1.05 * sx), .3 * G_ICE}, lw), kn = JL({.72, j * ST[1], 1.3}, {.48 - .08 * sx, j * (.33 + .8 * sx), (.5 - .08 * sx) * G_ICE}, lw)   /* (butterfly: knees together - an 11" pad leaves no five-hole only if they touch) */, hip = JL({-.25, j * .3, 1.98}, {-.12, j * .32, 1.38}, lowP);
+    hip = hip + base.Y * (shY * s) + base.Z * (bob + .26 * s * rst);   // (a stoppage: standing up straighter)
+    // A HIGH SAVE WIDE: he drives off the far skate toward it - that leg pushes out along the ice
+    if (aim && j == -sj) { const double drv = aimK * wide * hiK * (1 - drop); if (drv > 0) { ank = ank + base.Y * (j * .34 * s * drv) - FX * (.08 * s * drv); kn = kn + base.Y * (j * .16 * s * drv); } }   // (his hips shifting to the shot, the bounce: the knees follow)
     { V3 a2 = ank; V3 ik = ik2(hip, a2, G_TH * s, G_SH * s, FX * 1.0 - base.Y * (j * .55) + UP * .15);   /* standing: the knee where his bones put it - forward and in */
-      kn = lerp3(ik, kn, low); }
+      kn = lerp3(ik, kn, lw); }
     if (gAmt > 0) {
       double ph = g.gPh + (li ? PI : 0), push = std::max(0.0, std::sin(ph)), rec = std::max(0.0, -std::sin(ph));   // this leg pushing, or coming back under him
       V3 off;
@@ -1917,14 +1945,14 @@ static void gBody(Goalie &g, int ti, GBody &B, bool gait = true) {
       ank = ank + base.X * (off.x * s * gAmt) + base.Y * (off.y * s * gAmt) + base.Z * (off.z * s * gAmt);
       kn = kn + base.X * (off.x * .5 * s * gAmt) + base.Y * (off.y * .45 * s * gAmt) + base.Z * (off.z * .6 * s * gAmt); }
     V3 D = norm(kn - ank), F = norm(FX - D * dot(FX, D)), Wd = norm(cross(D, F)); if (dot(Wd, base.Y * (double)j) < 0) Wd = Wd * -1;
-    B.ank[li] = ank; B.kn[li] = kn; B.hip[li] = hip; B.D[li] = D; B.F[li] = F; B.Wd[li] = Wd; B.bot[li] = ank - D * ((.17 + .13 * B.low) * s * G_ICE);   /* standing: the pad's bottom edge sits on the skate, about 2" up (the toe bridge lower still, the skate itself under it); down in the butterfly it's on the ice */
+    B.ank[li] = ank; B.kn[li] = kn; B.hip[li] = hip; B.D[li] = D; B.F[li] = F; B.Wd[li] = Wd; B.bot[li] = ank - D * ((.17 + .13 * lw) * s * G_ICE);   /* standing: the pad's bottom edge sits on the skate, about 2" up (the toe bridge lower still, the skate itself under it); down in the butterfly it's on the ice */
     // the thigh rise (a 34" pad: it ends ten inches above the knee) is strapped to the thigh, so above the knee it turns to
     // follow it - a little in his stance; down in the butterfly nearly all the way, so the two thigh rises stand up
     // together in the middle and the pads run out flat along the ice either side, their faces to the shooter
     { const double bend = .3 + .6 * low; V3 th = norm(hip - kn); B.Du[li] = norm(D * (1 - bend) + th * bend);
       const double Lk = std::sqrt(dot(kn - B.bot[li], kn - B.bot[li])); B.top[li] = kn + B.Du[li] * (.72 * s); B.tk[li] = Lk / (Lk + .72 * s); } }
-  V3 pel = J({-.27, 0, 2.07}, {-.12, 0, 1.45}), neck = J({.55, 0, 3.15}, {.2, 0, 2.95});
-  pel = pel + base.Y * (shY * s) + base.Z * bob; neck = neck + base.Y * ((shY + bendY) * s) + FX * (leanIn * s) + base.Z * bob;
+  V3 pel = JL({-.27, 0, 2.07}, {-.12, 0, 1.45}, lowP), neck = JL({.55, 0, 3.15}, {.2, 0, 2.95}, lowP);
+  pel = pel + base.Y * (shY * s) + base.Z * (bob - dip + .26 * s * rst); neck = neck + base.Y * ((shY + bendY) * s) + FX * ((leanIn - .22 * rst) * s) + base.Z * (bob - 1.2 * dip + .34 * s * rst);
   neck = pel + norm(neck - pel) * (G_TL * s);   // (the spine is one length: he leans, he doesn't stretch)
   if (gAmt > 0) { double bob = std::fabs(std::sin(g.gPh)) * .07 * s * gAmt; pel.z -= bob; neck.z -= bob; if (fwdSk) neck = neck + base.X * (.4 * s * gAmt) - base.Z * (.15 * s * gAmt); }   // skating: a little bob each push; leaning into a real stride
   V3 sp = neck - pel; V3 SD = norm(sp), SF = norm(FX - SD * dot(FX, SD)), SW = norm(cross(SD, SF)); if (dot(SW, base.Y) < 0) SW = SW * -1.0;   // (square to his spine, which can bend sideways now)
@@ -1940,10 +1968,10 @@ static void gBody(Goalie &g, int ti, GBody &B, bool gait = true) {
     if (SK) { V3 tgt = aim ? base0.ap(V3{1.4, aty, atz} * s) : V3{SK->puck.x, SK->puck.y, std::max(.05, SK->puck.bz * VZ)};
       V3 d = tgt - B.nt; const double dx = dot(d, base0.X), dy = dot(d, base0.Y), hd = std::sqrt(dx * dx + dy * dy);
       if (hd > .5 && dx > -.3 * hd) { hy = -clamp(std::atan2(dy, std::max(.3, dx)), -.85, .85) * (aim ? 1 : .8); hp = clamp(std::atan2(B.nt.z - tgt.z, hd) - .12, -.35, .55) * .75; } }
-    M3 hf = pitch(yawFrame({0, 0, 0}, yaw + hy), -.06 + hp); hf.O = B.nt - hf.dir({-.07 * Hh, 0, .3 * Hh});
+    M3 hf = pitch(yawFrame({0, 0, 0}, yaw + hy * (1 - dejK)), -.06 + hp * (1 - dejK) + .62 * dejK); hf.O = B.nt - hf.dir({-.07 * Hh, 0, .3 * Hh});
     B.yaw = yaw; B.hm = hf; B.hc = hf.ap({.02 * Hh, 0, .45 * Hh}); }
   V3 shL = pel + sp * .88 + SW * (.52 * s) - SF * (.04 * s), shR = pel + sp * .88 - SW * (.52 * s) - SF * (.04 * s);
-  V3 gH = J({1.1, ST[2], ST[3] + gUp * 1.35}, {.95, 1.42, 2.15 + gUp * 1.3}), bH = J({1.0, -ST[4], ST[5] + bUp * 1.25}, {.92, -1.2, 1.75 + bUp * 1.2});
+  V3 gH = JL({1.1, ST[2], ST[3] + gUp * 1.35}, {.95, 1.42, 2.15 + gUp * 1.3}, lowP), bH = JL({1.0, -ST[4], ST[5] + bUp * 1.25}, {.92, -1.2, 1.75 + bUp * 1.2}, lowP);
   if (gAmt > 0) {   // skating: the arms swing with the stride (opposite arm to leg), hands in closer and lower; a shuffle keeps them set, just a little sway
     double sw = std::sin(g.gPh) * (fwdSk ? .75 : .15) * gAmt, in = (fwdSk ? .45 : .1) * gAmt;
     gH = gH + base.X * (-sw * s) - base.Z * (in * .8 * s) - base.Y * (in * .5 * s);
@@ -1953,7 +1981,13 @@ static void gBody(Goalie &g, int ti, GBody &B, bool gait = true) {
   // a low centred shot is the pads' and the stick's job: the paddle goes down to seal the five-hole
   bool useHand = aim && !(drop > .5 && std::fabs(aty) < .7), useG = aty > -.35;
   if (aim && (!useHand || useG)) flat = std::max(flat, drop);
-  bH = lerp3(bH, L(lerp3(V3{1.15, -.95, .62}, V3{1.0, -1.05, .5}, low)), flat);
+#ifdef HOST_BUILD
+  static const bool noPad = getenv("CHL_NOPADDLE") != nullptr;
+#else
+  const bool noPad = false;
+#endif
+  if (!noPad) flat = std::max(flat, SK ? .85 * g.slideK * (aim ? 0 : 1) : 0.0);   // (sliding across in his butterfly: the paddle down along the ice)
+  bH = lerp3(bH, L(lerp3(V3{1.15, -.95, .62}, V3{1.0, -1.05, .5}, lowP)), flat);
   if (idle > 0) {   // between saves: the hands working, the glove open and moving a little, everything riding the bounce
     gH = gH + (FX * (.025 * std::sin(iph * .5 + 1)) + base.Z * (.035 * std::sin(iph * .8)) + base.Y * (.02 * std::sin(iph * .37))) * (s * idle) + base.Z * bob;
     bH = bH + (base.Z * (.02 * std::sin(iph * .6 + 2)) + FX * (.015 * std::sin(iph * .45))) * (s * idle) + base.Z * bob; }
@@ -1968,6 +2002,14 @@ static void gBody(Goalie &g, int ti, GBody &B, bool gait = true) {
     // (and see the flourish below, once it's really his)
     if (useG && g.hasAn && g.an.t > g.an.i) { const double e = clamp((g.an.t - g.an.i) / .3, 0, 1); gH = lerp3(gH, pel + sp * .7 + SF * (.6 * s) + SW * (.45 * s), .18 * e * e * (3 - 2 * e) * k); } }
   if (setK > 0) { gH = gH + FX * (.2 * s * setK) - base.Z * (.08 * s * setK); bH = bH + FX * (.12 * s * setK); }   // (set: the hands out in front of him)
+  // the stoppage's breather: the stick lifted and tapped on the ice, the glove arm up over his head for a stretch, the
+  // glove fixed on his hand in front of his chest, or after a goal against the hands hanging
+  if (tapK > 0) bH = bH + base.Z * (.34 * s * tapK) + FX * (.1 * s * tapK);
+  if (strK > 0) gH = gH + base.Z * (1.25 * s * strK) - base.Y * (.35 * s * strK) - FX * (.25 * s * strK);
+  if (fixK > 0) { const V3 tp = pel + sp * .62 + SF * (.62 * s); gH = lerp3(gH, tp + SW * (.12 * s), .85 * fixK); bH = lerp3(bH, tp - SW * (.18 * s), .7 * fixK); }
+  if (dejK > 0) { gH = gH - base.Z * (.2 * s * dejK) - FX * (.15 * s * dejK); bH = bH - base.Z * (.15 * s * dejK); }
+  // A BLOCKER SAVE: punched out, the board driven forward and turned out toward the corner
+  if (SK && SK->gt - g.punchT >= 0 && SK->gt - g.punchT < .3) { const double pk = std::sin(PI * (SK->gt - g.punchT) / .3); bH = bH + FX * (.26 * s * pk) - base.Y * (.2 * s * pk) + base.Z * (.06 * s * pk); }
   if (shvK > 0) {   // the shove: the hand on his side goes into the man's chest
     const bool gl = shvY > 0; V3 sh = gl ? shL : shR, tw = base0.ap(V3{clamp(shvX, .9, 2.4), clamp(shvY, -2.2, 2.2), 2.5} * s);
     if (gl) gH = lerp3(gH, tw, shvK); else bH = lerp3(bH, tw, shvK); (void)sh; }

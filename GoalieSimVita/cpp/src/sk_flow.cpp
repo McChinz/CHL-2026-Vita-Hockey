@@ -88,6 +88,7 @@ void skUpdate(double dt, const Pad &pad, uint32_t press) {
   Pt tg = skCamClamp(lay, P.x + SK->lx, P.y + SK->ly);
   if (SK->phase == PH_INTRO) { Pt f{0, 0}; if (SK->user) f = {SK->user->x, SK->user->y}; else { for (Skater *q : SK->T[0].on) { f.x += q->x; f.y += q->y; } f.x /= SK->T[0].on.size(); f.y /= SK->T[0].on.size(); } tg = skCamClamp(lay, f.x, f.y); }
   { double k = std::min(1.0, dt * 3.5); SK->cam += (tg.x - SK->cam) * k; SK->camY += (tg.y - SK->camY) * k; }
+  skGoalieRest(dt);
   if (SK->drill && pracUpdate(dt)) return;
   if (SK->phase == PH_FACEOFF) {
     Faceoff &F = SK->fo; F.t += dt;

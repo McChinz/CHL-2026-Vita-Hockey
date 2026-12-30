@@ -212,6 +212,22 @@ int main(int argc, char **argv) {
     for (int i = 0; i < 600 && SK && !(SK->phase == PH_FACEOFF && SK->fo.t > SK->fo.show + .35); i++) F(1, true); SH("v0_faceoff");
     g_autoplay = true; int fr = 0; for (int f : at) { F(f - fr, true); fr = f; SH("v_" + istr(f)); }
     skQuit(); return 0; }
+  if (mode == "gclip") {   // chl_host gclip DIR FRAMES [SEED]: a CPU-vs-CPU game watched from in front of whichever goalie the play is coming at - every frame with the puck in his end (for a GIF of goalies at work)
+    std::string dir = argc > 2 ? argv[2] : "."; const int want = argc > 3 ? atoi(argv[3]) : 300; g_rng.s = argc > 4 ? atoi(argv[4]) : 21; ::mode = "quick";
+    auto F = [](int n, bool d = false) { for (int i = 0; i < n; i++) { frameStep(d); plat_end_frame(); } };
+    uint32_t btn = 0; g_hostInput = [&](Pad &p, Touch &) { p.btn = btn; };
+    startGame(); for (int i = 0; i < 4000 && SK && SK->phase != PH_FACEOFF; i++) { btn = (i % 20 == 0) ? B_CROSS : 0; F(1); } btn = 0;
+    g_autoplay = true; int kept = 0; static char cam[96];
+    for (int f = 0; f < 200000 && kept < want && SK; f++) {
+      const Puck &P = SK->puck; int ti = P.x < RK.L / 2 ? 0 : 1; const Goalie &g = SK->T[ti].g; const double gx = defendX(ti), d = tdir(ti);
+      const bool stop = getenv("CHL_GCSTOP") && (SK->phase == PH_STOP || SK->phase == PH_GOAL) && (P.x - gx) * d < 60;
+      const bool near = (SK->phase == PH_PLAY || stop) && (P.x - gx) * d < 48 && !g.out;
+      if (!near) { F(1); continue; }
+      snprintf(cam, sizeof cam, "%d,%.2f,%.2f,6.5,3.0,%.2f,0", ti, d * 26, (P.y - g.y) * .35, (P.y - g.y) * .25); setenv("CHL_CAMG", cam, 1);
+      g_hostRaster = true; frameStep(true); plat_end_frame(); g_hostRaster = false; char nm[64]; snprintf(nm, sizeof nm, "/g%05d.ppm", kept); host_shot((dir + nm).c_str());
+      if (getenv("CHL_GCLOG")) printf("GC %05d t%d pose %d an %.2f low %.2f dn %.2f lh %.2f %.2f peek %.2f idle %.2f/%d ph %d slide %.2f hug %.2f push %.2f v %.1f set %d shot %d puck %.0f,%.0f,%.1f d %.0f\n", kept, ti, g.hasAn ? (int)g.an.p : -1, g.hasAn ? g.an.t : -1, g.lowRaw, g.dnK, g.legHold[0], g.legHold[1], g.peek, g.idleK, g.idleA, (int)SK->phase, g.slideK, g.hugK, g.pushT, hyp(g.gvx, g.gvy), g.set, (int)P.hasShot, P.x, P.y, P.bz, hyp(P.x - g.x, P.y - g.y));
+      kept++; }
+    unsetenv("CHL_CAMG"); printf("gclip: %d frames\n", kept); skQuit(); return 0; }
   if (mode == "gshots") {   // chl_host gshots DIR: the faceoff ring, play, the line-change reminder, the run to the bench, the pause settings, the career bench
     std::string dir = argc > 2 ? argv[2] : "."; g_rng.s = 11; ::mode = "quick";
     auto F = [](int n, bool d = false) { for (int i = 0; i < n; i++) { frameStep(d); plat_end_frame(); } };

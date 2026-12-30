@@ -48,10 +48,28 @@ var replay: RefCounted    # (the instant replay after a goal: replay.gd)
 var _a_prev := false      # (A or a touch last frame: the replay's skip is a fresh press)
 var _skip := false
 var _a_mask := false      # (the skip's press kept from the game till it's let go)
+var _gcam := OS.get_environment("CHL_GOALIECAM") != ""   # (tests: the camera in front of whichever goalie the play's coming at)
+var _gc_eye := Vector3.ZERO
 var _frames := 0
 var _keys := {}
 var _script := []
 var _tick := 0
+
+# (tests: CHL_GOALIECAM - the picture from out in front of the goalie nearest the puck, for recordings of his saves)
+func _goalie_cam(w: PackedFloat32Array) -> PackedFloat32Array:
+	var ao := Replay._arena(w); if ao < 0: return w
+	var nsk := int(w[1]); var ngk := int(w[2]); if ngk < 1: return w
+	var puck := Vector3(w[ao + 3], w[ao + 4], w[ao + 5]); var bd := 1e9; var gp := Vector3.ZERO
+	for i in ngk:
+		var o := 25 + nsk * 408 + i * 324; var p := Vector3(w[o], w[o + 1], w[o + 2]); var dd := Vector2(p.x - puck.x, p.y - puck.y).length()
+		if dd < bd: bd = dd; gp = p
+	if bd > 70: return w
+	var out := 1.0 if gp.x < 100.0 else -1.0
+	var eye := Vector3(gp.x + out * 22.0, gp.y + (puck.y - gp.y) * 0.3, 6.0)
+	_gc_eye = eye if _gc_eye == Vector3.ZERO or _gc_eye.distance_to(eye) > 30.0 else _gc_eye.lerp(eye, 0.1)
+	var tgt := Vector3(gp.x + out * 1.5, gp.y + (puck.y - gp.y) * 0.2, 2.6)
+	var c := w.duplicate(); Replay._write_cam(c, ao, _gc_eye, tgt, 960.0 * 0.9 * 1.15); Replay._clean(c, ao)
+	return c
 
 func _scripted() -> int:
 	_tick += 1; var b := 0
@@ -232,7 +250,9 @@ func _process(_dt: float) -> void:
 		var p: Vector2 = touches[i]; tp.append(Vector3(i, (p.x - ox) / s, (p.y - oy) / s))
 	game.set_input(btn, _stick(lx), _stick(ly), _stick(Input.get_joy_axis(d0, JOY_AXIS_RIGHT_X)), _stick(Input.get_joy_axis(d0, JOY_AXIS_RIGHT_Y)), tp)
 	if game.draw_frame():
-		_world = game.world(); natives.update(replay.feed(_world, _dt, gui.on, _skip)); _skip = false
+		_world = game.world(); var shown: PackedFloat32Array = replay.feed(_world, _dt, gui.on, _skip); _skip = false
+		if _gcam: shown = _goalie_cam(shown)
+		natives.update(shown)
 		var apt_on: bool = apt3d.frame(game.apt_state(), _dt)
 		gui.frame(game.gui_state()); hud.replay = replay.hud(); hud.frame(game.hud_state(), _dt); music.frame(game.music_state(), _dt); wipe.frame(game.wipe_state())
 		stage.arena = natives.arena; stage.frame(gui.on and gui.bg == "" and not natives.visible, _dt)

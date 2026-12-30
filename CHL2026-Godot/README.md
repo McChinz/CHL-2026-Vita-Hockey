@@ -228,6 +228,20 @@ Still 3 on 3 and 2-minute periods (penalties 20 s), now called and played the wa
 - **The goalies**: pad saves kicked out to the side, not back into the slot. He covers when there's pressure and
   dives on a loose puck at the crease.
 - **Lines change on the fly** (about 30 s shifts).
+- **Goalies who play like NHL goalies** (build 36, `sk_play.cpp skGoalie` / `skGoalieRest`, `sk_draw3d.cpp gBody` - one
+  body for the picture and for what the puck hits):
+  - *Holding his feet*: on a shot from out there he stays up and set, eyes on it, and moves into the save just in time,
+    not the moment it's released.
+  - *Into the butterfly*: the knees land and he settles.
+  - *Wide high saves*: he drives off the far skate, that leg pushing out along the ice.
+  - *Blocker saves*: punched out toward the corner.
+  - *Rebounds*: a beat after the save (his recovery rating) he lets the save pose go and plays the rebound. With a
+    low save and the puck loose in front of him, he stays down and pushes across on his knees to stay square to it.
+  - *Back up*: one leg at a time, the knee on the puck's side first, then the other.
+  - *Butterfly slides*: the paddle goes down along the ice.
+  - *Screens*: he leans to look round the man in front of him.
+  - *At a stoppage*: he stands up out of his crouch for a stick tap, a stretch or a fix of the glove. After a goal
+    against, his head goes down.
 - **The instant replay** after every goal, a few seconds into the celebration:
   - A stinger in the scoring team's colour wipes the screen to the replay, then wipes it back.
   - It shows the last seconds before the goal again, the end of it in slow motion, from up in the corner behind the
