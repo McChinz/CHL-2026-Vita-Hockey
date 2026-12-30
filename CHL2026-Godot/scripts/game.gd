@@ -65,7 +65,7 @@ func _goalie_cam(w: PackedFloat32Array) -> PackedFloat32Array:
 		if dd < bd: bd = dd; gp = p
 	if bd > 70: return w
 	var out := 1.0 if gp.x < 100.0 else -1.0
-	var eye := Vector3(gp.x + out * 22.0, gp.y + (puck.y - gp.y) * 0.3, 6.0)
+	var eye := Vector3(gp.x + out * 21.0, gp.y - clampf((puck.y - gp.y) * 0.45, -9.0, 9.0), 6.0)
 	_gc_eye = eye if _gc_eye == Vector3.ZERO or _gc_eye.distance_to(eye) > 30.0 else _gc_eye.lerp(eye, 0.1)
 	var tgt := Vector3(gp.x + out * 1.5, gp.y + (puck.y - gp.y) * 0.2, 2.6)
 	var c := w.duplicate(); Replay._write_cam(c, ao, _gc_eye, tgt, 960.0 * 0.9 * 1.15); Replay._clean(c, ao)

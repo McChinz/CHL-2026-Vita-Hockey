@@ -180,6 +180,18 @@ void skUpdate(double dt, const Pad &pad, uint32_t press) {
   }
   if (SK->phase == PH_TRANS) return;
   if (SK->phase == PH_PLAY) skGITrack();
+  // (tests, CHL_GALLERY: a shooting gallery - one of yours set up in front of their net with the puck every few seconds
+  // and shooting, everyone else out of the way: recordings of the goalie making saves)
+  { static const bool gal = getenv("CHL_GALLERY") != nullptr;
+    if (gal && SK->phase == PH_PLAY && !SK->T[0].on.empty() && !SK->drill) { static double nextT = -1, shootT = -1; static const Game *gg = nullptr; Skater *a = SK->T[0].on[0]; Puck &Q = SK->puck;
+      if (gg != SK || nextT < 0 || SK->gt > nextT + 6) { nextT = SK->gt + .6; gg = SK; }
+      if (SK->gt >= nextT) { nextT = SK->gt + 3.0; shootT = SK->gt + rand(.35, .6);
+        const double ang = rand(-.85, .85), dist = rand(16, 42), ax = attackX(0), dd = tdir(0);
+        a->x = ax - dd * std::cos(ang) * dist; a->y = RK.cy + std::sin(ang) * dist; a->ang = std::atan2(RK.cy - a->y, ax - a->x); a->vx = std::cos(a->ang) * 7; a->vy = std::sin(a->ang) * 7; a->wind = 0; a->stun = 0;
+        Q.owner = a; Q.x = a->x; Q.y = a->y; Q.vx = Q.vy = 0; Q.bz = 0; Q.bvz = 0; Q.hasShot = false; Q.passTo = nullptr; a->gotT = SK->gt;
+        int k = 0; for (Skater *q : skAll()) if (q != a) { q->x = RK.L / 2 - dd * 20 + (k % 3) * 6; q->y = RK.cy + (k % 2 ? 18 : -18) + k; q->vx = q->vy = 0; k++; } }
+      if (shootT > 0 && SK->gt >= shootT) { shootT = -1; if (Q.owner == a) { const double ty = RK.cy + rand(-2.6, 2.6);
+          skShoot(a, attackX(0) - a->x, ty - a->y, rand(.2, 1), rnd() < .25 ? SH_SLAP : SH_WRIST, rnd() < .5 ? rand(0, .3) : rand(.55, 1.15), true); } } } }
   // clock
   if (!SK->drill) { SK->clock -= dt; if (SK->clock <= 0) { SK->clock = 0; skPeriodEnd(); return; } }
   SK->callPass = std::max(0.0, SK->callPass - dt);
