@@ -81,7 +81,9 @@ std::vector<Role> skMateRoles(Role ur);             // your two linemates' roles
 void skPosLine(std::vector<Src *> &L, const std::vector<Role> &roles);   // put a line's players in the slots that fit them (centers in the middle)
 bool skFoRings(double &x, double &y, double &R, double &Rt, double &hb, double &rg);
 void skGoalie(Goalie &g, double dt);
-void skGoalieRest(double dt);   // every phase: the goalies between saves (legs back up, the rebound crouch, stoppages)
+void skGoalieRest(double dt);
+void skGlovePocket(Goalie &g, double &x, double &y, double &z);   // (sk_draw3d.cpp) where a caught puck sits in his trapper
+void skHoldTick(double dt);   // the goalie has it: the second before the whistle (sk_play.cpp)   // every phase: the goalies between saves (legs back up, the rebound crouch, stoppages)
 bool skGoalieSave(Goalie &g);
 // the goalie's body as physics (sk_draw3d.cpp: the same pose the 3D view draws). Returns the part the puck touches or -1
 enum { GT_PAD, GT_LEG, GT_BODY, GT_HEAD, GT_ARM, GT_GLOVE, GT_BLOCKER, GT_STICK };

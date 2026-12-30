@@ -95,6 +95,12 @@ int main(int argc, char **argv) {
     printf("saves %ld  goals off a shot %ld  -> save%% %.3f  (screened reads %.1f/game)  rebound shots %.1f/game (%.0f%% of shots; they score %.0f%%)  sticks tied up %.1f/game\n", sv, gl, sv + gl ? sv / (double)(sv + gl) : 0, g_fs.screened / (double)n, g_fs.rebShots / (double)n, 100.0 * g_fs.rebShots / std::max(1L, g_fs.shots), 100.0 * g_fs.gReb / std::max(1L, g_fs.rebShots), g_fs.tied / (double)n);
     printf("rebound shots by the save before:"); { const char *kn[12] = {"bobble", "blocker-mate", "blocker-corner", "-", "blocker-rebound", "-", "pad-kick", "pad-rebound", "mask", "chest-drop", "slow-pad", "other"}; for (int i = 0; i < 12; i++) if (g_fs.rebK[i]) printf(" %s %ld", kn[i], g_fs.rebK[i]); } printf("\n");
     for (int i = 0; i < 4; i++) { const char *nm[4] = {"<15 ft", "15-30", "30-45", "45+"}; long s0 = g_fs.svD[i], g0 = g_fs.goalD[i]; printf("  %-7s on net %5ld  goals %4ld  shooting%% %.1f\n", nm[i], s0 + g0, g0, s0 + g0 ? 100.0 * g0 / (s0 + g0) : 0); }
+    { const long hs = g_fs.hold[0] + g_fs.hold[1] + g_fs.hold[2];
+      printf("goalie has it %.2f/game: in the glove %.2f, covered %.2f, under a pad %.2f (mean %.2f s to the whistle)  squirted out %.2f  jabbed loose %.2f  played out %.2f  grabs %ld missed %ld\n", (double)hs / n, (double)g_fs.hold[0] / n, (double)g_fs.hold[1] / n, (double)g_fs.hold[2] / n, g_fs.holdT / std::max(1L, hs), (double)g_fs.holdSquirt / n, (double)g_fs.holdJab / n, (double)g_fs.holdPlay / n, g_fs.grabs, g_fs.grabMiss);
+      static const char *ZN[6] = {"pads/5-hole", "chest", "glove high", "blocker high", "glove low", "blocker low"};
+      printf("by zone (shots read on net -> goals):"); for (int z = 0; z < 6; z++) printf("  %s %ld/%ld (%.1f%%)", ZN[z], g_fs.zGoal[z], g_fs.zShot[z], 100.0 * g_fs.zGoal[z] / std::max(1L, g_fs.zShot[z])); printf("\n");
+      static const char *PN[8] = {"pad", "leg", "body", "head", "arm", "glove", "blocker", "stick"};
+      printf("saves by what they hit:"); for (int z = 0; z < 8; z++) printf("  %s %ld", PN[z], g_fs.svPart[z]); printf("\n"); }
     printf("man advantage %.1f s/game: puck in the PP team's zone %.0f%%, in the PK team's %.0f%%  shots PP %.2f PK %.2f /game\n", g_fs.ppT / n, 100 * g_fs.ppZoneT / std::max(1e-9, g_fs.ppT), 100 * g_fs.pkZoneT / std::max(1e-9, g_fs.ppT), (double)g_fs.ppSF / n, (double)g_fs.ppSA / n);
     printf("goals: rebounds %ld (off him and in %ld)  tips/deflections %ld  one-timers %ld  wrist %ld slap %ld backhand %ld  no shot (scramble/bank) %ld  empty net %ld  PP %ld  SH %ld\n", g_fs.gReb, g_fs.gPiece, g_fs.gTip, g_fs.gOne, g_fs.gWrist, g_fs.gSlap, g_fs.gBack, g_fs.gNoShot, g_fs.gEmpty, g_fs.gPP, g_fs.gSH);
     printf("icings %.2f/game  line changes: on the fly %.1f, at whistles %.1f /game  mean shift %.1f s  battles %.1f/game\n", g_fs.icing / (double)n, g_fs.chgFly / (double)n, g_fs.chgStop / (double)n, g_fs.chgFly + g_fs.chgStop ? g_fs.shiftSum / (g_fs.chgFly + g_fs.chgStop) : 0, g_fs.battles / (double)n);
@@ -211,6 +217,33 @@ int main(int argc, char **argv) {
     startGame(); for (int i = 0; i < 4000 && SK && SK->phase != PH_FACEOFF; i++) { btn = (i % 20 == 0) ? B_CROSS : 0; F(1); } btn = 0;
     for (int i = 0; i < 600 && SK && !(SK->phase == PH_FACEOFF && SK->fo.t > SK->fo.show + .35); i++) F(1, true); SH("v0_faceoff");
     g_autoplay = true; int fr = 0; for (int f : at) { F(f - fr, true); fr = f; SH("v_" + istr(f)); }
+    skQuit(); return 0; }
+  if (mode == "gholes") {   // chl_host gholes: where a shot from 30 ft out, straight on, gets past our goalie - his stance, then his butterfly - each cell what it hits (fine steps vs the game's steps: no tunnelling)
+    g_rng.s = 7; ::mode = "quick";
+    auto F = [](int n) { for (int i = 0; i < n; i++) { frameStep(false); plat_end_frame(); } };
+    Pad pd; pd.btn = 0; pd.lx = pd.ly = pd.rx = pd.ry = 128; g_hostInput = [&](Pad &p, Touch &t) { p = pd; t.n = 0; };
+    startGame(); for (int i = 0; i < 6000 && SK && SK->phase != PH_PLAY; i++) { pd.btn = (i % 20 == 0) ? B_CROSS : 0; F(1); } pd.btn = 0;
+    const double gx = defendX(0), d = tdir(0); Goalie &g0 = SK->T[0].g; Skater *c = SK->T[1].on[0];
+    auto park = [&]() { SK->phase = PH_PLAY; for (int ti = 0; ti < 2; ti++) for (Skater *q : SK->T[ti].on) { q->x = RK.L / 2; q->y = RK.cy + (ti ? 20 : -20); q->vx = q->vy = 0; }
+      c->x = gx + d * 30; c->y = RK.cy; c->wind = 0; SK->puck.owner = c; SK->puck.x = c->x; SK->puck.y = c->y; };
+    const char *PC = "PLBHAGKS";   // pad leg body head arm glove blocker stick
+    for (int pose = 0; pose < 2; pose++) {
+      for (int i = 0; i < 90; i++) { park(); g0.hasAn = false; g0.hasRq = false; g0.slideK = 0; g0.hugK = 0; g0.dnK = 0; g0.aimT = -9; F(1); }
+      if (pose == 1) { skGoalieAnimStart(g0, GP_LO, 1, 9); g0.aimY = 0; g0.aimWY = g0.y; g0.aimZ = (.05 * PZ * .94 + .1) * 1.7; g0.aimT = SK->gt; for (int i = 0; i < 12; i++) { park(); g0.aimT = SK->gt; F(1); } }
+      printf("%s (goalie at %.1f ft out from the line, %.1f across)\n", pose ? "BUTTERFLY" : "STANCE", (g0.x - gx) * d, g0.y - RK.cy);
+      const int NY = 33, NZ = 13; int open = 0, tun = 0;
+      for (int iz = NZ - 1; iz >= 0; iz--) { std::string row;
+        for (int iy = 0; iy < NY; iy++) {
+          const double ty = RK.cy - RK.post + PUCK_R + (2 * (RK.post - PUCK_R)) * iy / (NY - 1), tz = .02 + (PZ - .1) * iz / (NZ - 1);
+          int hit[2] = {-1, -1};
+          for (int fine = 0; fine < 2; fine++) { const double step = fine ? .03 : .15; const double sx = gx + d * 30, sy = RK.cy, L = hyp(gx - sx, ty - sy); const int n = (int)std::ceil(L / step);
+            for (int k = 1; k <= n && hit[fine] < 0; k++) { const double f = (double)k / n, x = sx + (gx - sx) * f, y = sy + (ty - sy) * f;
+              hit[fine] = skGoalieTouch(g0, x, y, tz, PUCK_R, nullptr, nullptr); } }
+          if (hit[1] >= 0 && hit[0] < 0) tun++;
+          if (hit[1] < 0) open++;
+          row += hit[1] < 0 ? '.' : PC[hit[1] & 7]; }
+        printf("  %4.2f |%s|\n", .02 + (PZ - .1) * iz / (NZ - 1), row.c_str()); }
+      printf("  open %d of %d cells (%.0f%%)  missed by the game's steps (tunnelling): %d\n", open, NY * NZ, 100.0 * open / (NY * NZ), tun); }
     skQuit(); return 0; }
   if (mode == "gclip") {   // chl_host gclip DIR FRAMES [SEED]: a CPU-vs-CPU game watched from in front of whichever goalie the play is coming at - every frame with the puck in his end (for a GIF of goalies at work)
     std::string dir = argc > 2 ? argv[2] : "."; const int want = argc > 3 ? atoi(argv[3]) : 300; g_rng.s = argc > 4 ? atoi(argv[4]) : 21; ::mode = "quick";
@@ -705,7 +738,9 @@ int main(int argc, char **argv) {
       Skater *c = SK->T[1].on[0]; c->x = dx0 + d0 * 62; c->y = RK.cy; SK->puck.owner = c; SK->puck.x = c->x; SK->puck.y = c->y; };
     struct SV { const char *nm; double off, hh; Pose p; };
     const char *only = getenv("CHL_GSV");
-    for (SV sv : {SV{"a_hiP", 2.6, 1.0, GP_HI}, SV{"b_hiN", -2.6, 1.0, GP_HI}, SV{"c_loP", 2.2, .1, GP_LO}, SV{"d_loN", -2.2, .1, GP_LO}, SV{"e_mid", .5, .6, GP_HI}}) {
+    std::vector<SV> svs = {SV{"a_hiP", 2.6, 1.0, GP_HI}, SV{"b_hiN", -2.6, 1.0, GP_HI}, SV{"c_loP", 2.2, .1, GP_LO}, SV{"d_loN", -2.2, .1, GP_LO}, SV{"e_mid", .5, .6, GP_HI},
+      SV{"f_stackP", 3.6, .2, GP_STACK}, SV{"g_stackN", -3.6, .2, GP_STACK}, SV{"h_padP", 3.0, .02, GP_PADDLE}, SV{"i_padN", -3.0, .02, GP_PADDLE}, SV{"j_stick", -.6, .02, GP_STICK}, SV{"k_stickP", .9, .02, GP_STICK}, SV{"l_diveG", 3.8, 1.0, GP_DIVE}};
+    for (SV sv : svs) {
       if (only && !strstr(only, sv.nm)) continue;
       Goalie &g0 = SK->T[0].g;
       for (int i = 0; i < 60; i++) { hold(); g0.hasAn = false; g0.hasRq = false; g0.slideK = 0; g0.hugK = 0; g0.aimT = -9; F(1); }

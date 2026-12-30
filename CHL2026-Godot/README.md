@@ -242,6 +242,30 @@ Still 3 on 3 and 2-minute periods (penalties 20 s), now called and played the wa
   - *Screens*: he leans to look round the man in front of him.
   - *At a stoppage*: he stands up out of his crouch for a stick tap, a stretch or a fix of the glove. After a goal
     against, his head goes down.
+- **The puck stays live** (build 37, `sk_play.cpp skCover` / `skHoldTick` / `skGoalieSave`):
+  - Only two things freeze it: a catch in the glove, or a slow puck trapped under a pad (or under him) while he's
+    down. Off the chest, the arms or the legs it drops at his feet, deader with a good chest.
+  - To freeze a loose puck he has to get it. He goes down onto it with his glove (quicker with good hands and
+    recovery) or throws himself on it (the sprawl). If it's moved when he gets there, he's missed it.
+  - The referee's whistle comes about a second after he has it, and play goes on round him until then. A cover that
+    isn't all there can squirt out, a stick jabbing at it can knock it loose, and a glove save he can play himself
+    goes out to a teammate in the clear.
+- **The hitbox**:
+  - The puck is tested against his body as drawn: pads, glove, blocker, the stick's blade, paddle and shaft, arms,
+    body and mask.
+  - It's stepped every 0.15 ft, so it can't jump through anything.
+  - `chl_host gholes` maps where a shot from 30 ft gets past him in his stance and his butterfly. About a fifth of
+    the net is open either way, and none of the misses are tunnelling.
+- **His ratings decide it**:
+  - Each part of his game has its own rating: glove high/low, blocker high/low, pads, chest. That rating sets how
+    likely he reads the shot, how quickly the save gets there, how close he is, and how big a misread's hole is.
+  - Shooters aim at his weak side.
+  - Test runs, every goalie at one rating: 50 → .861, 75 → .943, 95 → .984.
+  - A goalie with a 95 glove and a 55 blocker gives up about twice as much on the blocker side.
+- **More saves**:
+  - The two-pad stack, the paddle down across the crease, the diving glove or blocker on a late one wide of him.
+  - Standing stick saves on long low shots, the blade put on the puck's line.
+  - Post to post: down in the seal, he pushes across behind the net to the other post.
 - **The instant replay** after every goal, a few seconds into the celebration:
   - A stinger in the scoring team's colour wipes the screen to the replay, then wipes it back.
   - It shows the last seconds before the goal again, the end of it in slow motion, from up in the corner behind the

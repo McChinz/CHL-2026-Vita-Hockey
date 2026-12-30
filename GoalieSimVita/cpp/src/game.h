@@ -75,7 +75,7 @@ struct PortTri { float x[3], y[3], z; uint32_t c[3]; };   // a card portrait's t
 extern float g_portGround;   // the last portrait's ice level (projected y under his skates)
 void sk3Portrait(std::vector<PortTri> &out, Col jersey, Col stripe, Col skin, bool goalie, int pose, bool rightShot, const std::string &nm, float turn);
 extern std::string g_portTeam;   // the team key of the next portrait (its own logo, if you've given it one, goes on his chest)
-enum Pose { GP_NONE, GP_LO, GP_KICK, GP_HI, GP_BODY, GP_DIVE, GP_POKE, GP_COVER, GP_LOOK, GP_SPRAWL, GP_SHOVE };   // SPRAWL: flat on the ice, hands out front, after a rebound; SHOVE: pushing a man out of his crease
+enum Pose { GP_NONE, GP_LO, GP_KICK, GP_HI, GP_BODY, GP_DIVE, GP_POKE, GP_COVER, GP_LOOK, GP_SPRAWL, GP_SHOVE, GP_STACK, GP_PADDLE, GP_STICK };   // STACK: the two-pad stack (down on his side, pads one on the other, out toward it); PADDLE: down, the stick laid flat across the crease; STICK: standing, the stick to it   // SPRAWL: flat on the ice, hands out front, after a rebound; SHOVE: pushing a man out of his crease
 struct GAnim { Pose p = GP_NONE; double s = 1, t = 0, i = .09, h = .38, o = .22; bool done = false; };
 struct Goalie {
   int team = 0; double r = 5; GS gs; std::string nm; bool out = false, user = false; GSrc *src = nullptr; int ht = 74;   /* ht: his height in inches (5'10" to 6'7"): his size in the net, and how quick he moves */
@@ -97,6 +97,9 @@ struct Goalie {
   // way, in his frame); at a stoppage, standing up out of his crouch (idleK) - a couple of stick taps, a stretch, the
   // glove fixed, or head down after a goal against (idleA, idleT); a blocker save punched out to the corner (punchT)
   double dnK = 0, legHold[2] = {0, 0}, lowRaw = 0, peek = 0, idleK = 0, idleT = 0, punchT = -99; int idleA = -1;
+  // GRABBING AT A LOOSE PUCK (skGoalieGrab): the glove down onto it where it'll be (covX, covY) - covT the time left till
+  // it gets there; miss it and it's still loose
+  double covT = 0, covX = 0, covY = 0, rqI = -1; int zone = -1;   // rqI: how quickly the save he's reading gets there (that part of his game's rating)   // zone: where the last shot he read was going (skGoalieReact)
 };
 struct Box { Skater *p; double t; bool ko = false; int ob = 0; };   // ob: 1 over the boards, 2 through the glass
 struct Team {
@@ -179,7 +182,11 @@ struct Game {
   std::vector<WarmItem> warmQ; double warmT = -1; std::map<uint64_t, bool> warmD;
   struct { double x, y, w, h; } bugB{0, 0, 0, 0};
   std::vector<std::unique_ptr<Skater>> pool; std::vector<std::unique_ptr<Src>> srcs; std::vector<std::unique_ptr<GSrc>> gsrcs;
-  struct { bool on = false; double t = 0, dec = 0; Goalie *g = nullptr; } hold;
+  // the goalie has it (skCover): in his glove (kind 0), covered with his glove or his body on the ice (1), trapped under
+  // a pad (2). Play goes on round him until the referee sees it (wt: about a second) - a cover that isn't all there can
+  // squirt loose (trick), a stick jabbing at it can knock it free (jab); a glove save he means to play himself goes out
+  // to a teammate (play, at dec). x, y: where the puck is lying (not the glove)
+  struct { bool on = false; double t = 0, dec = 0; Goalie *g = nullptr; int kind = 0; double wt = 1, trick = -1, jab = 0, x = 0, y = 0; bool play = false; } hold;
   int pkLabelId = 0; bool sim = false, drill = false;
   int uLine = 0;   // Be a Pro: the line you play on (the coach decides)
   bool benchRun = false, uBench = false; unsigned serial = 0;   // serial: every game gets its own number (caches can tell games apart)   // the CPU is skating you to the bench (D-pad RIGHT) / Be a Pro: you are on the bench between shifts   // drill: a practice drill (no clock, no opponents)
@@ -199,7 +206,8 @@ extern bool g_rOff, g_rIce, g_rPen;   // the rules: offsides, icing, penalties (
 extern bool g_autoplay;   // tests: the CPU plays your skater
 // tests (chl_host flow): what the games were made of - shots, saves and goals by distance and kind, line changes,
 // icings, battles, penalties by kind (only counted: nothing reads them in a game)
-struct FlowStat { long bounce = 0, lifts = 0; int svK = -1; long rebK[12] = {}; long tied = 0, rebShots = 0, screened = 0, icing = 0, iceWave = 0, dPen = 0, dPenWiped = 0, dPenPull = 0, dOff = 0, dOffUp = 0, dOffCall = 0, clears = 0, dumps = 0, oop = 0, dog = 0, chgFly = 0, chgStop = 0, battles = 0, shots = 0, oneT = 0; double shiftSum = 0, lastShotD = 99, lastShotT = -99; bool lastOneT = false;
+struct FlowStat { long hold[3] = {}, holdSquirt = 0, holdJab = 0, holdPlay = 0, grabs = 0, grabMiss = 0, zShot[6] = {}, zGoal[6] = {}, svPart[10] = {}; double holdT = 0;   // (covers by kind and what came of them; shots and goals by the zone the read put them in; saves by what they hit)
+  long bounce = 0, lifts = 0; int svK = -1; long rebK[12] = {}; long tied = 0, rebShots = 0, screened = 0, icing = 0, iceWave = 0, dPen = 0, dPenWiped = 0, dPenPull = 0, dOff = 0, dOffUp = 0, dOffCall = 0, clears = 0, dumps = 0, oop = 0, dog = 0, chgFly = 0, chgStop = 0, battles = 0, shots = 0, oneT = 0; double shiftSum = 0, lastShotD = 99, lastShotT = -99; bool lastOneT = false;
   double ppT = 0, ppZoneT = 0, pkZoneT = 0; long ppSF = 0, ppSA = 0;   // (man advantage: its time, the puck in the PP team's attacking zone / the PK team's; the shots each way)
   long shotD[4] = {}, svD[4] = {}, goalD[4] = {}, gReb = 0, gPiece = 0, gTip = 0, gOne = 0, gSlap = 0, gBack = 0, gWrist = 0, gEmpty = 0, gNoShot = 0, gPP = 0, gSH = 0;
   std::map<std::string, int> pen; };

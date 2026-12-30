@@ -284,7 +284,7 @@ void skPosLine(std::vector<Src *> &L, const std::vector<Role> &roles) {
   L = out;
 }
 void skFaceoff(double x, double y) {
-  SK->gcd = false; SK->hasBat = false; SK->dOff.on = false;
+  SK->gcd = false; SK->hasBat = false; SK->dOff.on = false; SK->hold.on = false; SK->T[0].g.covT = SK->T[1].g.covT = 0;
   Puck &P = SK->puck; P.owner = nullptr; P.vx = P.vy = 0; P.x = x; P.y = y; P.passTo = nullptr; P.hasShot = false; P.chk = -1; P.bz = 0; P.bvz = 0; P.wob = 0;
   double tl = trLeft();
   SK->phase = PH_FACEOFF; SK->fo = Faceoff(); SK->fo.x = x; SK->fo.y = y; SK->fo.show = rand(1.15, 2.4) + (tl > 0 ? tl + .7 : 0); SK->fo.close = rand(.5, 1.15); SK->fo.ease = (int)std::floor(rnd() * 4);

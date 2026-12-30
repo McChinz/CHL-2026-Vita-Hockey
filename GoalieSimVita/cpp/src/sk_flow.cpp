@@ -182,16 +182,24 @@ void skUpdate(double dt, const Pad &pad, uint32_t press) {
   if (SK->phase == PH_PLAY) skGITrack();
   // (tests, CHL_GALLERY: a shooting gallery - one of yours set up in front of their net with the puck every few seconds
   // and shooting, everyone else out of the way: recordings of the goalie making saves)
-  { static const bool gal = getenv("CHL_GALLERY") != nullptr;
-    if (gal && SK->phase == PH_PLAY && !SK->T[0].on.empty() && !SK->drill) { static double nextT = -1, shootT = -1; static const Game *gg = nullptr; Skater *a = SK->T[0].on[0]; Puck &Q = SK->puck;
+  { static const bool gal = getenv("CHL_GALLERY") != nullptr;   // (every other one a pass across the crease to a man at the far post, who shoots it first time)
+    if (gal && SK->phase == PH_PLAY && SK->T[0].on.size() >= 2 && !SK->drill) { static double nextT = -1, shootT = -1; static int kind = 0; static const Game *gg = nullptr;
+      Skater *a = SK->T[0].on[0], *b = SK->T[0].on[1]; Puck &Q = SK->puck; const double ax = attackX(0), dd = tdir(0);
       if (gg != SK || nextT < 0 || SK->gt > nextT + 6) { nextT = SK->gt + .6; gg = SK; }
-      if (SK->gt >= nextT) { nextT = SK->gt + 3.0; shootT = SK->gt + rand(.35, .6);
-        const double ang = rand(-.85, .85), dist = rand(16, 42), ax = attackX(0), dd = tdir(0);
-        a->x = ax - dd * std::cos(ang) * dist; a->y = RK.cy + std::sin(ang) * dist; a->ang = std::atan2(RK.cy - a->y, ax - a->x); a->vx = std::cos(a->ang) * 7; a->vy = std::sin(a->ang) * 7; a->wind = 0; a->stun = 0;
-        Q.owner = a; Q.x = a->x; Q.y = a->y; Q.vx = Q.vy = 0; Q.bz = 0; Q.bvz = 0; Q.hasShot = false; Q.passTo = nullptr; a->gotT = SK->gt;
-        int k = 0; for (Skater *q : skAll()) if (q != a) { q->x = RK.L / 2 - dd * 20 + (k % 3) * 6; q->y = RK.cy + (k % 2 ? 18 : -18) + k; q->vx = q->vy = 0; k++; } }
-      if (shootT > 0 && SK->gt >= shootT) { shootT = -1; if (Q.owner == a) { const double ty = RK.cy + rand(-2.6, 2.6);
-          skShoot(a, attackX(0) - a->x, ty - a->y, rand(.2, 1), rnd() < .25 ? SH_SLAP : SH_WRIST, rnd() < .5 ? rand(0, .3) : rand(.55, 1.15), true); } } } }
+      if (SK->gt >= nextT && !SK->hold.on) { nextT = SK->gt + 3.2; kind ^= 1; shootT = SK->gt + rand(.35, .6);
+        int k = 0; for (Skater *q : skAll()) if (q != a && q != b) { q->x = RK.L / 2 - dd * 20 + (k % 3) * 6; q->y = RK.cy + (k % 2 ? 18 : -18) + k; q->vx = q->vy = 0; k++; }
+        if (kind == 0) { const double ang = rand(-.85, .85), dist = rand(16, 42);
+          a->x = ax - dd * std::cos(ang) * dist; a->y = RK.cy + std::sin(ang) * dist; b->x = RK.L / 2; b->y = RK.cy - 20; b->vx = b->vy = 0; }
+        else { const double sd = rnd() < .5 ? 1 : -1;   // the passer out wide at the half wall, the shooter at the far post
+          a->x = ax - dd * rand(12, 22); a->y = RK.cy + sd * rand(14, 22); b->x = ax - dd * rand(6, 10); b->y = RK.cy - sd * rand(5, 8); b->vx = b->vy = 0; b->ang = std::atan2(RK.cy - b->y, ax - b->x); }
+        a->ang = std::atan2(RK.cy - a->y, ax - a->x); a->vx = std::cos(a->ang) * 7; a->vy = std::sin(a->ang) * 7; a->wind = 0; a->stun = 0; b->stun = 0;
+        Q.owner = a; Q.x = a->x; Q.y = a->y; Q.vx = Q.vy = 0; Q.bz = 0; Q.bvz = 0; Q.hasShot = false; Q.passTo = nullptr; a->gotT = SK->gt; }
+      if (shootT > 0 && SK->gt >= shootT) {
+        if (kind == 0) { shootT = -1; if (Q.owner == a) { const double ty = RK.cy + rand(-2.6, 2.6);
+            skShoot(a, ax - a->x, ty - a->y, rand(.2, 1), rnd() < .25 ? SH_SLAP : SH_WRIST, rnd() < .5 ? rand(0, .3) : rand(.55, 1.15), true); } }
+        else if (Q.owner == a) { skPass(a, b); shootT = SK->gt + .01; }
+        else if (Q.owner == b) { shootT = -1; const double ty = RK.cy + (b->y < RK.cy ? 1 : -1) * rand(.8, 2.6); skShoot(b, ax - b->x, ty - b->y, rand(.4, 1), SH_WRIST, rnd() < .6 ? rand(0, .25) : rand(.5, 1.0), true); }
+        else if (SK->gt > shootT + 1.5) shootT = -1; } } }
   // clock
   if (!SK->drill) { SK->clock -= dt; if (SK->clock <= 0) { SK->clock = 0; skPeriodEnd(); return; } }
   SK->callPass = std::max(0.0, SK->callPass - dt);
@@ -396,6 +404,7 @@ static void skRedirect(Puck &P, int team, double spd, double errDeg, Skater *by,
 }
 static void skPuck(double dt) {
   if (SK->hasBat) return;
+  if (SK->hold.on) { skHoldTick(dt); if (SK->hold.on || SK->phase != PH_PLAY) return; }   // (the goalie has it: it's where he has it till the whistle, or it squirts loose)
   std::vector<Skater *> AL = skAll(); Puck &P = SK->puck;
   if (P.owner) { P.bz = 0; P.bvz = 0; P.wob = 0;
     Skater *o = P.owner; o->dbS += (o->dbT - o->dbS) * std::min(1.0, dt * 16);   // the dribble: the puck slides across, forehand to backhand
@@ -405,7 +414,7 @@ static void skPuck(double dt) {
     P.lpx = P.x; P.lpy = P.y; P.lpt = o->team; P.clr = false;
     return; }
   skPuckBounce(dt);
-  int steps = std::max(1, (int)std::ceil(hyp(P.vx, P.vy) * dt / .6)); double h = dt / steps;   // fine steps: the puck can't jump through a pad
+  int steps = std::max(1, (int)std::ceil(hyp(P.vx, P.vy) * dt / .15)); double h = dt / steps;   // fine steps (under two inches): the puck can't jump through a pad, or the shaft of his stick (chl_host gholes checks it)
   for (int s = 0; s < steps; s++) {
     double px = P.x;
     if (P.mag) { if (P.passTo && !P.hasShot) { Pt st = stickPt(P.passTo); double dx = st.x - P.x, dy = st.y - P.y, dd = hyp(dx, dy);
@@ -625,6 +634,7 @@ void skGoal(int team) {
   if (getenv("CHL_ENDBG") && (SK->T[1 - team].g.out)) { const Puck &Q = SK->puck; fprintf(stderr, "EMPTYNET by %d dPull %d dPen %d dPenTeam %d per %d clock %.1f last %s team %d hasShot %d pl %d owner %d x %.0f\n", team, (int)SK->T[1 - team].dPull, (int)SK->dPen.on, SK->dPen.team, SK->per, SK->clock, Q.last ? Q.last->nm.c_str() : "-", Q.last ? Q.last->team : -1, (int)Q.hasShot, (int)Q.pl, (int)(Q.owner != nullptr), Q.lpx); }
 #endif
   if (SK->dPen.on) skDelayedEnd(team != SK->dPen.team);   // a delayed penalty: their goal wipes it out (an own goal: it's called)
+  { const Goalie &cg0 = SK->T[1 - team].g; if (!cg0.out && cg0.zone >= 0 && cg0.zone < 6 && SK->puck.hasShot) g_fs.zGoal[cg0.zone]++; }   // (tests: where it beat him)
   Puck &P = SK->puck; Team &T = SK->T[team];
   Skater *sc = P.last && P.last->team == team ? P.last : (P.hasShot && P.shot.by) ? P.shot.by : P.last;
   Skater *as = P.lastPasser && P.lastPasser->team == team && P.lastPasser != sc && now() - P.passT < 9000 ? P.lastPasser : nullptr;

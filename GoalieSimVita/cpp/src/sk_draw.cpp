@@ -257,6 +257,8 @@ static void skGoalieFig(const GFigO &o) {
   else if (P == GP_KICK) { kick = k; cr = .8; }
   else if (P == GP_HI) { bf = .35 * k; cr = 1; if (gloveOn) { gUp = k; gOut = k; } else { bUp = k; bOut = k; } }
   else if (P == GP_BODY) { bf = .6 * k; cr = 1; mid = k; }
+  else if (P == GP_STACK) { dive = k; bf = .7 * k; }     // (the 2D picture: the stack as a dive, the paddle as the butterfly)
+  else if (P == GP_PADDLE) { bf = k; cr = 1; }
   else if (P == GP_DIVE) { dive = k; bf = .4 * k; if (gloveOn) { gOut = .25 * k; gUp = 1.15 * k; bUp = .4 * k; } else { bOut = .25 * k; bUp = 1.15 * k; gUp = .4 * k; } }
   else if (P == GP_POKE) { poke = k; cr = .8; bf = .3 * k; }
   else if (P == GP_COVER || P == GP_SPRAWL) { bf = 1; cr = 1; cover = k; }
@@ -443,7 +445,7 @@ static void skDrawGoalie(const Goalie &g, const Layout &lay, Col col, Col stripe
   if (g.out) return; Pt s0 = skW2S(lay, g.x, g.y); double f = lay.s * 1.3;
   if (s0.y < -2 * f || s0.y > H + 8 * f) return;
   bool toward = g.team == 1; Pose pose = GP_NONE; double k = 0, side = 1;
-  if (SK->phase == PH_HOLD && SK->hold.on && SK->hold.g == &g) { pose = GP_COVER; k = 1; }
+  if (SK->hold.on && SK->hold.g == &g && SK->hold.kind != 0) { pose = GP_COVER; k = 1; }
   else if (g.hasAn) { const GAnim &A = g.an; pose = A.p; side = A.s; k = A.t < A.i ? A.t / A.i : A.t < A.i + A.h ? 1 : 1 - (A.t - A.i - A.h) / A.o; k = std::round(clamp(k, 0, 1) * 3) / 3; }
   else if (g.sv > 0) { pose = GP_LO; side = g.svSide; k = 1; }
   if (!k) pose = GP_NONE;

@@ -85,11 +85,13 @@ void skCallsUpdate(double dt) {
 }
 
 // ---------------------------------------------------------------- the goalies
+static double skQ(double v) { return clamp((v - 50) / 49, 0, 1); }   // a 50-99 rating as 0..1
 Pose poseOf(const char *s) { std::string q = s; return q == "lo" ? GP_LO : q == "kick" ? GP_KICK : q == "hi" ? GP_HI : q == "body" ? GP_BODY : q == "dive" ? GP_DIVE : q == "poke" ? GP_POKE : q == "cover" ? GP_COVER : q == "look" ? GP_LOOK : GP_NONE; }
 void skGoalieAnimStart(Goalie &g, Pose pose, double side, double hold) {
   if (g.hasAn && g.an.p == pose && g.an.s == side && g.an.t < g.an.i + g.an.h) return;
-  g.hasAn = true; g.an = GAnim(); g.an.p = pose; g.an.s = side ? side : 1; g.an.t = 0; g.an.i = pose == GP_DIVE ? .14 : .09;
-  g.an.h = hold > 0 ? hold : (pose == GP_DIVE ? .4 : .38); g.an.o = pose == GP_DIVE ? .35 : .22;
+  const bool big = pose == GP_DIVE || pose == GP_STACK;   // (throwing himself across: slower to get there, slower back up)
+  g.hasAn = true; g.an = GAnim(); g.an.p = pose; g.an.s = side ? side : 1; g.an.t = 0; g.an.i = big ? .14 : .09;
+  g.an.h = hold > 0 ? hold : (big ? .4 : .38); g.an.o = big ? .35 : .22;
 }
 // the save animation reaches for where the puck will be: lateral offset from the goalie and the shot's height
 // (the spot is kept on the ice, not relative to him: he keeps sliding while the puck comes, and the glove goes to the spot)
@@ -160,7 +162,7 @@ void skGoalieReact(Goalie &g, double px, double py, double pvx, double pvy, doub
   if (five) ps = std::max(.2, ps - .12);
   double roll = rnd(); int fz = -1;
   if (roll >= ps) { int t; if ((zone == 2 || zone == 4) && (t = pkCanG(&g, PK_LEATHER)) && rnd() < (t == 1 ? .4 : t == 2 ? .55 : .7)) fz = PK_LEATHER; else if ((t = pkCanG(&g, PK_ROBBER)) && rnd() < (t == 1 ? .35 : t == 2 ? .5 : .65)) fz = PK_ROBBER; if (fz >= 0) { roll = 0; pkSpendG(&g, fz); } }
-  bool read = roll < ps; g.read = read; g.rid = P.id; g.fz = fz;
+  bool read = roll < ps; g.read = read; g.rid = P.id; g.fz = fz; g.zone = zone; if (S && S->team != g.team) g_fs.zShot[zone]++;
 #ifdef HOST_BUILD
   if (getenv("CHL_SVDBG")) fprintf(stderr, "READ %d zone %d ps %.2f dist %.0f on %d off %.2f h %.2f\n", (int)read, zone, ps, (px - g.x) * d, (int)(std::fabs(yAt - RK.cy) < RK.post - .25 && h < 1.0), off, h);
 #endif
@@ -174,13 +176,31 @@ void skGoalieReact(Goalie &g, double px, double py, double pvx, double pvy, doub
     if (vF < -1) { double t = (xr - (rx * Fx + ry * Fy)) / vF; offR = ((rx + pvx * t) * -Fy + (ry + pvy * t) * Fx) * d; } }
   { double zR = P.bz + P.bvz * ttR - .5 * PG * ttR * ttR; if (P.bz > .1 || P.bvz > 0) h = clamp((std::max(0.0, zR) - .1) / (PZ * .94), 0, 1.3); }   // its height when it gets to him
   double ay = offR, ah = h, rt = clamp((.1 - ((gAg(g) - 50) / 49) * .06 + (g.broke ? .06 : 0)) * (1 - .25 * hotK), .02, .18), lead = .55;
-  if (read) { ay += rand(-.12, .12); ah = clamp(ah + rand(-.05, .05), 0, 1.3); }
+  // HOW GOOD THAT PART OF HIS GAME IS (the glove high, the blocker low, the pads...: qz) shapes the save itself, not just
+  // whether he reads it: a strong side is quick to the puck and dead on it, and even a misread there is a near thing; a
+  // weak side gets there late, and a misread there leaves the hole wide open
+  const double qz = skQ(st), wk = 1 - qz;
+  if (read) { ay += rand(-.12, .12) * (.6 + .8 * wk); ah = clamp(ah + rand(-.05, .05) * (.6 + .8 * wk), 0, 1.3); }
   else if (centre && !high) { ah = rand(.6, .8); ay = offR + rand(-.25, .25); g.stkOff = SK->gt + 1.2; }   // he stays up, stick out of position: the five-hole is open
   else { double m = rnd();
-    if (m < .5) ay = offR - sgn(offR ? offR : 1) * rand(1.5, 2.3);                                            // short of it: the gap is where the puck goes
-    else if (m < .8) { ah = high ? std::max(0.0, h - rand(.45, .65)) : h + rand(.5, .7); ay = offR - sgn(offR ? offR : 1) * rand(.3, .8); }   // the wrong height
-    else { rt += rand(.12, .25); lead = .97; } }                                                         // late
-  Pose pose = fz == PK_ROBBER ? GP_DIVE : std::fabs(ay) > reach * 1.3 && tt < .35 && ah < .5 ? GP_DIVE : ah < .4 ? (std::fabs(ay) > 1.1 ? GP_KICK : GP_LO) : (std::fabs(ay) < .55 ? GP_BODY : GP_HI);
+    if (m < .5) ay = offR - sgn(offR ? offR : 1) * (rand(1.0, 1.6) + 1.1 * wk);                                 // short of it: the gap is where the puck goes
+    else if (m < .8) { const double hm = rand(.45, .65) * (.7 + .6 * wk); ah = high ? std::max(0.0, h - hm) : h + hm + .05; ay = offR - sgn(offR ? offR : 1) * rand(.3, .8) * (.7 + .6 * wk); }   // the wrong height
+    else { rt += rand(.12, .25) * (.6 + .8 * wk); lead = .97; } }                                                // late
+  // WHICH SAVE: wide of him with no time to get there - a desperation save: high, he dives at it (the glove or the
+  // blocker out at full stretch); low, the two-pad stack (down on his side, feet first, pads one on the other) or, along
+  // the ice and not so far, the paddle down across the crease. Low from out there and read clean: often a stick save on
+  // his feet. Otherwise the butterfly (a pad kicked out for a wide one), the body, or the glove / blocker
+  const bool late = std::fabs(ay) > reach * 1.25 && tt < .4;
+#ifdef HOST_BUILD
+  static const bool noStick = getenv("CHL_NOSTICK") != nullptr;   // (tests: no standing stick saves)
+#else
+  const bool noStick = false;
+#endif
+  Pose pose;
+  if (fz == PK_ROBBER) pose = GP_DIVE;
+  else if (late) pose = ah >= .55 ? GP_DIVE : (ah >= .2 || std::fabs(ay) > reach * 1.6) ? GP_STACK : GP_PADDLE;
+  else if (ah < .4) pose = (!noStick && read && ah < .2 && (px - g.x) * d > 30 && std::fabs(offR) < .9 && spd < 92 && rnd() < .45) ? GP_STICK : (std::fabs(ay) > 1.1 ? GP_KICK : GP_LO);
+  else pose = std::fabs(ay) < .55 ? GP_BODY : GP_HI;
   // HE HOLDS HIS FEET: an NHL goalie doesn't drop (or throw the glove) the moment the shot's off - he stays up and set,
   // eyes on it, and moves into the save just in time for it to get there (a shot from far out: a long beat; in tight:
   // at once). Only a late read waits longer than that
@@ -190,13 +210,15 @@ void skGoalieReact(Goalie &g, double px, double py, double pvx, double pvy, doub
 #else
   const bool noLate = false;
 #endif
-  if (lead < .9 && !noLate) { const double iT = pose == GP_DIVE ? .14 : .09; rqt = std::max(rqt, std::min(tt * .8, tt - iT - .1)); }
+  const double iT = (pose == GP_DIVE || pose == GP_STACK) ? .14 : .09;
+  if (lead < .9 && !noLate) rqt = std::max(rqt, std::min(tt * .8, tt - iT - (.03 + .07 * qz)));   // (a strong side gives himself a beat to spare; a weak one cuts it fine)
+  g.rqI = iT * (1.4 - .75 * qz);   // (and the save gets there that quickly: .065 s with an elite glove, .125 with a poor one)
   g.hasRq = true; g.rq = {rqt, pose, ay > 0 ? 1.0 : -1.0}; skGoalieAim(g, ay, ah);
   if (fz >= 0) { g.rq.t = std::min(g.rq.t, .03); if (fz == PK_ROBBER) { g.aimY = offR; g.aimWY = g.y + offR; } }
   g.rqH = std::max(.38, tt - g.rq.t + .25);   // hold the save until the puck has got there
 }
 static void skGoalieAnim(Goalie &g, double dt, Puck &P, double gx, double d) {
-  if (g.hasRq) { g.rq.t -= dt; if (g.rq.t <= 0) { g.hasRq = false; skGoalieAnimStart(g, g.rq.p, g.rq.s, g.rq.p == GP_LOOK ? .2 : g.rqH); g.rqH = -1; } }
+  if (g.hasRq) { g.rq.t -= dt; if (g.rq.t <= 0) { g.hasRq = false; skGoalieAnimStart(g, g.rq.p, g.rq.s, g.rq.p == GP_LOOK ? .2 : g.rqH); g.rqH = -1; if (g.rqI > 0 && g.rq.p != GP_LOOK) g.an.i = g.rqI; g.rqI = -1; } }
   if (g.hasAn) { g.an.t += dt; if (g.an.t > g.an.i + g.an.h + g.an.o) g.hasAn = false; }
   g.set = SK->phase == PH_PLAY && (P.x - gx) * d > 0 && (P.x - gx) * d < 70 ? 1 : 0;
   Skater *c = P.owner;
@@ -239,6 +261,7 @@ static void skGoalieAnim(Goalie &g, double dt, Puck &P, double gx, double d) {
 }
 static void skFreeze(Goalie &g);
 static void skGoalieAim(Goalie &g, double off, double hh);
+static void skCover(Goalie &g, int kind);
 // THE SPRAWL. A rebound he can't control drops into the slot with a shooter coming: after a beat to see it (a slow
 // reader takes longer) he throws himself flat toward where it's going, hands out front. Land on it and it's covered
 // (a faceoff); miss it and he's lying out of position, the net open behind him, until he scrambles back up.
@@ -283,17 +306,39 @@ void skGoalie(Goalie &g, double dt) {
     if (g.sprL > 0) { double k = std::min(dt, g.sprL); g.sprL -= dt; g.x += g.sprVX * k; g.y += g.sprVY * k;
       double d = tdir(g.team), gx = defendX(g.team); if ((g.x - gx) * d < .3) g.x = gx + d * .3; g.y = clamp(g.y, RK.cy - 16, RK.cy + 16); }
     Puck &P = SK->puck;
-    if (SK->phase == PH_PLAY && !P.owner) {   // land on it: covered
+    if (SK->phase == PH_PLAY && !P.owner && !SK->hold.on) {   // land on it - his gloves out in front, or the length of him: covered (the whistle's a second away)
       double fa = (g.team == 0 ? 0 : PI) + g.face, hx = g.x + std::cos(fa) * 3.6, hy = g.y + std::sin(fa) * 3.6, cx = g.x + std::cos(fa) * 2.0, cy = g.y + std::sin(fa) * 2.0, sp = hyp(P.vx, P.vy);
-      if (sp < 30 && P.bz < 1 && (hyp(P.x - hx, P.y - hy) < 2.0 || hyp(P.x - cx, P.y - cy) < 1.7)) {
+      if (sp < 22 && P.bz < .6 && (hyp(P.x - hx, P.y - hy) < 1.25 || hyp(P.x - cx, P.y - cy) < 1.4)) {
 #ifdef HOST_BUILD
         if (getenv("CHL_GKIND")) fprintf(stderr, "COVERED team %d\n", g.team);
 #endif
-        skFreeze(g); SK->banner = {.9, "COVERED", "", hex("#cbd5e1")}; g.spr = std::min(g.spr, .5); g.sprL = 0;
-        if (P.last && P.last->team != g.team && P.last->team == 0) pushFeed("HE SMOTHERED IT", "#ff7a7a"); else if (g.team == 0) pushFeed("YOUR GOALIE SMOTHERS IT", "#7CFC9A"); return; } }
+        skCover(g, 1); g.sprL = 0;
+        if (P.last && P.last->team != g.team && P.last->team == 0) pushFeed("HE SMOTHERED IT", "#ff7a7a"); else if (g.team == 0) pushFeed("YOUR GOALIE SMOTHERS IT", "#7CFC9A"); } }
+    if (SK->hold.on && SK->hold.g == &g) g.spr = std::max(g.spr, .3);   // (lying on it till the whistle)
     if (g.spr <= 0) { g.spr = 0; g.sprL = 0; }
     return;
   }
+  // HE HAS IT: still till the whistle - on his feet with it in his glove, or down on it (in his butterfly, the glove on top)
+  if (SK->hold.on && SK->hold.g == &g) { g.mv = 0; if (SK->hold.kind != 0) { g.dnK = 1; g.covX = SK->hold.x; g.covY = SK->hold.y; } if (g.hasAn) g.an.t += dt; return; }
+  // GRABBING AT IT: a loose puck at his feet, slow enough to get a glove on - he goes down onto it with his glove to
+  // where it'll be (quicker with good hands and a good recovery). Get there and it's covered; if it's moved (a stick
+  // got to it first, it was still rolling) he's missed and it's still loose. A bit further away, nobody's stick on
+  // it: he throws himself on it (the sprawl)
+  { Puck &P = SK->puck; const double d = tdir(g.team), gx = defendX(g.team);
+    if (g.covT > 0) { g.covT -= dt;
+      if (g.covT <= 0) { g.covT = 0; const double sp = hyp(P.vx, P.vy); double px, py, pz; skGlovePocket(g, px, py, pz);
+        const double miss = std::min(hyp(P.x - g.covX, P.y - g.covY), hyp(P.x - px, P.y - py) + .25);
+        if (SK->phase == PH_PLAY && !P.owner && !SK->hold.on && sp < 16 && P.bz < .6 && miss < 1.15) { g_fs.grabs++; skCover(g, 1); return; }
+        g_fs.grabMiss++; g.fum = SK->gt + .22; } }
+    else if (SK->phase == PH_PLAY && !SK->hold.on && !P.owner && !(g.fum > SK->gt) && !g.hasRq && !(g.hasAn && g.an.p != GP_LOOK && SK->gt - g.aimT < 1.2 && !(g.lastSv > g.aimT)) && g.pushT <= 0) {
+      const double sp = hyp(P.vx, P.vy), dist = hyp(P.x - g.x, P.y - g.y), fx = (P.x - gx) * d;
+      if (sp < 12 && P.bz < .6 && fx > -.3 && (P.x - g.x) * d > -1.2 && dist < 3.4) {
+        const double q = .5 * skQ(g.gs.rec) + .5 * skQ(g.gs.glv), tg = .13 + .13 * (1 - q) + (g.broke ? .05 : 0);
+        g.covT = tg; g.covX = P.x + P.vx * tg * .85; g.covY = P.y + P.vy * tg * .85;
+        skGoalieAnimStart(g, GP_COVER, (g.covY - g.y) * -d > 0 ? 1 : -1, .35); g.an.i = tg; g.an.o = .3; g.hasRq = false; }
+      else if (sp < 14 && P.bz < .5 && fx > .5 && dist >= 3.4 && dist < 4.8 && !(g.spr > 0) && g.sprRq <= 0) {
+        bool stick = false; for (Skater *q : SK->T[1 - g.team].on) { const Pt st = stickPt(q); if (q->stun <= 0 && hyp(st.x - P.x, st.y - P.y) < 2.2) stick = true; }
+        if (!stick && rnd() < dt * 6) skSprawlGo(g); } } }
   // a pass (or a loose puck) sliding at the net: he plays it like a shot - pads to it - rather than letting it in
   { Puck &P = SK->puck; double d = tdir(g.team), gx = defendX(g.team), vx = P.vx * -d;
     if (SK->phase == PH_PLAY && !P.owner && !P.hasShot && vx > 6 && g.rid != P.id && !g.hasAn && !g.hasRq) {
@@ -333,9 +378,13 @@ void skGoalie(Goalie &g, double dt) {
   // the NHL-style positional game: with the puck down low at a sharp angle (or behind the net) he seals the post
   // (reverse-VH: the post-side pad flat on the ice along the goal line); moving fast across the crease he slides in
   // his butterfly. Both are his real body, so they really cover the ice they look like they cover
+  // POST TO POST: the puck carried (or passed) across behind the net, he stays down in the seal and pushes across the
+  // crease on his knees to the other post - the lead pad flat along the ice the whole way (a reverse-VH push)
   { double fx = (P.x - gx) * d, dy = P.y - RK.cy;
+    const bool across = SK->phase == PH_PLAY && !g.hasAn && fx < 1.5 && fx > -14 && std::fabs(dy) <= 3 && g.hugK > .4;
     bool hugW = SK->phase == PH_PLAY && !g.hasAn && fx < 5 && fx > -14 && std::fabs(dy) > 3 && std::fabs(dy) < 22;
-    g.hugK += ((hugW ? 1.0 : 0.0) - g.hugK) * std::min(1.0, dt * 6); if (hugW) g.hugS = dy > 0 ? 1 : -1;
+    g.hugK += (((hugW || across) ? 1.0 : 0.0) - g.hugK) * std::min(1.0, dt * 6);
+    if (hugW) g.hugS = dy > 0 ? 1 : -1; else if (across && std::fabs(P.vy) > 2) g.hugS = P.vy > 0 ? 1 : -1;
     bool slW = SK->phase == PH_PLAY && std::fabs(g.mv) > 6.5 && fx > 0 && fx < 28 && !(g.pushT > 0);   // (a push is up on his skates, not a slide)
     g.slideK += ((slW ? 1.0 : 0.0) - g.slideK) * std::min(1.0, dt * 8); }
   if (g.hasBite) { g.bite.t -= dt; if (g.bite.t <= 0) g.hasBite = false; }
@@ -411,6 +460,7 @@ void skGoalie(Goalie &g, double dt) {
   // stays at his depth)
   if (SK->gt < g.cd && g.lastSv > 0 && g.cd > g.lastSv) sp *= clamp((SK->gt - g.lastSv) / (g.cd - g.lastSv), .15, 1);
   if (g.dnK > .5) { const double bs = (3.5 + std::max(-.5, ag) * 3) * dt * (g.broke ? .7 : 1); sp = std::min(sp, bs); tx = g.x + (tx - g.x) * .25; dx = tx - g.x; dd = hyp(dx, dy); }
+  else if (g.hugK > .6 && std::fabs(dy) > 1) sp = std::max(sp, (10 + std::max(-.5, ag) * 6) * dt * (g.broke ? .7 : 1));   // (post to post: the push across is quick)
   double oy = g.y; if (dd > sp) { g.x += dx / dd * sp; g.y += dy / dd * sp; } else { g.x = tx; g.y = ty; }
   g.mv = dt > 0 ? (g.y - oy) / dt : 0;
 }
@@ -437,15 +487,60 @@ void skGoalieRest(double dt) {
     else if (g.idleA < 0 || g.idleT > 2.2) { const double r = rnd(); g.idleA = r < .45 ? 0 : r < .75 ? 1 : 2; g.idleT = 0; } }
 }
 static void skFreeze(Goalie &g) {
-  Puck &P = SK->puck; P.vx = P.vy = 0; P.owner = nullptr; P.hasShot = false;
+  Puck &P = SK->puck; P.vx = P.vy = 0; P.owner = nullptr; P.hasShot = false; SK->hold.on = false; g.covT = 0;
   SK->phase = PH_STOP; SK->stopT = .9;
   double d = tdir(g.team), gx = defendX(g.team);
   SK->hasNextFo = true; SK->nextFo = {gx + d * 20, P.y < RK.cy ? RK.cy - 22 : RK.cy + 22};
   SK->banner = {.9, "SAVE", "", hex("#cbd5e1")};
 }
-static void skHoldAI(Goalie &g) {
-  Puck &P = SK->puck; double d = tdir(g.team); P.vx = P.vy = 0; P.owner = nullptr; P.hasShot = false; P.passTo = nullptr; P.x = g.x + d * 1.2; P.y = g.y; P.pl = false; P.ice = -1; P.id++;
-  SK->phase = PH_HOLD; SK->hold.on = true; SK->hold.t = 3; SK->hold.g = &g; SK->hold.dec = rand(.45, 1.3);
+// THE COVER. The goalie has it - the puck in his glove (kind 0), his glove or his body down on it on the ice (1), or
+// trapped under a pad (2) - but it isn't dead until the referee sees it: about a second later he blows the whistle
+// (the faceoff in that end). Until then the play goes on round him: they crash the net, sticks jab at it, and a cover
+// that isn't all there (the weaker his pads and hands, the likelier) squirts out and it's a loose puck again. A glove
+// save he can play himself - a teammate in the clear, nobody on him - he drops out to him (most get frozen)
+static void skCover(Goalie &g, int kind) {
+  Puck &P = SK->puck; auto &H = SK->hold;
+  P.vx = P.vy = 0; P.owner = nullptr; P.hasShot = false; P.passTo = nullptr; P.lastPasser = nullptr; P.pl = false; P.ice = -1; P.id++; P.wob = 0; P.mag = 0; P.saucer = false;
+  if (kind != 0) { P.bz = 0; P.bvz = 0; }
+  H.on = true; H.g = &g; H.kind = kind; H.t = 0; H.wt = rand(.85, 1.15); H.trick = -1; H.jab = 0; H.play = false; H.x = P.x; H.y = P.y;
+  g.covT = 0; g.hasRq = false; g_fs.hold[kind < 0 ? 0 : kind > 2 ? 2 : kind]++;
+  if (kind != 0) { const double q = kind == 2 ? skQ(g.gs.pad) : .5 * (skQ(g.gs.chs) + skQ(g.gs.glv)); if (rnd() < .04 + .2 * (1 - q)) H.trick = rand(.25, .75); }
+  else { const Team &M = SK->T[g.team]; const double d = tdir(g.team); double press = 99, bo = -1;
+    for (Skater *q : SK->T[1 - g.team].on) press = std::min(press, hyp(q->x - g.x, q->y - g.y));
+    for (Skater *p : M.on) { if (p->stun > 0 || (p->x - g.x) * d < 4) continue; double o = 99; for (Skater *q : SK->T[1 - g.team].on) o = std::min(o, hyp(q->x - p->x, q->y - p->y)); bo = std::max(bo, o); }
+    if (bo > 14 && press > 12 && rnd() < .3) { H.play = true; H.dec = rand(.3, .55); } }
+}
+// the cover comes loose before the whistle: it squirts out from under him, a few feet, and it's anyone's
+static void skSquirt(Goalie &g, bool jab) {
+  Puck &P = SK->puck; auto &H = SK->hold; H.on = false; const double d = tdir(g.team);
+  const double a = rand(-1.3, 1.3), v = rand(3, jab ? 8 : 5.5); P.vx = d * std::cos(a) * v; P.vy = std::sin(a) * v; P.bz = 0; P.bvz = 0; P.id++; P.last = nullptr;
+  g.fum = SK->gt + .45; g.cd = std::max(g.cd, SK->gt + .3);
+  if (jab) g_fs.holdJab++; else g_fs.holdSquirt++;
+  pushFeed(jab ? "JABBED LOOSE!" : "IT SQUIRTS OUT!", "#ffd54a");
+}
+void skHoldTick(double dt) {
+  auto &H = SK->hold; if (!H.on || !H.g) { H.on = false; return; }
+  Goalie &g = *H.g; Puck &P = SK->puck;
+  if (SK->phase != PH_PLAY || g.out) { H.on = false; return; }
+  H.t += dt; g_fs.holdT += dt;
+  if (H.kind == 0) { double x, y, z; skGlovePocket(g, x, y, z); P.x = x; P.y = y; P.bz = z; } else { P.x = H.x; P.y = H.y; P.bz = 0; }
+  P.vx = P.vy = 0; P.bvz = 0; P.owner = nullptr;
+  // a delayed penalty on his own team: he has it, so his team has it - it's called now
+  if (SK->dPen.on && g.team == SK->dPen.team) { H.on = false; skFreeze(g); return; }
+  if (H.kind != 0) {
+    if (H.trick > 0 && H.t >= H.trick) { skSquirt(g, false); return; }
+    bool jab = false; for (Skater *q : SK->T[1 - g.team].on) { if (q->stun > 0) continue; const Pt st = stickPt(q); if (hyp(st.x - P.x, st.y - P.y) < 1.6) jab = true; }
+    if (jab) { H.jab += dt; const double q = H.kind == 2 ? skQ(g.gs.pad) : .5 * (skQ(g.gs.chs) + skQ(g.gs.glv)); if (rnd() < dt * (1.3 - .9 * q)) { skSquirt(g, true); return; } } }
+  if (H.play && H.t >= H.dec) {   // he plays it: out to the man in the clear
+    const double d = tdir(g.team); Skater *to = nullptr; double bs = -1;
+    for (Skater *p : SK->T[g.team].on) { if (p->stun > 0 || (p->x - g.x) * d < 4) continue; double o = 99; for (Skater *q : SK->T[1 - g.team].on) o = std::min(o, hyp(q->x - p->x, q->y - p->y)); if (o > bs) { bs = o; to = p; } }
+    H.on = false;
+    if (to) { const double spd = 62, dist = hyp(to->x - P.x, to->y - P.y), tt = dist / spd, lx = to->x + to->vx * tt * .8, ly = to->y + to->vy * tt * .8, a = std::atan2(ly - P.y, lx - P.x) + (rnd() - .5) * .1;
+      P.x = g.x + d * 2; P.bz = 0; P.vx = std::cos(a) * spd; P.vy = std::sin(a) * spd; P.passTo = to; P.lastPasser = nullptr; P.passT = now(); P.last = nullptr; P.hasShot = false; P.id++; P.pl = true; P.clearThru(); P.clearTips(); P.pp = 0; P.ice = -1; P.saucer = false;
+      g_fs.holdPlay++; g.sv = 0; if (to == SK->user) pushFeed("OUTLET PASS TO YOU", "#93c5fd"); }
+    else { P.x = g.x + d * 2; P.bz = 0; P.vx = d * 4; P.vy = 0; }
+    return; }
+  if (H.t >= H.wt) { H.on = false; skFreeze(g); if (H.kind != 0) SK->banner = {.9, "COVERED", "", hex("#cbd5e1")}; }
 }
 static void skUserFree(Skater *p, double dt);
 void skHoldUpdate(double dt) {
@@ -479,12 +574,10 @@ bool skGoalieSave(Goalie &g) {
   // is tested against his pads, glove, blocker, stick, arms, body and mask. Touch him and it's a save, and what
   // happens next depends on what it hit; miss him (through the five-hole, over a shoulder, past a glove that went to
   // the wrong spot) and it carries on to the goal line like any other puck.
-  Puck &P = SK->puck; if (g.out || P.owner || g.user) return false;
+  // (and nothing freezes just by touching him: a loose puck at his feet he has to grab at, or get down on - skGoalieGrab,
+  // the sprawl - and only the glove, or a pad on top of it, holds it: skCover)
+  Puck &P = SK->puck; if (g.out || P.owner || g.user || SK->hold.on) return false;
   const GS &gs = g.gs; double d = tdir(g.team), spd = hyp(P.vx, P.vy), dist = hyp(P.x - g.x, P.y - g.y);
-  if (dist < 2.6 && spd < 14 && !(g.fum > SK->gt) && (P.x - g.x) * d > -.8) { skHoldAI(g); return true; }   // loose at his feet: he covers it
-  if (dist < 3.6 && spd < 20 && !(g.fum > SK->gt) && (P.x - g.x) * d > -.5 && !P.owner) {   // just out of his reach and no stick on it: he dives on it
-    bool stick = false; for (Skater *q : SK->T[1 - g.team].on) { Pt st = stickPt(q); if (hyp(st.x - P.x, st.y - P.y) < 1.8 && q->stun <= 0) stick = true; }
-    if (!stick && rnd() < .55) { skHoldAI(g); return true; } }
   if (dist > 9 || (SK->gt < g.hitT && P.vx * d >= 0)) return false;   // (just touched him: ignore it on its way out - but a puck still heading into the net hits him again)
   double n[3] = {0, 0, 1}, edge = 0; int part = skGoalieTouch(g, P.x, P.y, P.bz, PUCK_R, n, &edge);
 #ifdef HOST_BUILD
@@ -498,13 +591,17 @@ bool skGoalieSave(Goalie &g) {
   const Shot *S = P.hasShot ? &P.shot : nullptr; Skater *shooter = S ? S->by : nullptr;
   auto sk = [](double v) { return clamp((v - 50) / 49, 0, 1); };
   bool high = P.bz > 2.1, shotOn = S && S->team != g.team && spd > 18;
+  // UNDER HIM: a slow puck on the ice that ends up under a pad (or his body) while he's down on it - trapped, covered
+  if ((part == GT_PAD || part == GT_LEG || part == GT_BODY) && spd < 8 && P.bz < .35 && g.lowRaw > .65 && !(g.fum > SK->gt)) { g_fs.svPart[part & 7]++; skCover(g, 2); return true; }
+  // a slow one into the trapper: he closes it on it
+  if (part == GT_GLOVE && spd < 26 && !(g.fum > SK->gt) && !shotOn) { skCover(g, 0); return true; }
   double hn = hyp(n[0], n[1]); if (hn > 1e-6) { P.x += n[0] / hn * .3; P.y += n[1] / hn * .3; }   // back out of him
   auto away = [&](double a, double v) { P.vx = d * std::cos(a) * v; P.vy = std::sin(a) * v; };       // a = angle off straight out
   if (!shotOn) {   // a pass or a slow puck just bounces off him
     double vn = P.vx * n[0] + P.vy * n[1]; if (vn < 0) { P.vx -= 1.4 * vn * n[0]; P.vy -= 1.4 * vn * n[1]; } P.vx *= .5; P.vy *= .5; P.bvz = std::max(0.0, P.bvz) * .3;
     P.passTo = nullptr; return true; }
   // a save: the old bookkeeping (shots on goal, sound, the save pose, the recovery clock)
-  P.ice = -1; g.sv = .45; g.svSide = P.y > g.y ? 1 : -1; g.lastSv = SK->gt; g_fs.svK = 11; if (part == GT_BLOCKER) g.punchT = SK->gt; sfx(S_SAVE, sndAt(g.x, g.y) * std::min(1.0, .4 + spd / 140), rand(.92, 1.08));
+  P.ice = -1; g.sv = .45; g.svSide = P.y > g.y ? 1 : -1; g.lastSv = SK->gt; g_fs.svK = 11; if (part == GT_BLOCKER) g.punchT = SK->gt; g_fs.svPart[part & 7]++; sfx(S_SAVE, sndAt(g.x, g.y) * std::min(1.0, .4 + spd / 140), rand(.92, 1.08));
   { double rk = clamp((gs.rec - 40) / 59, 0, 1); bool dv = g.hasAn && g.an.p == GP_DIVE; g.cd = SK->gt + (.55 - .4 * rk) * (dv ? 1.9 - .8 * rk : 1); }
   if (g.fz >= 0 && g.rid == P.id && shooter && shooter->team == 0) pushFeed(g.fz == PK_ROBBER ? "ROBBED!" : "FLASH OF LEATHER!", "#ff7a7a");
   if (shooter) { g_fs.svD[fsBin(g_fs.lastShotD)]++; }
@@ -517,7 +614,9 @@ bool skGoalieSave(Goalie &g) {
   auto done = [&](const char *msg) { P.hasShot = false; P.passTo = nullptr; P.lastPasser = nullptr; g.fum = SK->gt + .5; skPuckJolt(spd, 1.1); if (msg && shooter && shooter->team == 0) pushFeed(msg, "#ffd54a"); return true; };
   // his own perks still work: a held glove (Flash of Leather) or a smothered chest save (St. Paul)
   int tl = part == GT_GLOVE ? pkTg(&g, PK_LEATHER) : 0, ts = (part == GT_BODY || part == GT_LEG) ? pkTg(&g, PK_STPAUL) : 0;
-  if ((tl && rnd() < (tl == 1 ? .6 : tl == 2 ? .8 : 1)) || (ts && rnd() < (ts == 1 ? .7 : ts == 2 ? .85 : 1))) { skHoldAI(g); return true; }
+  if (tl && rnd() < (tl == 1 ? .6 : tl == 2 ? .8 : 1)) { g.flashT = SK->gt; skCover(g, 0); return true; }
+  if (ts && rnd() < (ts == 1 ? .7 : ts == 2 ? .85 : 1)) {   // (St. Paul: it dies right on him and he's on it at once)
+    P.vx = d * rand(.3, 1.2); P.vy = rand(-.6, .6); P.bvz = 0; P.hasShot = false; P.passTo = nullptr; g.covT = .07; g.covX = P.x + P.vx * .07; g.covY = P.y; skGoalieAnimStart(g, GP_COVER, P.y > g.y ? 1 : -1, .3); g.an.i = .07; return true; }
   // the shooter's King of the Rebound: the puck comes off him right to a teammate
   if (S && S->otk && shooter && part != GT_GLOVE && rnd() < (S->otk == 1 ? .4 : S->otk == 2 ? .7 : 1)) {
     Skater *al = nullptr; double bd = 1e9; for (Skater *q : SK->T[shooter->team].on) if (q != shooter && q->stun <= 0) { double dd = hyp(q->x - g.x, q->y - g.y); if (dd < bd) { bd = dd; al = q; } }
@@ -527,7 +626,7 @@ bool skGoalieSave(Goalie &g) {
   if (part == GT_GLOVE) {
     // THE GLOVE catches: a good glove (high or low, wherever this one was) holds it - no rebound, a faceoff
     double q = sk(high ? gs.gh : gs.gl), c = clamp(.3 + .64 * q - std::max(0.0, spd - 95) / 320 - (1 - g.ast / 100) * .1 + .1 * (g.form + g.conf), .15, .98);
-    if (rnd() < c || spd < 32) { if (shooter && shooter->user) pushFeed(high ? "GLOVE SAVE" : "LOW GLOVE SAVE", "#cbd5e1"); g.flashT = SK->gt; skHoldAI(g); return true; }
+    if (rnd() < c || spd < 32) { if (shooter && shooter->user) pushFeed(high ? "GLOVE SAVE" : "LOW GLOVE SAVE", "#cbd5e1"); g.flashT = SK->gt; skCover(g, 0); return true; }
     g_fs.svK = 0; loose(3, 9, .9); P.bvz = rand(1.5, 3.5); P.wob = 1; return done("BOBBLED IT!");
   }
   if (part == GT_BLOCKER) {
@@ -554,8 +653,10 @@ bool skGoalieSave(Goalie &g) {
     g_fs.svK = 7; { const double a = (rnd() < .5 ? -1 : 1) * rand(.35, 1.0); away(a, rand(6, 15)); } P.bvz = rand(0, 2); done("REBOUND!"); skSprawlCheck(g); return true;   // (a rebound - more often wide of the slot than straight back out)
   }
   if (part == GT_HEAD) { g_fs.svK = 8; loose(6, 13, .9); P.bvz = rand(5, 8); P.wob = 1; return done("OFF THE MASK!"); }
-  // the chest, the arms, the legs: a good chest smothers it, otherwise it drops in front of him
-  { double q = sk(gs.chs); if (spd < 40 || rnd() < .42 + .48 * q) { skHoldAI(g); return true; }
+  // the chest, the arms, the legs: it isn't caught - it drops. A good chest takes the pace off it so it dies right at
+  // his feet, where he can get his glove on it; a bad one lets it bounce out in front of him
+  { double q = sk(gs.chs);
+    if (spd < 40 || rnd() < .42 + .48 * q) { g_fs.svK = 9; P.vx = d * rand(.4, 1.6 + 2.4 * (1 - q)); P.vy = rand(-1, 1) * (1.2 + 2 * (1 - q)); P.bvz = 0; P.hasShot = false; P.passTo = nullptr; P.lastPasser = nullptr; g.fum = SK->gt + .1; skPuckJolt(spd, .7); return true; }
     g_fs.svK = 9; loose(3, 9, 1.0); P.bvz = rand(0, 2); return done("REBOUND!"); }
 }
 
