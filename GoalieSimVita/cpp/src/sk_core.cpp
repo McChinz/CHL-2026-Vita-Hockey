@@ -75,6 +75,10 @@ Skater *skMk(int team, Role role, Src *src, bool user) {
   SK->pool.emplace_back(new Skater()); Skater *p = SK->pool.back().get();
   p->team = team; p->role = role; p->src = src; p->user = user; p->nm = user ? "ROOKIE" : src ? src->nm : "?"; p->star = src && src->star;
   p->at = skAttr(src, user); p->ang = team == 0 ? 0 : PI; p->ph = rnd() * 6;
+#ifdef HOST_BUILD
+  if (const char *e = getenv("CHL_SSET")) { const double v = rt2at(atof(e)); Attr &a = p->at; a.wacc = a.wpow = a.lacc = a.spow = a.bha = a.bhp = a.hand = a.deke = a.poise = v; }   // (tests: every skater's shooting at one rating)
+#endif
+  g_fs.shSum += (p->at.wacc + p->at.lacc + p->at.wpow + p->at.spow) / 4; g_fs.shN++;   // (tests: the shooters' level)
   p->pks = user ? proUserPerks() : pkOfSrc(src); p->sh = user ? g_meSh : skShoots(src); p->tend = user ? TD_USER : skTend(src);
   { const Size Z = skSize(src); p->wt = Z.wt; p->htIn = Z.ht; }
   p->dec = rnd() * .3; { Look L = user && g_meLookOn ? g_meLook : lookOf(p->nm); p->skin = skinTone(L.skin); p->face = L.face; p->hair = L.hair; p->hairC = L.hairC; p->brow = L.brow; p->build = L.build; p->expr = L.expr; p->eye = L.eye; p->eyeC = L.eyeC; p->her = L.her; p->herW = L.herW; }
@@ -354,6 +358,7 @@ void skStart() {
 #ifdef HOST_BUILD
     if (const char *e = getenv("CHL_GSET")) { double a, b, c, dd; if (sscanf(e, "%lf,%lf,%lf,%lf", &a, &b, &c, &dd) == 4) { g.gs.gh = a; g.gs.gl = b; g.gs.bh = c; g.gs.bl = dd; } }   // test: every goalie's glove/blocker splits
 #endif
+    g_fs.gOvr += g.gs.ovr; g_fs.gN++;   // (tests: the goalies' level)
   }
   // lines: you center every line and your wingers rotate in pairs; the other team rolls three full lines
   auto best = [](std::vector<Src *> a) { std::stable_sort(a.begin(), a.end(), [](Src *p, Src *q) { return (q->p + q->a) < (p->p + p->a); }); return a; };
@@ -534,7 +539,12 @@ void skAutoShot(Skater *p, ShotKind kind, double charge) {
   Goalie &g = SK->T[1 - p->team].g; double ax = attackX(p->team), ty = RK.cy, h = .3;
   if (!g.out) {
     double gapA = g.y - (RK.cy - RK.post), gapB = (RK.cy + RK.post) - g.y, side = gapA > gapB ? -1 : 1;
-    double acc = kind == SH_SLAP ? p->at.lacc : p->at.wacc, margin = clamp(1 + (10 - acc) * .17, 1.05, 2.3);
+#ifdef HOST_BUILD
+    static const double MG0 = getenv("CHL_MG0") ? atof(getenv("CHL_MG0")) : 1, MGK = getenv("CHL_MGK") ? atof(getenv("CHL_MGK")) : .17;   // (tests: tuning)
+#else
+    const double MG0 = 1, MGK = .17;
+#endif
+    double acc = kind == SH_SLAP ? p->at.lacc : p->at.wacc, margin = clamp(MG0 + (10 - acc) * MGK, .55, 2.3);
     ty = RK.cy + side * (RK.post - margin);
     h = .08 + clamp(charge, 0, 1) * .82;
     if (charge < .3 && std::max(gapA, gapB) < RK.post + .9 && rnd() < .3) { ty = g.y; h = .05; }
@@ -739,7 +749,15 @@ void skAIShot(Skater *p, ShotKind kind) {
   double ty = RK.cy, h = .3, ch = .4;
   if (!g.out) {
     double gapA = g.y - (RK.cy - RK.post), gapB = (RK.cy + RK.post) - g.y, side = std::fabs(gapA - gapB) < .6 ? (rnd() < .5 ? -1 : 1) : (gapA > gapB ? -1 : 1);
-    double acc = kind == SH_SLAP ? p->at.lacc : p->at.wacc, margin = clamp(2 + (10 - acc) * .18, 2, 3.2);
+    // WHERE HE PUTS IT: a sniper picks the corner, just inside the post; an ordinary shooter aims well inside it (a
+    // wider aim would miss the net); a poor one fires it at the middle of him - which is how a weak shooter makes a
+    // weak goalie look good
+#ifdef HOST_BUILD
+    static const double MA0 = getenv("CHL_MA0") ? atof(getenv("CHL_MA0")) : .3, MAK = getenv("CHL_MAK") ? atof(getenv("CHL_MAK")) : .25;   // (tests: tuning)
+#else
+    const double MA0 = .3, MAK = .25;
+#endif
+    double acc = kind == SH_SLAP ? p->at.lacc : p->at.wacc, margin = clamp(MA0 + (10 - acc) * MAK, .7, 3.4);
     ty = RK.cy + side * (RK.post - margin * rand(.9, 1.3));
     bool glove = g.team == 0 ? side < 0 : side > 0; double hi = glove ? g.gs.gh : g.gs.bh, lo = std::min(glove ? g.gs.gl : g.gs.bl, g.gs.pad + 4);
     double lowP = clamp(.5 + (hi - lo) * .025, .15, .85);   // shoot at whichever of his high or low saves is weaker on that side

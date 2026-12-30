@@ -256,12 +256,23 @@ Still 3 on 3 and 2-minute periods (penalties 20 s), now called and played the wa
   - It's stepped every 0.15 ft, so it can't jump through anything.
   - `chl_host gholes` maps where a shot from 30 ft gets past him in his stance and his butterfly. About a fifth of
     the net is open either way, and none of the misses are tunnelling.
-- **His ratings decide it**:
+- **His ratings against the shooter's decide it** (build 39, `sk_play.cpp skGoalieReact`, `sk_core.cpp skAIShot`):
   - Each part of his game has its own rating: glove high/low, blocker high/low, pads, chest. That rating sets how
-    likely he reads the shot, how quickly the save gets there, how close he is, and how big a misread's hole is.
-  - Shooters aim at his weak side.
-  - Test runs, every goalie at one rating: 50 → .861, 75 → .943, 95 → .984.
-  - A goalie with a 95 glove and a 55 blocker gives up about twice as much on the blocker side.
+    quickly the save gets there, how close he is, and how big a misread's hole is.
+  - Whether he reads a shot is that rating against the shooter's shooting for that kind of shot (accuracy and power,
+    on the card scale; 63 is a league-average shooter). Close matchups read about the same. Once the goalie is
+    clearly the better of the two (10+ points), he reads more and more of them.
+  - Where the shot goes is the shooter's: a sniper picks the corner just inside the post, an average shooter aims
+    well inside it, a poor one hits the middle of the goalie.
+  - Test runs (40-60 games each), every goalie at one rating against league-average shooters: 50 → .78,
+    75 → .86, 95 → .94.
+  - Even matchups come out alike: 50 v 50 → .82, 75 v 75 → .85, 95 v 95 → .85.
+  - Poor shooters make a poor goalie look good: a 50 against 35-rated shooters stops .867 (the AHL).
+  - Shooters aim at his weak side. A goalie with a 95 glove and a 55 blocker gives up about 1.5 times as much on
+    the blocker side.
+  - Quick play's mixed goalies (each rating 55-85) now stop about .87, and games average about 5.4 goals.
+  - `chl_host flow` takes `CHL_GOVR=v` (every goalie at v) and `CHL_SSET=v` (every skater's shooting at v), and
+    prints save % by the goalie's read chance and by kind of misread.
 - **More saves**:
   - The two-pad stack, the paddle down across the crease, the diving glove or blocker on a late one wide of him.
   - Standing stick saves on long low shots, the blade put on the puck's line.

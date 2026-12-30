@@ -125,31 +125,46 @@ void skGoalieReact(Goalie &g, double px, double py, double pvx, double pvy, doub
   // HOT GOALIES: tonight's form plus the confidence he's built: a hot goalie reads almost everything, reacts sooner and
   // holds his angle; a cold one is a step behind
   double hotK = clamp(g.form + g.conf, -1, 1.3);
-  // How a goalie's rating sets his save read (tuned on the player-sized net): a 90 goalie gives up about 1-3 goals a
-  // night between both teams, a 75 about 3-5, a 60 about 5-7 (a weak goalie is weak mostly because he's slow to
-  // follow the puck and turn, so passes across beat him). Form, confidence, the shot itself and the shooter all still move every save.
-  // (.53: the goalie leans his whole body into a save now - hips, spine, chest - and that body stops pucks, so his read
-  // came down to keep scoring where it was, about 3.7 goals a night)
+  // HOW GOOD HE IS AGAINST HOW GOOD THE SHOOTER IS. Against league-average shooters (63) a 50 goalie stops about
+  // .790, a 75 about .860, a 95 about .940; against shooters as good as he is, any goalie is back near .820-.850 (a
+  // 50 against AHL plumbers looks like a star; a 95 against snipers has to earn it). The read itself is level until
+  // he's clearly the better of the two (10+ points), then climbs steeply - his own body, feet and eyes (a weak
+  // goalie is slow to the puck, off his angle, his misses wide open) and the shooter's own aim and release (a sniper
+  // picks the corner, a plumber hits the logo) do the rest. Form, confidence and the shot itself still move every save
 #ifdef HOST_BUILD
-  static const double PSB = getenv("CHL_PSB") ? atof(getenv("CHL_PSB")) : .49;   // (tests: tuning)
+  static const double PSB = getenv("CHL_PSB") ? atof(getenv("CHL_PSB")) : .45;   // (tests: tuning)
 #else
-  const double PSB = .49;   // (.49: rebounds are rarer now - kicked to the corner, covered, sticks tied up - so a clean shot scores a little more)
+  const double PSB = .45;
 #endif
-  const double PSW = .52, PLT = 72;   // (.6: his body and gear are real sizes now - 11" pads, an 8x15 blocker, a 20" trapper - and cover a real amount of net, so he reads it better)
+#ifdef HOST_BUILD
+  auto ev = [](const char *k, double v) { const char *e = getenv(k); return e ? atof(e) : v; };
+  static const double PSW = ev("CHL_PSW", 0), PSC = ev("CHL_PSC", 2.05), PD0 = ev("CHL_PD0", 10), KS = ev("CHL_KS", 1.2), WWK = ev("CHL_WWK", .5), PSF = ev("CHL_PSF", .05), PAG = ev("CHL_PAG", 0);   // (tests: tuning)
+#else
+  const double PSW = 0, PSC = 2.05, PD0 = 10, KS = 1.2, WWK = .5, PSF = .05, PAG = 0;
+#endif
+  const double PLT = 72;
+  // THE SHOOTER: his shooting for this kind of shot (aim and release), on the card scale. The read is goalie against
+  // shooter: a sniper's release is quicker and his aim truer than a grinder's, so the same goalie reads less of it.
+  // DM: that save's rating against his shooting (0: an even match; a 63 is a league-average shooter). An elite goalie
+  // against ordinary shooters reads nearly everything; against shooters as good as he is, he has to earn every save
+  double shk = 63;
+  if (S && S->by) { const Attr &A = S->by->at; const double a = S->kind == SH_SLAP ? A.lacc * .5 + A.spow * .5 : S->kind == SH_BACK ? A.bha * .6 + A.bhp * .4 : A.wacc * .6 + A.wpow * .4;
+    shk = 50 + (a - 3.5) / 6.5 * 49; }
+  const double DM = st - (63 + (shk - 63) * KS), DMp = std::max(0.0, DM - PD0) / 49;
   const double PSL = 0;   // (a weak goalie now pays mostly through his slow eyes and feet - see skGoalie - not a flat misread penalty)
   double ps = clamp(PSB + (hotK > 0 ? .24 : .18) * hotK - std::max(0.0, PLT - st) * PSL + (SK->T[g.team].score < SK->T[1 - g.team].score - 1 ? .035 * skTilt(g.team) : 0) - fat - quick - (g.broke ? .1 : 0)
-    + ((st - 50) / 49) * PSW + ((gs.agi - 50) / 49) * .06 - (std::min(spd, S && S->otk ? 140.0 : 999.0) - 75) / 230 + gk + sq * .14 + (zone == 1 ? SP4[pkTg(&g, PK_STPAUL)] : 0) + (zone == 0 ? PL4[pkTg(&g, PK_PADLOCK)] : 0)
+    + std::min(0.0, DM) / 49 * PSW + DMp * DMp * PSC + ((gs.agi - 50) / 49) * PAG - (std::min(spd, S && S->otk ? 140.0 : 999.0) - 75) / 230 + gk + sq * .14 + (zone == 1 ? SP4[pkTg(&g, PK_STPAUL)] : 0) + (zone == 0 ? PL4[pkTg(&g, PK_PADLOCK)] : 0)
     - (S && S->flk ? FL4[S->flk] : 0) - (S && (S->tip || S->defl) ? .15 : 0) - (S && S->dk ? .04 + (S->by ? S->by->at.hand : 5) * .004 : 0)
-    - (S && S->t < .35 && P.lastPasser && now() - P.passT < 900 ? .06 : 0) - (S && S->one ? .04 : 0) - (S && S->dk && S->by ? (S->by->at.deke - 5) * .008 : 0), .2, .97);
+    - (S && S->t < .35 && P.lastPasser && now() - P.passT < 900 ? .06 : 0) - (S && S->one ? .04 : 0) - (S && S->dk && S->by ? (S->by->at.deke - 5) * .008 : 0), PSF, .97);
   // distance: from out there he sees it all the way (and he's out at the top of his crease); in tight he has no time
-  ps = clamp(ps + clamp(((px - g.x) * d - 22) * .007, -.1, .2), .15, .97);
+  ps = clamp(ps + clamp(((px - g.x) * d - 22) * .007, -.1, .2), PSF, .97);
   // A SCREEN: a body between the shooter and him, close to him and right in the line of it - he loses the puck for a
   // moment (one of theirs standing in his eyes the most; one of his own as well, a little less)
   { double scr = 0; const double lx = g.x - px, ly = g.y - py, L = hyp(lx, ly);
     if (L > 8) for (Skater *q : skAll()) { if (S && q == S->by) continue; const double qx = q->x - px, qy = q->y - py, al = (qx * lx + qy * ly) / L, ac = std::fabs(-qx * ly + qy * lx) / L;
       const double toG = hyp(q->x - g.x, q->y - g.y); if (al < 3 || al > L - 2.5 || ac > 2.4 || toG > 16) continue;
       double w = (1 - ac / 2.4) * clamp((16 - toG) / 9, 0, 1) * (q->team == g.team ? .6 : 1); scr = std::max(scr, w); }
-    if (scr > 0) { ps = clamp(ps - .16 * scr, .15, .97); g_fs.screened++; } }
+    if (scr > 0) { ps = clamp(ps - .16 * scr, PSF, .97); g_fs.screened++; } }
   Skater *shooter = S ? S->by : nullptr; if (shooter && shooter->user) ps = std::min(.97, ps + .03);
 #ifdef HOST_BUILD
   static const double REB = getenv("CHL_REBP") ? atof(getenv("CHL_REBP")) : .5;   // (tests: tuning)
@@ -159,10 +174,10 @@ void skGoalieReact(Goalie &g, double px, double py, double pvx, double pvy, doub
   if (g.cd > SK->gt) ps *= 1 - (REB - .22 * clamp((gs.rec - 40) / 59, 0, 1)) * RS4[pkTg(&g, PK_RESET)];   // (still recovering from the last one: a second save is hard, not hopeless - he's quicker back on his feet now, but his read of the next one still lags)
   int pl = pkTg(&g, PK_PADLOCK);
   bool five = S && h < .25 && centre && shooter && shooter->user && !(pl && rnd() < (pl == 1 ? .5 : pl == 2 ? .75 : 1));
-  if (five) ps = std::max(.2, ps - .12);
+  if (five) ps = std::max(PSF, ps - .12);
   double roll = rnd(); int fz = -1;
   if (roll >= ps) { int t; if ((zone == 2 || zone == 4) && (t = pkCanG(&g, PK_LEATHER)) && rnd() < (t == 1 ? .4 : t == 2 ? .55 : .7)) fz = PK_LEATHER; else if ((t = pkCanG(&g, PK_ROBBER)) && rnd() < (t == 1 ? .35 : t == 2 ? .5 : .65)) fz = PK_ROBBER; if (fz >= 0) { roll = 0; pkSpendG(&g, fz); } }
-  bool read = roll < ps; g.read = read; g.rid = P.id; g.fz = fz; g.zone = zone; if (S && S->team != g.team) g_fs.zShot[zone]++;
+  bool read = roll < ps; g.read = read; g.psL = ps; g.rid = P.id; g.fz = fz; g.zone = zone; if (S && S->team != g.team) g_fs.zShot[zone]++;
 #ifdef HOST_BUILD
   if (getenv("CHL_SVDBG")) fprintf(stderr, "READ %d zone %d ps %.2f dist %.0f on %d off %.2f h %.2f\n", (int)read, zone, ps, (px - g.x) * d, (int)(std::fabs(yAt - RK.cy) < RK.post - .25 && h < 1.0), off, h);
 #endif
@@ -179,10 +194,18 @@ void skGoalieReact(Goalie &g, double px, double py, double pvx, double pvy, doub
   // HOW GOOD THAT PART OF HIS GAME IS (the glove high, the blocker low, the pads...: qz) shapes the save itself, not just
   // whether he reads it: a strong side is quick to the puck and dead on it, and even a misread there is a near thing; a
   // weak side gets there late, and a misread there leaves the hole wide open
-  const double qz = skQ(st), wk = 1 - qz;
+#ifdef HOST_BUILD
+  static const double QZE = getenv("CHL_QZE") ? atof(getenv("CHL_QZE")) : 2.5;   // (tests: tuning)
+#else
+  const double QZE = 2.5;
+#endif
+  const double qz = std::pow(skQ(st), QZE), wk = 1 - qz;   // (curved: a 75 is solid there, only an 85-90 plus is a real strength)
+  g.mrT = read ? 0 : 1;
   if (read) { ay += rand(-.12, .12) * (.6 + .8 * wk); ah = clamp(ah + rand(-.05, .05) * (.6 + .8 * wk), 0, 1.3); }
   else if (centre && !high) { ah = rand(.6, .8); ay = offR + rand(-.25, .25); g.stkOff = SK->gt + 1.2; }   // he stays up, stick out of position: the five-hole is open
+  else if (rnd() < WWK * std::min(1.0, std::exp(-DM / 40))) { g.mrT = 5; ay = -sgn(offR ? offR : 1) * rand(1.2, 2.4); g.stkOff = SK->gt + 1.2; }   // he guesses the wrong way (beaten clean: the more the shooter has on him, the likelier)
   else { double m = rnd();
+    g.mrT = m < .5 ? 2 : m < .8 ? 3 : 4;
     if (m < .5) ay = offR - sgn(offR ? offR : 1) * (rand(1.0, 1.6) + 1.1 * wk);                                 // short of it: the gap is where the puck goes
     else if (m < .8) { const double hm = rand(.45, .65) * (.7 + .6 * wk); ah = high ? std::max(0.0, h - hm) : h + hm + .05; ay = offR - sgn(offR ? offR : 1) * rand(.3, .8) * (.7 + .6 * wk); }   // the wrong height
     else { rt += rand(.12, .25) * (.6 + .8 * wk); lead = .97; } }                                                // late
@@ -604,7 +627,7 @@ bool skGoalieSave(Goalie &g) {
   P.ice = -1; g.sv = .45; g.svSide = P.y > g.y ? 1 : -1; g.lastSv = SK->gt; g_fs.svK = 11; if (part == GT_BLOCKER) g.punchT = SK->gt; g_fs.svPart[part & 7]++; sfx(S_SAVE, sndAt(g.x, g.y) * std::min(1.0, .4 + spd / 140), rand(.92, 1.08));
   { double rk = clamp((gs.rec - 40) / 59, 0, 1); bool dv = g.hasAn && g.an.p == GP_DIVE; g.cd = SK->gt + (.55 - .4 * rk) * (dv ? 1.9 - .8 * rk : 1); }
   if (g.fz >= 0 && g.rid == P.id && shooter && shooter->team == 0) pushFeed(g.fz == PK_ROBBER ? "ROBBED!" : "FLASH OF LEATHER!", "#ff7a7a");
-  if (shooter) { g_fs.svD[fsBin(g_fs.lastShotD)]++; }
+  if (shooter) { g_fs.svD[fsBin(g_fs.lastShotD)]++; g_fs.psB[(int)clamp(g.psL * 10, 0, 9)][0]++; g_fs.mrB[g.mrT][0]++; }
   if (shooter) { SK->T[shooter->team].sog++; SK->ps[shooter->team][std::min(SK->per, 4) - 1]++; if (shooter->user) { SK->me.sog++; award(2); fillStat(P.shot.kind == SH_SLAP ? "slacc" : P.shot.kind == SH_BACK ? "bha" : "sacc", .03); pushFeed(xpTag(skShotName(P) + " ON NET", 2), "#cbd5e1"); } }
   { double c0 = g.conf; g.conf = std::min(.35, g.conf + .03); g.svRun++;   // confidence: every save builds it
     if (g.team == 1 && ((c0 < .2 && g.conf >= .2) || g.svRun == 12)) pushFeed(g.form > .5 ? "THEIR GOALIE IS ON FIRE TONIGHT" : "THEIR GOALIE IS FEELING IT", "#ff7a7a");

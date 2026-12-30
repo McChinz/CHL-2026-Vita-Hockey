@@ -657,7 +657,7 @@ void skGoal(int team) {
     (void)hadShot; }
   else skGoalCredit(team, sc, as, shotNm, shotKind, hadShot);
   { const bool recent = SK->gt - g_fs.lastShotT < 2.5; const Goalie &cg = SK->T[1 - team].g;   // (tests: what kind of goal)
-    if (cg.out || SK->T[1 - team].pulled) g_fs.gEmpty++; else if (!recent) g_fs.gNoShot++; else { g_fs.goalD[fsBin(g_fs.lastShotD)]++;
+    if (cg.out || SK->T[1 - team].pulled) g_fs.gEmpty++; else if (!recent) g_fs.gNoShot++; else { g_fs.goalD[fsBin(g_fs.lastShotD)]++; g_fs.psB[(int)clamp(cg.psL * 10, 0, 9)][1]++; g_fs.mrB[cg.mrT][1]++;
       if (SK->gt - cg.lastSv < 2.5) { if (g_fs.lastShotT > cg.lastSv) g_fs.gReb++; else g_fs.gPiece++;
 #ifdef HOST_BUILD
         if (getenv("CHL_REBDBG") && g_fs.lastShotT > cg.lastSv) fprintf(stderr, "REB save->shot %.2f s  shot dist %.1f  goalie cd %.2f  pose %d an %d spr %.2f  gpos x %.1f y %.1f  puck y %.1f z %.2f\n", g_fs.lastShotT - cg.lastSv, g_fs.lastShotD, cg.cd - SK->gt, (int)cg.an.p, (int)cg.hasAn, cg.spr, (cg.x - defendX(cg.team)) * tdir(cg.team), cg.y - RK.cy, P.y - RK.cy, P.bz);

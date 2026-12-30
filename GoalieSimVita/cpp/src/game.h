@@ -99,7 +99,7 @@ struct Goalie {
   double dnK = 0, legHold[2] = {0, 0}, lowRaw = 0, peek = 0, idleK = 0, idleT = 0, punchT = -99; int idleA = -1;
   // GRABBING AT A LOOSE PUCK (skGoalieGrab): the glove down onto it where it'll be (covX, covY) - covT the time left till
   // it gets there; miss it and it's still loose
-  double covT = 0, covX = 0, covY = 0, rqI = -1; int zone = -1;   // rqI: how quickly the save he's reading gets there (that part of his game's rating)   // zone: where the last shot he read was going (skGoalieReact)
+  double covT = 0, covX = 0, covY = 0, rqI = -1, psL = .5; int zone = -1, mrT = 0;   // rqI: how quickly the save he's reading gets there (that part of his game's rating)   // zone: where the last shot he read was going (skGoalieReact)
 };
 struct Box { Skater *p; double t; bool ko = false; int ob = 0; };   // ob: 1 over the boards, 2 through the glass
 struct Team {
@@ -206,7 +206,7 @@ extern bool g_rOff, g_rIce, g_rPen;   // the rules: offsides, icing, penalties (
 extern bool g_autoplay;   // tests: the CPU plays your skater
 // tests (chl_host flow): what the games were made of - shots, saves and goals by distance and kind, line changes,
 // icings, battles, penalties by kind (only counted: nothing reads them in a game)
-struct FlowStat { long hold[3] = {}, holdSquirt = 0, holdJab = 0, holdPlay = 0, grabs = 0, grabMiss = 0, zShot[6] = {}, zGoal[6] = {}, svPart[10] = {}; double holdT = 0;   // (covers by kind and what came of them; shots and goals by the zone the read put them in; saves by what they hit)
+struct FlowStat { double shSum = 0, gOvr = 0; long shN = 0, gN = 0, psB[10][2] = {}, mrB[6][2] = {}; long hold[3] = {}, holdSquirt = 0, holdJab = 0, holdPlay = 0, grabs = 0, grabMiss = 0, zShot[6] = {}, zGoal[6] = {}, svPart[10] = {}; double holdT = 0;   // (covers by kind and what came of them; shots and goals by the zone the read put them in; saves by what they hit)
   long bounce = 0, lifts = 0; int svK = -1; long rebK[12] = {}; long tied = 0, rebShots = 0, screened = 0, icing = 0, iceWave = 0, dPen = 0, dPenWiped = 0, dPenPull = 0, dOff = 0, dOffUp = 0, dOffCall = 0, clears = 0, dumps = 0, oop = 0, dog = 0, chgFly = 0, chgStop = 0, battles = 0, shots = 0, oneT = 0; double shiftSum = 0, lastShotD = 99, lastShotT = -99; bool lastOneT = false;
   double ppT = 0, ppZoneT = 0, pkZoneT = 0; long ppSF = 0, ppSA = 0;   // (man advantage: its time, the puck in the PP team's attacking zone / the PK team's; the shots each way)
   long shotD[4] = {}, svD[4] = {}, goalD[4] = {}, gReb = 0, gPiece = 0, gTip = 0, gOne = 0, gSlap = 0, gBack = 0, gWrist = 0, gEmpty = 0, gNoShot = 0, gPP = 0, gSH = 0;
