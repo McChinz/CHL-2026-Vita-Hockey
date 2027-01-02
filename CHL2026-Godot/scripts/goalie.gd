@@ -166,7 +166,7 @@ func body_pose(gait: bool) -> void:
 	var aim := has_an and aim_on and P != GP_POKE and P != GP_COVER and P != GP_LOOK and P != GP_NONE and P != GP_SPRAWL and P != GP_SHOVE
 	var ay := aty if aim else 0.0; var az := atz if aim else 0.0
 	var sj := 1.0 if ay > 0 else -1.0
-	drop = cl((2.15 - az) / 1.15) * k if aim else 0.0
+	drop = cl((2.5 - az) / 0.85) * k if aim else 0.0   # (down for anything below his shoulders)
 	split = cl((absf(ay) - 1.2) / 1.2) * drop if aim else 0.0
 	low = maxf(k if (P == GP_LO or P == GP_KICK) else 0.0, drop)
 	var hug := 0.0 if aim else hug_k
@@ -219,7 +219,13 @@ func body_pose(gait: bool) -> void:
 		var d := (kk - a).normalized(); var f := (FX - d * FX.dot(d)).normalized(); var w := d.cross(f).normalized()
 		if w.dot(BY * j) < 0: w = -w
 		ank[li] = a; kn[li] = kk; hip[li] = h; D[li] = d; F[li] = f; Wd[li] = w; bot[li] = a - d * ((0.17 + 0.13 * low) * s * G_ICE)
-		var bend := 0.3 + 0.6 * low; var th := (h - kk).normalized(); Du[li] = (d * (1.0 - bend) + th * bend).normalized()
+		# the thigh rise: the pad is one stiff piece strapped to his shin, so above the knee it carries on along the shin -
+		# standing, broken back a little at the knee; down in the butterfly flat along the ice with the rest of the pad,
+		# the two rises crossing in front of his knees (the glove side's in front) and his padded pants up behind them
+		var th := (h - kk).normalized(); var up0 := (d * 0.76 + th * 0.24).normalized()
+		var dh := d - UP * d.dot(UP); dh = dh.normalized() if dh.length_squared() > 1e-6 else d
+		var fl := (dh + (FX * 0.8 + UP * 0.15 if li else UP * 0.12)).normalized()
+		Du[li] = (up0 * (1.0 - low) + fl * low).normalized()
 		top[li] = kk + Du[li] * (0.72 * s)
 	pel = J.call(Vector3(-0.27, 0, 2.07), Vector3(-0.12, 0, 1.45)); neck = J.call(Vector3(0.55, 0, 3.15), Vector3(0.2, 0, 2.95))
 	pel += BY * (shY * s) + base.basis.z * bob; neck += BY * ((shY + bendY) * s) + FX * (leanIn * s) + base.basis.z * bob

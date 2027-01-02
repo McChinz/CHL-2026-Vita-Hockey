@@ -264,18 +264,33 @@ Still 3 on 3 and 2-minute periods (penalties 20 s), now called and played the wa
     clearly the better of the two (10+ points), he reads more and more of them.
   - Where the shot goes is the shooter's: a sniper picks the corner just inside the post, an average shooter aims
     well inside it, a poor one hits the middle of the goalie.
-  - Test runs (40-60 games each), every goalie at one rating against league-average shooters: 50 → .78,
-    75 → .86, 95 → .94.
-  - Even matchups come out alike: 50 v 50 → .82, 75 v 75 → .85, 95 v 95 → .85.
+  - His footwork and eyes are curved (build 40): from 50 to 75 he gets a little quicker and sharper, from 75 up a
+    lot (`gCurve`: agility and reading the play).
+  - Test runs (40 games each, build 40), every goalie at one rating against league-average shooters:
+    50 → .79, 75 → .86, 95 → .94.
+  - Even matchups come out alike: 50 v 50 → .84, 95 v 95 → .86.
   - Poor shooters make a poor goalie look good: a 50 against 35-rated shooters stops .867 (the AHL).
   - Shooters aim at his weak side. A goalie with a 95 glove and a 55 blocker gives up about 1.5 times as much on
     the blocker side.
-  - Quick play's mixed goalies (each rating 55-85) now stop about .87, and games average about 5.4 goals.
+  - Quick play's mixed goalies (each rating 55-85) now stop about .855, and games average about 6 goals.
   - `chl_host flow` takes `CHL_GOVR=v` (every goalie at v) and `CHL_SSET=v` (every skater's shooting at v), and
     prints save % by the goalie's read chance and by kind of misread.
+- **The butterfly, the way today's goalies play it** (build 40, `sk_draw3d.cpp gBody`, `sk_play.cpp skGoalie`):
+  - The pads are one stiff piece strapped to his shins, not his thighs. Above the knee the thigh rise carries on
+    along the shin. Standing, it breaks back a little and sits in front of his lower thigh. Down in the butterfly the
+    whole pad lies flat on the ice, face to the shooter, and the two rises cross in front of his knees (the glove
+    side's in front). His thighs, in his padded pants, show above them.
+  - He drops for any shot below his shoulders, and stays up only for one at the top of the net.
+  - The blocking butterfly: a shooter walking in on him inside 9 ft, or a loose puck in the crease, and he drops
+    early. He pushes side to side on his knees to stay square to it.
+  - Shooters go upstairs when he's down.
+  - Test runs: about 70% of his saves are made in the butterfly (54% before).
+  - `chl_host` now works out his body every tick, drawn or not, as the game does. How low he is decides the rebound
+    crouch, covers and his legs coming up, so the tests play like the game.
+  - `CHL_GPOSE=l` (or `s`, `k`, `p`) holds every goalie in one pose, in the Godot game too. It's for pictures.
 - **More saves**:
   - The two-pad stack, the paddle down across the crease, the diving glove or blocker on a late one wide of him.
-  - Standing stick saves on long low shots, the blade put on the puck's line.
+  - Standing stick saves on long low shots, the blade put on the puck's line (fewer since build 40: most go down).
   - Post to post: down in the seal, he pushes across behind the net to the other post.
 - **The instant replay** after every goal, a few seconds into the celebration:
   - A stinger in the scoring team's colour wipes the screen to the replay, then wipes it back.

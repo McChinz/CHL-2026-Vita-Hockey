@@ -761,6 +761,8 @@ void skAIShot(Skater *p, ShotKind kind) {
     ty = RK.cy + side * (RK.post - margin * rand(.9, 1.3));
     bool glove = g.team == 0 ? side < 0 : side > 0; double hi = glove ? g.gs.gh : g.gs.bh, lo = std::min(glove ? g.gs.gl : g.gs.bl, g.gs.pad + 4);
     double lowP = clamp(.5 + (hi - lo) * .025, .15, .85);   // shoot at whichever of his high or low saves is weaker on that side
+    static const bool oldBf = getenv("CHL_OLDBF") != nullptr;   // (tests: the goalie as he was, standing more)
+    if ((g.lowRaw > .6 || g.dnK > .5) && !oldBf) lowP *= .4;   // (he's down in his butterfly: go upstairs)
     if (rnd() < lowP) { ch = rand(.05, .3); h = .08 + ch * .5; } else { ch = rand(.65, 1); h = .45 + ch * .45; }
     if (std::max(gapA, gapB) < RK.post + .9 && h < .3 && rnd() < .35) ty = g.y;
   } else ch = rand(.1, .4);

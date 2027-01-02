@@ -88,6 +88,7 @@ bool skGoalieSave(Goalie &g);
 // the goalie's body as physics (sk_draw3d.cpp: the same pose the 3D view draws). Returns the part the puck touches or -1
 enum { GT_PAD, GT_LEG, GT_BODY, GT_HEAD, GT_ARM, GT_GLOVE, GT_BLOCKER, GT_STICK };
 int skGoalieTouch(Goalie &g, double x, double y, double zp, double r, double *nrm, double *aux);
+void skGoalieBody(Goalie &g);   // (his body for this tick, worked out now: what he looks like decides some of what he does)
 constexpr double PUCK_R = .26;   // the puck's radius (an NHL puck is small: 3 inches across)
 void skHoldUpdate(double dt);
 void skTouchFrame();

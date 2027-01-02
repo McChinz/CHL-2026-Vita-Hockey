@@ -97,7 +97,17 @@ void skGoalieAnimStart(Goalie &g, Pose pose, double side, double hold) {
 // (the spot is kept on the ice, not relative to him: he keeps sliding while the puck comes, and the glove goes to the spot)
 // his agility for MOVING (skating the crease, pushes, reach across, reactions): his rating, plus his size - each inch
 // under 6'2" makes him a little quicker, each inch over a little slower (the big ones fill more net by just standing there)
-static inline double gAg(const Goalie &g) { return g.gs.agi + (74 - g.ht) * 2.7; }
+// HIS FEET AND EYES, curved: from 50 to 75 he gets a little quicker and sharper, from 75 up a lot - the gap between a
+// good goalie and a great one is as big as the gap between a poor one and a good one
+static inline double gCurve(double v) {
+#ifdef HOST_BUILD
+  static const double CE = getenv("CHL_GCE") ? atof(getenv("CHL_GCE")) : 1.6;   // (tests: tuning)
+#else
+  const double CE = 1.6;
+#endif
+  return v <= 50 ? v : 50 + 49 * std::pow(std::min(1.0, (v - 50) / 49), CE) + std::max(0.0, v - 99); }
+static inline double gAg(const Goalie &g) { return gCurve(g.gs.agi) + (74 - g.ht) * 2.7; }
+static inline double gRd(const Goalie &g) { return gCurve(g.gs.rd); }
 static void skGoalieAim(Goalie &g, double off, double hh) { g.aimY = off; g.aimWY = g.y + off; g.aimZ = (clamp(hh, 0, 1.3) * PZ * .94 + .1) * 1.7; g.aimT = SK->gt; }
 void skGoalieReact(Goalie &g, double px, double py, double pvx, double pvy, double h) {
   if (g.out || g.user) return;
@@ -132,9 +142,9 @@ void skGoalieReact(Goalie &g, double px, double py, double pvx, double pvy, doub
   // goalie is slow to the puck, off his angle, his misses wide open) and the shooter's own aim and release (a sniper
   // picks the corner, a plumber hits the logo) do the rest. Form, confidence and the shot itself still move every save
 #ifdef HOST_BUILD
-  static const double PSB = getenv("CHL_PSB") ? atof(getenv("CHL_PSB")) : .45;   // (tests: tuning)
+  static const double PSB = getenv("CHL_PSB") ? atof(getenv("CHL_PSB")) : .47;   // (tests: tuning)
 #else
-  const double PSB = .45;
+  const double PSB = .47;
 #endif
 #ifdef HOST_BUILD
   auto ev = [](const char *k, double v) { const char *e = getenv(k); return e ? atof(e) : v; };
@@ -220,9 +230,10 @@ void skGoalieReact(Goalie &g, double px, double py, double pvx, double pvy, doub
   const bool noStick = false;
 #endif
   Pose pose;
+  static const bool oldBfS = getenv("CHL_OLDBF") != nullptr;   // (tests: the goalie as he was - more stick saves on his feet)
   if (fz == PK_ROBBER) pose = GP_DIVE;
   else if (late) pose = ah >= .55 ? GP_DIVE : (ah >= .2 || std::fabs(ay) > reach * 1.6) ? GP_STACK : GP_PADDLE;
-  else if (ah < .4) pose = (!noStick && read && ah < .2 && (px - g.x) * d > 30 && std::fabs(offR) < .9 && spd < 92 && rnd() < .45) ? GP_STICK : (std::fabs(ay) > 1.1 ? GP_KICK : GP_LO);
+  else if (ah < .4) pose = (!noStick && read && ah < .2 && (px - g.x) * d > 30 && std::fabs(offR) < .9 && spd < 92 && rnd() < (oldBfS ? .45 : .25)) ? GP_STICK : (std::fabs(ay) > 1.1 ? GP_KICK : GP_LO);
   else pose = std::fabs(ay) < .55 ? GP_BODY : GP_HI;
   // HE HOLDS HIS FEET: an NHL goalie doesn't drop (or throw the glove) the moment the shot's off - he stays up and set,
   // eyes on it, and moves into the save just in time for it to get there (a shot from far out: a long beat; in tight:
@@ -315,7 +326,7 @@ static void skSprawlCheck(Goalie &g) {
   for (int tm = 0; tm < 2; tm++) for (Skater *q : SK->T[tm].on) { if (q->stun > 0) continue; double dd = hyp(q->x - fx, q->y - fy) - hyp(q->vx, q->vy) * .3;
     if (tm == g.team) bestD = std::min(bestD, dd); else bestA = std::min(bestA, dd); }
   if (bestA > 5 || bestD < bestA + 2.5) return;   // a shooter right on it, nobody of his own anywhere near: that's deadly
-  double rk = clamp((g.gs.rd - 45) / 50, 0, 1) * .6 + clamp((gAg(g) - 45) / 50, 0, 1) * .4;
+  double rk = clamp((gRd(g) - 45) / 50, 0, 1) * .6 + clamp((gAg(g) - 45) / 50, 0, 1) * .4;
   g.sprRq = (.16 + .2 * (1 - rk)) * clamp(1 - .3 * (g.form + g.conf), .75, 1.3); g.sprX = fx; g.sprY = fy;
 }
 void skGoalie(Goalie &g, double dt) {
@@ -373,6 +384,7 @@ void skGoalie(Goalie &g, double dt) {
     g.ast = std::min(100.0, g.ast + (away ? 8 + sa * 6 : .6 + sa * 1.2) * dt);
     if (g.ast <= .5 && !g.broke) { g.broke = true; if (g.team == 1) pushFeed("THEIR GOALIE IS RATTLED!", "#ff7a7a"); } else if (g.broke && g.ast > 35) g.broke = false; }
   Puck &P = SK->puck; double gx = defendX(g.team), d = tdir(g.team); bool front = (P.x - gx) * d > 0;
+  if (SK->phase == PH_PLAY && !g.out) { g_fs.gPlayT += dt; if (g.lowRaw > .6) g_fs.gDownT += dt; }   // (tests: how much of the game he plays on his knees)
   skGoalieAnim(g, dt, P, gx, d);
   // (the shot he reacted to has been stopped, and he's had a moment to get himself together - his recovery rating)
   const bool saved = g.lastSv > g.aimT && SK->gt - g.lastSv > std::max(.1, .75 * (g.cd - g.lastSv)) && !g.hasRq;
@@ -386,8 +398,18 @@ void skGoalie(Goalie &g, double dt) {
     const bool noDn = false;
 #endif
     const bool reb = !noDn && SK->phase == PH_PLAY && !mine && fxp > .5 && pd < 15 && (g.lowRaw > .55 || g.dnK > .3) && SK->gt - g.lastSv < 1.8 && !(P.owner && pd > 11) && !(g.spr > 0);
+    // THE BLOCKING BUTTERFLY: the puck in tight in front of him - one of theirs walking in on him, or a loose puck in the
+    // crease with bodies round it - he drops early and takes the bottom of the net away (as today's goalies do: they
+    // play most of the game on their knees in close), pushing side to side on his knees to stay square to it
+#ifdef HOST_BUILD
+    static const bool oldBf = getenv("CHL_OLDBF") != nullptr;   // (tests: the goalie as he was, standing more)
+#else
+    const bool oldBf = false;
+#endif
+    const bool tight = !noDn && !oldBf && SK->phase == PH_PLAY && !mine && fxp > .5 && fxp < 13 && std::fabs(P.y - RK.cy) < 7.5 && pd < (P.owner ? 9 : 11) && !(g.spr > 0) && g.hugK < .5 && P.bz < 1.5;
+    g.bfT = tight ? std::min(1.0, g.bfT + dt * 5) : std::max(0.0, g.bfT - dt * 3);
     if (reb && g.dnK < g.lowRaw) g.dnK = std::min(1.0, g.lowRaw);
-    g.dnK = reb ? std::min(1.0, g.dnK + dt * 6) : std::max(0.0, g.dnK - dt * 4.5); }
+    g.dnK = (reb || tight) ? std::min(1.0, g.dnK + dt * 6) : std::max(0.0, g.dnK - dt * 4.5); }
   // A SCREEN: one of theirs (or his own man) standing in his line to the puck - he leans to look round him
   { double want = 0;
     if (SK->phase == PH_PLAY && front && !g.hasAn && !g.hasRq) { const double lx = g.x - P.x, ly = g.y - P.y, L = hyp(lx, ly);
@@ -425,7 +447,7 @@ void skGoalie(Goalie &g, double dt) {
   // a pass almost at once; a slow one is still looking where it was, so a pass across the crease beats him to the
   // far side. (Between whistles he's simply on it.)
   const double TAU0 = .05, TAU1 = .14, FACEK = 1, TYM = .35;   // (his eyes: .05 s behind the puck at best, up to .19 s for a slow one)
-  { double rk = clamp((g.gs.rd - 45) / 50, 0, 1) * .6 + clamp((gAg(g) - 45) / 50, 0, 1) * .4, tau = (TAU0 + TAU1 * (1 - rk)) * clamp(1 - .35 * (g.form + g.conf), .7, 1.4);
+  { double rk = clamp((gRd(g) - 45) / 50, 0, 1) * .6 + clamp((gAg(g) - 45) / 50, 0, 1) * .4, tau = (TAU0 + TAU1 * (1 - rk)) * clamp(1 - .35 * (g.form + g.conf), .7, 1.4);
     if (SK->phase != PH_PLAY || g.trkV == 0) { g.trkX = P.x; g.trkY = P.y; g.trkV = 1; }
     else { double k = 1 - std::exp(-dt / tau); g.trkX += (P.x - g.trkX) * k; g.trkY += (P.y - g.trkY) * k; }
     if (SK->phase != PH_PLAY) g.trkV = 0; }
@@ -447,7 +469,7 @@ void skGoalie(Goalie &g, double dt) {
 #ifdef HOST_BUILD
     if (getenv("CHL_DEPTHLOG") && g.team == 1 && SK->phase == PH_PLAY && P.owner && P.owner->team == 0) fprintf(stderr, "DEPTH %.1f %.2f %.2f\n", dist, depth, (g.x - gx) * d);
 #endif
-    double pe = (1 - clamp((g.gs.rd - 45) / 50, 0, 1)) * clamp(1 - .7 * (g.form + g.conf), .2, 1.8);   // a hot goalie holds his angle
+    double pe = (1 - clamp((gRd(g) - 45) / 50, 0, 1)) * clamp(1 - .7 * (g.form + g.conf), .2, 1.8);   // a hot goalie holds his angle
     g.pEt -= dt; if (g.pEt <= 0) { g.pEt = rand(.8, 1.8); g.pE = rand(-1, 1); }
     g.pEv += (g.pE - g.pEv) * std::min(1.0, dt * 1.5);
     tx = gx + ux * depth * (1 - .25 * pe * std::fabs(g.pEv)); ty = RK.cy + uy * depth + g.pEv * pe * 1.7;
@@ -482,7 +504,7 @@ void skGoalie(Goalie &g, double dt) {
   // move at first; down in his butterfly on a rebound he pushes across on his knees (slower than skating, and he
   // stays at his depth)
   if (SK->gt < g.cd && g.lastSv > 0 && g.cd > g.lastSv) sp *= clamp((SK->gt - g.lastSv) / (g.cd - g.lastSv), .15, 1);
-  if (g.dnK > .5) { const double bs = (3.5 + std::max(-.5, ag) * 3) * dt * (g.broke ? .7 : 1); sp = std::min(sp, bs); tx = g.x + (tx - g.x) * .25; dx = tx - g.x; dd = hyp(dx, dy); }
+  if (g.dnK > .5) { const double bs = (3.5 + 3.5 * g.bfT + std::max(-.5, ag) * (3 + 2 * g.bfT)) * dt * (g.broke ? .7 : 1); sp = std::min(sp, bs); tx = g.x + (tx - g.x) * .25; dx = tx - g.x; dd = hyp(dx, dy); }   // (a blocking butterfly in tight: quick pushes on his knees)
   else if (g.hugK > .6 && std::fabs(dy) > 1) sp = std::max(sp, (10 + std::max(-.5, ag) * 6) * dt * (g.broke ? .7 : 1));   // (post to post: the push across is quick)
   double oy = g.y; if (dd > sp) { g.x += dx / dd * sp; g.y += dy / dd * sp; } else { g.x = tx; g.y = ty; }
   g.mv = dt > 0 ? (g.y - oy) / dt : 0;
@@ -627,7 +649,7 @@ bool skGoalieSave(Goalie &g) {
   P.ice = -1; g.sv = .45; g.svSide = P.y > g.y ? 1 : -1; g.lastSv = SK->gt; g_fs.svK = 11; if (part == GT_BLOCKER) g.punchT = SK->gt; g_fs.svPart[part & 7]++; sfx(S_SAVE, sndAt(g.x, g.y) * std::min(1.0, .4 + spd / 140), rand(.92, 1.08));
   { double rk = clamp((gs.rec - 40) / 59, 0, 1); bool dv = g.hasAn && g.an.p == GP_DIVE; g.cd = SK->gt + (.55 - .4 * rk) * (dv ? 1.9 - .8 * rk : 1); }
   if (g.fz >= 0 && g.rid == P.id && shooter && shooter->team == 0) pushFeed(g.fz == PK_ROBBER ? "ROBBED!" : "FLASH OF LEATHER!", "#ff7a7a");
-  if (shooter) { g_fs.svD[fsBin(g_fs.lastShotD)]++; g_fs.psB[(int)clamp(g.psL * 10, 0, 9)][0]++; g_fs.mrB[g.mrT][0]++; }
+  if (shooter) { g_fs.svAll++; if (g.lowRaw > .6) g_fs.svDown++; g_fs.svD[fsBin(g_fs.lastShotD)]++; g_fs.psB[(int)clamp(g.psL * 10, 0, 9)][0]++; g_fs.mrB[g.mrT][0]++; }
   if (shooter) { SK->T[shooter->team].sog++; SK->ps[shooter->team][std::min(SK->per, 4) - 1]++; if (shooter->user) { SK->me.sog++; award(2); fillStat(P.shot.kind == SH_SLAP ? "slacc" : P.shot.kind == SH_BACK ? "bha" : "sacc", .03); pushFeed(xpTag(skShotName(P) + " ON NET", 2), "#cbd5e1"); } }
   { double c0 = g.conf; g.conf = std::min(.35, g.conf + .03); g.svRun++;   // confidence: every save builds it
     if (g.team == 1 && ((c0 < .2 && g.conf >= .2) || g.svRun == 12)) pushFeed(g.form > .5 ? "THEIR GOALIE IS ON FIRE TONIGHT" : "THEIR GOALIE IS FEELING IT", "#ff7a7a");

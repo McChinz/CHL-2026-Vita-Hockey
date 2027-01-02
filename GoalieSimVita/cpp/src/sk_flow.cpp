@@ -300,7 +300,7 @@ void skUpdate(double dt, const Pad &pad, uint32_t press) {
       if (q > 1e-4) { p->x += (g.x + ex * f - p->x) * k; p->y += (g.y + ey * f - p->y) * k; } else { p->x += nx * k; p->y += ny * k; }
       const double vn = p->vx * nx + p->vy * ny; if (vn < 0) { p->vx -= nx * vn * 1.15; p->vy -= ny * vn * 1.15; } } }
   skBenchCheck();
-  for (auto &t : SK->T) { Goalie &g = t.g; if (g.pkF > 0) g.pkF -= dt; if (g.pkL.t > 0) g.pkL.t -= dt; skGoalie(g, dt); }
+  for (auto &t : SK->T) { Goalie &g = t.g; if (g.pkF > 0) g.pkF -= dt; if (g.pkL.t > 0) g.pkL.t -= dt; skGoalie(g, dt); skGoalieBody(g); }   // (his body as he is after this step, drawn or not)
   if (SK->phase == PH_PLAY) skPuck(dt);
   if (SK && SK->phase == PH_PLAY) skOffside(dt);
   if (SK && SK->phase == PH_PLAY) skDelayedTick();

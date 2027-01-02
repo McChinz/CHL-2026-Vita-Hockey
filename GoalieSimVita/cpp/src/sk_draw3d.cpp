@@ -1832,9 +1832,8 @@ static void gBody(Goalie &g, int ti, GBody &B, bool gait = true) {
   Pose P = g.hasAn ? g.an.p : GP_NONE; double side = g.hasAn ? g.an.s : 1; if (ti == 0) side = -side;   // the puck's side, in his frame
   double k = 1; if (g.hasAn) { double t = g.an.t; k = t < g.an.i ? t / g.an.i : t < g.an.i + g.an.h ? 1 : std::max(0.0, 1 - (t - g.an.i - g.an.h) / g.an.o);
     if (t >= g.an.i + g.an.h) k = k * k * (3 - 2 * k); }   // (back to his stance eased, not at a constant speed)
-#ifdef HOST_BUILD
-  if (const char *fp = getenv("CHL_GPOSE")) { P = fp[0] == 'l' ? GP_LO : fp[0] == 'p' ? GP_POKE : fp[0] == 'k' ? GP_KICK : GP_NONE; k = 1; }   // test shots
-#endif
+  static const char *gpose = getenv("CHL_GPOSE");   // (tests, the Godot game too: every goalie held in one pose - l butterfly, k a pad kick, p a poke, s his stance)
+  if (gpose) { P = gpose[0] == 'l' ? GP_LO : gpose[0] == 'p' ? GP_POKE : gpose[0] == 'k' ? GP_KICK : GP_NONE; k = 1; }
   // the save reaches for where he reads the puck going (aimY: offset from him, aimZ: height), within what a body can do:
   // an arm only reaches so far, so a low shot drops him to his knees (butterfly) and a low shot wide of him kicks that
   // pad out along the ice (half splits) with the glove or blocker down beside it; a shot wide and high leans him over
@@ -1847,7 +1846,10 @@ static void gBody(Goalie &g, int ti, GBody &B, bool gait = true) {
   if (const char *fa = getenv("CHL_GAIM")) { double oy = 0, hh = 0; if (sscanf(fa, "%lf,%lf", &oy, &hh) == 2) { aim = true; k = 1; if (P == GP_NONE) P = GP_HI; aty = oy / s; atz = (std::min(1.3, std::max(0.0, hh)) * PZ * .94 + .1) * 1.7 / s; } }   // test shots
 #endif
   int sj = aty > 0 ? 1 : -1;
-  double drop = aim ? clamp((2.15 - atz) / 1.15, 0, 1) * k : 0;
+  // he drops into his butterfly for anything below his shoulders (the pads take the bottom, his body and hands the
+  // rest) - he stays up only for a shot headed for the top of the net
+  static const bool oldBf = getenv("CHL_OLDBF") != nullptr;   // (tests: the goalie as he was, standing more)
+  double drop = aim ? (oldBf ? clamp((2.15 - atz) / 1.15, 0, 1) : clamp((2.5 - atz) / .85, 0, 1)) * k : 0;
   if (P == GP_STICK) drop *= .12;   // (a stick save: he stays on his feet)
   if (P == GP_PADDLE) drop = std::max(drop, k);
   double split = aim ? clamp((std::fabs(aty) - 1.2) / 1.2, 0, 1) * drop : 0;
@@ -1957,10 +1959,15 @@ static void gBody(Goalie &g, int ti, GBody &B, bool gait = true) {
       kn = kn + base.X * (off.x * .5 * s * gAmt) + base.Y * (off.y * .45 * s * gAmt) + base.Z * (off.z * .6 * s * gAmt); }
     V3 D = norm(kn - ank), F = norm(FX - D * dot(FX, D)), Wd = norm(cross(D, F)); if (dot(Wd, base.Y * (double)j) < 0) Wd = Wd * -1;
     B.ank[li] = ank; B.kn[li] = kn; B.hip[li] = hip; B.D[li] = D; B.F[li] = F; B.Wd[li] = Wd; B.bot[li] = ank - D * ((.17 + .13 * lw) * s * G_ICE);   /* standing: the pad's bottom edge sits on the skate, about 2" up (the toe bridge lower still, the skate itself under it); down in the butterfly it's on the ice */
-    // the thigh rise (a 34" pad: it ends ten inches above the knee) is strapped to the thigh, so above the knee it turns to
-    // follow it - a little in his stance; down in the butterfly nearly all the way, so the two thigh rises stand up
-    // together in the middle and the pads run out flat along the ice either side, their faces to the shooter
-    { const double bend = .3 + .6 * low; V3 th = norm(hip - kn); B.Du[li] = norm(D * (1 - bend) + th * bend);
+    // THE THIGH RISE (a 34" pad: it ends ten inches above the knee). The pad is one stiff piece strapped to his shin, not
+    // his thigh, so above the knee it carries on along the shin's line: standing, it breaks back a little at the knee
+    // and sits just in front of his lower thigh; down in the butterfly the whole pad lies out on the ice, its face to
+    // the shooter, and the two rises cross in front of his knees (the glove side's in front of the other's, just
+    // over it) - his thighs, in his padded pants, up behind them
+    { const double lb = clamp(lw, 0, 1); const V3 th = norm(hip - kn), up0 = norm(D * .76 + th * .24);   // (standing: the knee break)
+      V3 Dh = D - UP * dot(D, UP); Dh = dot(Dh, Dh) > 1e-6 ? norm(Dh) : D;
+      const V3 fl = norm(Dh + (li ? FX * .8 + UP * .15 : UP * .12));   // (down: flat along the ice - the glove side's turned out in front)
+      B.Du[li] = norm(up0 * (1 - lb) + fl * lb);
       const double Lk = std::sqrt(dot(kn - B.bot[li], kn - B.bot[li])); B.top[li] = kn + B.Du[li] * (.72 * s); B.tk[li] = Lk / (Lk + .72 * s); } }
   V3 pel = JL({-.27, 0, 2.07}, {-.12, 0, 1.45}, lowP), neck = JL({.55, 0, 3.15}, {.2, 0, 2.95}, lowP);
   pel = pel + base.Y * (shY * s) + base.Z * (bob - dip + .26 * s * rst); neck = neck + base.Y * ((shY + bendY) * s) + FX * ((leanIn - .22 * rst) * s) + base.Z * (bob - 1.2 * dip + .34 * s * rst);
@@ -2148,6 +2155,8 @@ static const GBody &gBodyC(Goalie &g, int ti) {
   if (ct[ti] != SK->gt || ck[ti] != g_skTick || cg[ti] != &g || cs[ti] != SK) { gBody(g, ti, C[ti]); ct[ti] = SK->gt; ck[ti] = g_skTick; cg[ti] = &g; cs[ti] = SK; }
   return C[ti];
 }
+// every tick, drawn or not (the tests run without a picture): how low he is, his legs, come from his body
+void skGoalieBody(Goalie &g) { if (SK && !g.out) (void)gBodyC(g, g.team & 1); }
 // the pocket of his trapper, where a caught puck sits (and what a grab at a loose puck reaches with): x, y on the rink,
 // z the puck's height (the physics' units)
 void skGlovePocket(Goalie &g, double &x, double &y, double &z) {
