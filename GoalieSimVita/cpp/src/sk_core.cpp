@@ -334,7 +334,8 @@ void skStart() {
     auto mk = [&](int n) { std::vector<Src *> v; for (int k = 0; k < n; k++) { R.own.emplace_back(new Src()); Src *q = R.own.back().get();
       q->nm = genName(); q->p = rand(3, 7); q->a = rand(3, 7); q->star = k == 0; ensureTraits(*q); v.push_back(q); } return v; };
     auto gg = [] { GS g; g.agi = jround(rand(55, 85)); g.glv = jround(rand(55, 85)); g.blk = jround(rand(55, 85)); g.pad = jround(rand(55, 85));
-      g.chs = jround(rand(55, 85)); g.sta = jround(rand(55, 85)); g.rec = jround(rand(55, 85)); return g; };
+      g.chs = jround(rand(55, 85)); g.sta = jround(rand(55, 85)); g.rec = jround(rand(55, 85));
+      g.ovr = jround((g.agi + g.glv + g.blk + g.pad + g.chs + g.sta + g.rec) / 7); return g; };   // (his OVR as the league works it out)
     R.home = mk(8); R.away = mk(9); R.hg = 5; R.ag = rand(3, 7); R.hc = hex("#1e88e5"); R.ac = hex("#c8102e"); R.hs = hex("#ffffff"); R.as = hex("#ffffff"); R.hgs = gg(); R.ags = gg();
   }
   for (auto &q : R.own) SK->srcs.push_back(std::move(q));

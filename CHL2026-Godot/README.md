@@ -266,9 +266,9 @@ Still 3 on 3 and 2-minute periods (penalties 20 s), now called and played the wa
     well inside it, a poor one hits the middle of the goalie.
   - His footwork and eyes are curved (build 40): from 50 to 75 he gets a little quicker and sharper, from 75 up a
     lot (`gCurve`: agility and reading the play).
-  - Test runs (40 games each, build 40), every goalie at one rating against league-average shooters:
-    50 → .79, 75 → .86, 95 → .94.
-  - Even matchups come out alike: 50 v 50 → .84, 95 v 95 → .86.
+  - Test runs (40-80 games each, build 41), every goalie at one rating against league-average shooters:
+    50 → .79, 75 → .87, 95 → .94.
+  - Even matchups come out alike: 50 v 50 → .85, 95 v 95 → .85.
   - Poor shooters make a poor goalie look good: a 50 against 35-rated shooters stops .867 (the AHL).
   - Shooters aim at his weak side. A goalie with a 95 glove and a 55 blocker gives up about 1.5 times as much on
     the blocker side.
@@ -283,7 +283,14 @@ Still 3 on 3 and 2-minute periods (penalties 20 s), now called and played the wa
   - He drops for any shot below his shoulders, and stays up only for one at the top of the net.
   - The blocking butterfly: a shooter walking in on him inside 9 ft, or a loose puck in the crease, and he drops
     early. He pushes side to side on his knees to stay square to it.
-  - Shooters go upstairs when he's down.
+  - Shooters go upstairs when he's down, and a high shot is harder to stop from his knees: he has to get the glove
+    or blocker up from low, a beat later.
+  - How early he goes down is his OVR (`goalieEager`, build 41). A weak goalie drops early and often: a shooter
+    walking in from 18 ft (a 95 waits till 6 ft), a loose puck nearer the hash marks, and he guesses low on most
+    wind-ups and fakes. A good one stays patient on his feet, and on a shot at the top of the net he stays up where a
+    weak one goes down with it.
+  - Test runs (40 games each) against league-average shooters: high shots score 24% of the time on a 50 and 9% on a
+    95 (low ones 12-15% and 2-3%). The 50 goes down early on 85% of wind-ups, a 75 on 15%, a 95 on none.
   - Test runs: about 70% of his saves are made in the butterfly (54% before).
   - `chl_host` now works out his body every tick, drawn or not, as the game does. How low he is decides the rebound
     crouch, covers and his legs coming up, so the tests play like the game.

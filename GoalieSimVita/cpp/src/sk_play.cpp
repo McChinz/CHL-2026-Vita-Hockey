@@ -106,6 +106,8 @@ static inline double gCurve(double v) {
   const double CE = 1.6;
 #endif
   return v <= 50 ? v : 50 + 49 * std::pow(std::min(1.0, (v - 50) / 49), CE) + std::max(0.0, v - 99); }
+// how eager he is to drop into his butterfly (1: a 50 goalie, down early and often; 0: a 95, patient on his feet)
+double goalieEager(const Goalie &g) { return 1 - clamp((g.gs.ovr - 50) / 45, 0, 1); }
 static inline double gAg(const Goalie &g) { return gCurve(g.gs.agi) + (74 - g.ht) * 2.7; }
 static inline double gRd(const Goalie &g) { return gCurve(g.gs.rd); }
 static void skGoalieAim(Goalie &g, double off, double hh) { g.aimY = off; g.aimWY = g.y + off; g.aimZ = (clamp(hh, 0, 1.3) * PZ * .94 + .1) * 1.7; g.aimT = SK->gt; }
@@ -185,6 +187,16 @@ void skGoalieReact(Goalie &g, double px, double py, double pvx, double pvy, doub
   int pl = pkTg(&g, PK_PADLOCK);
   bool five = S && h < .25 && centre && shooter && shooter->user && !(pl && rnd() < (pl == 1 ? .5 : pl == 2 ? .75 : 1));
   if (five) ps = std::max(PSF, ps - .12);
+  // DOWN ALREADY, AND IT'S GOING UPSTAIRS: on his knees when it's let go (he went down early - or he's still down from
+  // the last one) he has to get the glove or blocker up from low, and the top corners are a long way from there. That's
+  // what an early drop hands a shooter
+#ifdef HOST_BUILD
+  static const double DNH = getenv("CHL_DNH") ? atof(getenv("CHL_DNH")) : .3;   // (tests: tuning)
+#else
+  const double DNH = .3;
+#endif
+  const double dwn = std::max(clamp((g.dnK - .3) / .5, 0, 1), clamp((g.lowRaw - .55) / .35, 0, 1)), hiq = clamp((h - .5) / .35, 0, 1) * dwn;
+  if (hiq > 0) ps = std::max(PSF, ps - DNH * hiq);
   double roll = rnd(); int fz = -1;
   if (roll >= ps) { int t; if ((zone == 2 || zone == 4) && (t = pkCanG(&g, PK_LEATHER)) && rnd() < (t == 1 ? .4 : t == 2 ? .55 : .7)) fz = PK_LEATHER; else if ((t = pkCanG(&g, PK_ROBBER)) && rnd() < (t == 1 ? .35 : t == 2 ? .5 : .65)) fz = PK_ROBBER; if (fz >= 0) { roll = 0; pkSpendG(&g, fz); } }
   bool read = roll < ps; g.read = read; g.psL = ps; g.rid = P.id; g.fz = fz; g.zone = zone; if (S && S->team != g.team) g_fs.zShot[zone]++;
@@ -200,7 +212,7 @@ void skGoalieReact(Goalie &g, double px, double py, double pvx, double pvy, doub
   { double fa = (g.team == 0 ? 0 : PI) + g.face, Fx = std::cos(fa), Fy = std::sin(fa), rx = px - g.x, ry = py - g.y, vF = pvx * Fx + pvy * Fy;
     if (vF < -1) { double t = (xr - (rx * Fx + ry * Fy)) / vF; offR = ((rx + pvx * t) * -Fy + (ry + pvy * t) * Fx) * d; } }
   { double zR = P.bz + P.bvz * ttR - .5 * PG * ttR * ttR; if (P.bz > .1 || P.bvz > 0) h = clamp((std::max(0.0, zR) - .1) / (PZ * .94), 0, 1.3); }   // its height when it gets to him
-  double ay = offR, ah = h, rt = clamp((.1 - ((gAg(g) - 50) / 49) * .06 + (g.broke ? .06 : 0)) * (1 - .25 * hotK), .02, .18), lead = .55;
+  double ay = offR, ah = h, rt = clamp((.1 - ((gAg(g) - 50) / 49) * .06 + (g.broke ? .06 : 0)) * (1 - .25 * hotK), .02, .18) + .05 * hiq, lead = .55;   // (up from his knees: later)
   // HOW GOOD THAT PART OF HIS GAME IS (the glove high, the blocker low, the pads...: qz) shapes the save itself, not just
   // whether he reads it: a strong side is quick to the puck and dead on it, and even a misread there is a near thing; a
   // weak side gets there late, and a misread there leaves the hole wide open
@@ -406,10 +418,19 @@ void skGoalie(Goalie &g, double dt) {
 #else
     const bool oldBf = false;
 #endif
-    const bool tight = !noDn && !oldBf && SK->phase == PH_PLAY && !mine && fxp > .5 && fxp < 13 && std::fabs(P.y - RK.cy) < 7.5 && pd < (P.owner ? 9 : 11) && !(g.spr > 0) && g.hugK < .5 && P.bz < 1.5;
+    // HOW EAGER HE IS TO GET DOWN: a weak goalie drops early and often - a shooter still well out, a loose puck nearer
+    // the hash marks than the crease - and guesses low on a wind-up (he bites on the fake too), so he's on his knees
+    // with the top of the net open; a good one is patient, on his feet till he has to go down
+    const double eg = goalieEager(g);
+    const bool tight = !noDn && !oldBf && SK->phase == PH_PLAY && !mine && fxp > .5 && fxp < 13 + 9 * eg && std::fabs(P.y - RK.cy) < 7.5 + 3 * eg && pd < (P.owner ? 6 + 12 * eg : 8 + 7 * eg) && !(g.spr > 0) && g.hugK < .5 && P.bz < 1.5;
+    // (the wind-up: one look at it - does he go down early, guessing low?)
+    const Skater *cw = P.owner; const bool wnd = !oldBf && SK->phase == PH_PLAY && cw && cw->team != g.team && (cw->wind > 0 || cw->fakeA > 0) && fxp > 2 && fxp < 50 && std::fabs(P.y - RK.cy) < 24;
+    if (wnd && !g.wUp) { g.guess = rnd() < .85 * eg * eg; g_fs.windups++; if (g.guess) g_fs.guesses++; }
+    g.wUp = wnd; if (!wnd && !P.hasShot) g.guess = false;
+    const bool early = tight || (g.guess && (wnd || P.hasShot));
     g.bfT = tight ? std::min(1.0, g.bfT + dt * 5) : std::max(0.0, g.bfT - dt * 3);
     if (reb && g.dnK < g.lowRaw) g.dnK = std::min(1.0, g.lowRaw);
-    g.dnK = (reb || tight) ? std::min(1.0, g.dnK + dt * 6) : std::max(0.0, g.dnK - dt * 4.5); }
+    g.dnK = (reb || early) ? std::min(1.0, g.dnK + dt * 6) : std::max(0.0, g.dnK - dt * 4.5); }
   // A SCREEN: one of theirs (or his own man) standing in his line to the puck - he leans to look round him
   { double want = 0;
     if (SK->phase == PH_PLAY && front && !g.hasAn && !g.hasRq) { const double lx = g.x - P.x, ly = g.y - P.y, L = hyp(lx, ly);

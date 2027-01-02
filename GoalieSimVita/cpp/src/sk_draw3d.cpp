@@ -1849,7 +1849,10 @@ static void gBody(Goalie &g, int ti, GBody &B, bool gait = true) {
   // he drops into his butterfly for anything below his shoulders (the pads take the bottom, his body and hands the
   // rest) - he stays up only for a shot headed for the top of the net
   static const bool oldBf = getenv("CHL_OLDBF") != nullptr;   // (tests: the goalie as he was, standing more)
-  double drop = aim ? (oldBf ? clamp((2.15 - atz) / 1.15, 0, 1) : clamp((2.5 - atz) / .85, 0, 1)) * k : 0;
+  // (a weak goalie goes down on a high one too - his shoulders drop with him, and the top corners open up; a good one
+  // stays on his feet for anything at the top of the net)
+  const double egr = SK ? goalieEager(g) : .5;
+  double drop = aim ? (oldBf ? clamp((2.15 - atz) / 1.15, 0, 1) : clamp((2.35 + .65 * egr - atz) / .85, 0, 1)) * k : 0;
   if (P == GP_STICK) drop *= .12;   // (a stick save: he stays on his feet)
   if (P == GP_PADDLE) drop = std::max(drop, k);
   double split = aim ? clamp((std::fabs(aty) - 1.2) / 1.2, 0, 1) * drop : 0;
